@@ -291,13 +291,21 @@ backend from before challenges gets `404` there and keeps the old immediate star
   stored. The invited email is returned to the host alone, while the seat is open.
 - **Rematch**: both players asking converge on one challenge (one pending rematch per finished
   game). The second request gets the first one's challenge with `duplicate: true`. Asking is not
-  accepting: the guest still answers.
+  accepting: the guest still answers. The second player's own request ID is recorded with that
+  challenge (`challenge_request_aliases`), so their retry is answered from it whatever happened
+  since (`410 challenge_closed` after a cancel, never a new challenge). The game a rematch was
+  asked of is kept as asked (`rematch_source`, no foreign key): after that game is deleted, the
+  same request ID for another game is still `request_id_reused`.
 - **Notices** (`GET /notices`, `POST /notices/:id/acknowledge`): a decline tells the host and the
   guests who had accepted, with the reason; a cancellation tells the guests who had accepted.
   Guests who never answered are not told. Acknowledging deletes the notice and its reason; there
   is no archive.
 
-Every transition takes the challenge's row lock, so two requests are decided in order.
+Every transition takes the challenge's row lock, so two requests are decided in order. A
+link is read again once that lock is held: a link the host replaced while its holder's answer
+waited is no link (`404`). Creating takes the host's player row first, so identical requests
+sent at once are answered one after the other, and the second finds the first's challenge
+before the limit is counted.
 
 | Situation | Answer |
 |---|---|
@@ -316,9 +324,10 @@ Every transition takes the challenge's row lock, so two requests are decided in 
 A game that came from a challenge can be finished and deleted (#93), and a deleted game
 leaves nothing about its players, type or content. The database enforces the same for the
 challenge: a `before delete` trigger on `games` reduces it to a tombstone, whichever version
-of the function deletes the game. The tombstone keeps the challenge ID, the creator and
-request ID, and the link's token hash; the seats, type, options, invited email and any notice
-are removed.
+of the function deletes the game. The tombstone keeps the challenge ID, each request that
+led to it (player and request ID: the creator's and, for a rematch both players asked for, the
+other's) and the link's token hash; the seats, type, options, rematch source, invited email
+and any notice are removed.
 
 | Request about a tombstone | Answer |
 |---|---|
@@ -779,7 +788,8 @@ Migrations live in `supabase/migrations/`.
 | `deleted_game_requests` | creator and creation request ID of each deleted game, with the deletion time (#93); nothing else about the game |
 | `friend_invitations` | a friend link: creator, creation request ID, token hash, created and expiry times, who accepted and when (#110); no recipient |
 | `player_connections` | a lasting connection between two players, one row per pair (#110) |
-| `challenges` | a challenge: creator and request ID, type, options, state, the game once started, or the record that its game was deleted (#133) |
+| `challenges` | a challenge: creator and request ID, type, options, the rematch source as asked, state, the game once started, or the record that its game was deleted (#133) |
+| `challenge_request_aliases` | the request ID of a player whose rematch request joined the other player's challenge |
 | `challenge_seats` | its seats in turn order: the seat in the game to be, the player (none for an open link seat), when they accepted |
 | `challenge_links` | the link of a challenge by email: token hash, the invited email (host only), who took it |
 | `player_notices` | a decline or cancellation to tell a player about, with the optional reason; deleted when acknowledged |

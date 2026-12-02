@@ -26,6 +26,7 @@ const BEFORE = `
   drop table public.player_notices;
   drop table public.challenge_links;
   drop table public.challenge_seats;
+  drop table public.challenge_request_aliases;
   drop table public.challenges;
   drop table public.api_settings;
 `;
@@ -149,7 +150,7 @@ describe('the challenge migration', () => {
 
         // Deleted by the function that knows nothing about challenges: the tombstone is there anyway.
         const [left] = await tx`select to_jsonb(c) - 'created_at' - 'updated_at' - 'game_deleted_at' - 'revision' as row, game_deleted_at from challenges c where id = ${made.body.challenge.id}`;
-        expect(left.row).toEqual({ id: made.body.challenge.id, created_by: arne.id, create_request_id: requestId, game_type: null, options: null, rematch_of: null, state: 'started', game_id: null, closed_by: null });
+        expect(left.row).toEqual({ id: made.body.challenge.id, created_by: arne.id, create_request_id: requestId, game_type: null, options: null, rematch_of: null, rematch_source: null, state: 'started', game_id: null, closed_by: null });
         expect(left.game_deleted_at).toBeInstanceOf(Date);
         expect(await tx`select count(*)::int as n from challenge_seats where challenge_id = ${made.body.challenge.id}`).toEqual([{ n: 0 }]);
         expect(await tx`select invited_email, claimed_by, octet_length(token_hash) as bytes from challenge_links where challenge_id = ${made.body.challenge.id}`).toEqual([{ invited_email: null, claimed_by: null, bytes: 32 }]);

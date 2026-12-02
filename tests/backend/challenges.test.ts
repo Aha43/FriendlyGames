@@ -572,7 +572,7 @@ describe('a challenge whose game was deleted', () => {
 
     // What is left: the ID, the creator and request ID, and that it happened. No roster, type, options or actor.
     const [left] = await sql`select to_jsonb(c) - 'created_at' - 'updated_at' - 'game_deleted_at' - 'revision' as row, c.game_deleted_at from challenges c where id = ${made.id}`;
-    expect(left.row).toEqual({ id: made.id, created_by: host.id, create_request_id: requestId, game_type: null, options: null, rematch_of: null, state: 'started', game_id: null, closed_by: null });
+    expect(left.row).toEqual({ id: made.id, created_by: host.id, create_request_id: requestId, game_type: null, options: null, rematch_of: null, rematch_source: null, state: 'started', game_id: null, closed_by: null });
     expect(left.game_deleted_at).toBeInstanceOf(Date);
     expect(await sql`select count(*)::int as n from challenge_seats where challenge_id = ${made.id}`).toEqual([{ n: 0 }]);
   });

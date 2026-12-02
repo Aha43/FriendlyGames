@@ -45,6 +45,7 @@ interface ChallengeRow {
   game_type: string | null;
   options: { via: Via; mode?: string } | null;
   rematch_of: string | null;
+  rematch_source: string | null;
   state: State;
   game_id: string | null;
   game_deleted_at: Date | null;
@@ -210,15 +211,21 @@ function targetOf(body: Record<string, unknown>, types: string[]): Target | { vi
   return { via: 'email', adapter, mode: null, guests: [], email: requireEmail(body, 'friendEmail'), rematchOf: null };
 }
 
-/** Whether an earlier challenge under the same request ID asked for the same thing. */
-function sameRequest(earlier: ChallengeRow, asked: Target | { via: 'rematch'; rematchOf: string }, hostId: string): boolean {
+/**
+ * Whether an earlier challenge under the same request ID asked for the same thing. A rematch is
+ * the game it was asked of, as recorded when asked: that stays when the game is deleted, so
+ * another game under the same request ID is still a different request. For any other challenge
+ * the request is the creator's own, with its type, mode and people.
+ */
+function sameRequest(earlier: ChallengeRow, asked: Target | { via: 'rematch'; rematchOf: string }, playerId: string): boolean {
   if (earlier.options?.via !== asked.via) return false;
-  if (asked.via === 'rematch') return earlier.rematch_of === null || earlier.rematch_of === asked.rematchOf;
+  if (asked.via === 'rematch') return earlier.rematch_source === asked.rematchOf;
+  if (earlier.created_by !== playerId) return false;
   const target = asked as Target;
   if (earlier.game_type !== target.adapter.type || (earlier.options?.mode ?? null) !== target.mode) return false;
   if (target.via === 'email') return earlier.has_link && earlier.invited_email?.toLowerCase() === target.email;
   const roster = (earlier.seats ?? []).map((s) => s.playerId).join();
-  return roster === [hostId, ...target.guests].join();
+  return roster === [playerId, ...target.guests].join();
 }
 
 export async function createChallenge(sql: Sql, player: Player, body: Record<string, unknown>, types: string[]) {
@@ -226,7 +233,31 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
   const asked = targetOf(body, types);
 
   const made = await sql.begin(async (tx) => {
-    /** The answer for a challenge that already exists under this creator and request ID. */
+    // The host's row first, for the whole request: identical requests sent at once are answered
+    // one after the other (the second finds what the first made, before any limit is counted),
+    // and the limit cannot be passed by requests counting together.
+    await tx`select 1 from players where id = ${player.id} for no key update`;
+
+    /**
+     * The challenge this player's request ID already led to, if any: one they created, or the
+     * other player's rematch challenge their own request joined.
+     */
+    const byRequest = async () => {
+      const [own] = await tx`select id from challenges where created_by = ${player.id} and create_request_id = ${requestId}`;
+      if (own) return own.id as string;
+      const [joined] = await tx`select challenge_id from challenge_request_aliases where player_id = ${player.id} and request_id = ${requestId}`;
+      return (joined?.challenge_id as string | undefined) ?? null;
+    };
+    /** Join another player's pending rematch challenge, remembering this request ID for its retries. */
+    const join = async (id: string) => {
+      await tx`
+        insert into challenge_request_aliases (player_id, request_id, challenge_id)
+        values (${player.id}, ${requestId}, ${id})
+        on conflict do nothing`;
+      return { id, token: null, duplicate: true };
+    };
+
+    /** The answer for a challenge that already exists under this player and request ID. */
     const recover = async (id: string) => {
       const earlier = (await readChallenge(tx, id, true))!;
       // A used request ID never creates anything again: not after the game it led to was
@@ -241,15 +272,15 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
       }
       // The first answer (and its link) may have been lost: a fresh link while nobody has taken it.
       let token: string | null = null;
-      if (earlier.state === 'pending' && earlier.has_link && earlier.claimed_by === null) {
+      if (earlier.state === 'pending' && earlier.created_by === player.id && earlier.has_link && earlier.claimed_by === null) {
         token = newSecret();
         await tx`update challenge_links set token_hash = decode(${await hashHex(token)}, 'hex') where challenge_id = ${earlier.id}`;
       }
       return { id: earlier.id, token, duplicate: true };
     };
 
-    const [known] = await tx`select id from challenges where created_by = ${player.id} and create_request_id = ${requestId}`;
-    if (known) return await recover(known.id);
+    const known = await byRequest();
+    if (known) return await recover(known);
 
     let target: Target;
     let seats: { seat: string; playerId: string | null }[];
@@ -273,7 +304,7 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
       // Both players asking is one challenge: the second request finds the first one's. Asking
       // is not accepting: whoever is its guest still has to answer it.
       const [pending] = await tx`select id from challenges where rematch_of = ${asked.rematchOf} and state = 'pending'`;
-      if (pending) return { id: pending.id as string, token: null, duplicate: true };
+      if (pending) return await join(pending.id as string);
       const other = roster.find((r) => r.playerId !== player.id)!;
       // Colours swap, as in every rematch; the asker hosts.
       const swapped = (seat: string) => (seat === 'white' ? 'black' : 'white');
@@ -299,26 +330,27 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
             ];
     }
 
-    // The limit is counted with the host's row locked, so concurrent requests cannot pass it together.
-    await tx`select 1 from players where id = ${player.id} for no key update`;
     const [{ pending }] = await tx<{ pending: number }[]>`
       select count(*)::int as pending from challenges where created_by = ${player.id} and state = 'pending'`;
     if (pending >= PENDING_CHALLENGE_LIMIT) {
+      // Not a new challenge after all, if the other player's request for the same rematch got in meanwhile.
+      const [theirs] = target.rematchOf ? await tx`select id from challenges where rematch_of = ${target.rematchOf} and state = 'pending'` : [];
+      if (theirs) return await join(theirs.id as string);
       throw new ApiError(409, 'challenge_limit', `You have ${PENDING_CHALLENGE_LIMIT} challenges waiting. Cancel one, or wait for an answer.`);
     }
 
     const options = { via: target.via, ...(target.mode ? { mode: target.mode } : {}) };
     const [challenge] = await tx`
-      insert into challenges (created_by, create_request_id, game_type, options, rematch_of)
-      values (${player.id}, ${requestId}, ${target.adapter.type}, ${tx.json(options as never)}, ${target.rematchOf})
+      insert into challenges (created_by, create_request_id, game_type, options, rematch_of, rematch_source)
+      values (${player.id}, ${requestId}, ${target.adapter.type}, ${tx.json(options as never)}, ${target.rematchOf}, ${target.rematchOf})
       on conflict do nothing
       returning id`;
     if (!challenge) {
       // Lost a race: against the same request, or against the other player's rematch request.
-      const [mine] = await tx`select id from challenges where created_by = ${player.id} and create_request_id = ${requestId}`;
-      if (mine) return await recover(mine.id);
+      const mine = await byRequest();
+      if (mine) return await recover(mine);
       const [theirs] = await tx`select id from challenges where rematch_of = ${target.rematchOf} and state = 'pending'`;
-      if (theirs) return { id: theirs.id as string, token: null, duplicate: true };
+      if (theirs) return await join(theirs.id as string);
       throw new ApiError(409, 'conflict', 'Please try again.');
     }
     for (const [position, seat] of seats.entries()) {
@@ -532,9 +564,13 @@ function linkToken(body: Record<string, unknown>): string {
  * or whose game was deleted) gives one and the same answer.
  */
 export async function previewChallengeLink(sql: Sql, viewer: Player | null, body: Record<string, unknown>, types: string[]) {
-  const [link] = await sql`select challenge_id from challenge_links where token_hash = decode(${await hashHex(linkToken(body))}, 'hex')`;
+  const tokenHash = await hashHex(linkToken(body));
+  const [link] = await sql`select challenge_id from challenge_links where token_hash = decode(${tokenHash}, 'hex')`;
   const row = link ? await readChallenge(sql, link.challenge_id, false) : null;
   if (!row || row.game_deleted_at) throw NOT_FOUND();
+  // The link as it is now, read after the challenge: a link replaced in between shows nothing.
+  const [current] = await sql`select 1 from challenge_links where challenge_id = ${row.id} and token_hash = decode(${tokenHash}, 'hex')`;
+  if (!current) throw NOT_FOUND();
   if (!types.includes(row.game_type!)) throw UNSUPPORTED();
   const host = row.seats!.find((s) => s.position === 0)!;
   const shown = { host: { displayName: host.displayName! }, type: row.game_type! };
@@ -549,9 +585,14 @@ export async function previewChallengeLink(sql: Sql, viewer: Player | null, body
 
 /** The challenge behind a link, locked, as its holder may answer it. */
 async function claimable(tx: TransactionSql, player: Player, body: Record<string, unknown>, types: string[]) {
-  const [link] = await tx`select challenge_id from challenge_links where token_hash = decode(${await hashHex(linkToken(body))}, 'hex')`;
+  const tokenHash = await hashHex(linkToken(body));
+  const [link] = await tx`select challenge_id from challenge_links where token_hash = decode(${tokenHash}, 'hex')`;
   const row = link ? await readChallenge(tx, link.challenge_id, true) : null;
   if (!row) throw NOT_FOUND();
+  // Read again now that the challenge is locked: the host may have replaced the link while this
+  // request waited, and a replaced link is no link.
+  const [current] = await tx`select 1 from challenge_links where challenge_id = ${row.id} and token_hash = decode(${tokenHash}, 'hex')`;
+  if (!current) throw NOT_FOUND();
   if (row.game_deleted_at) throw GAME_DELETED();
   if (!types.includes(row.game_type!)) throw UNSUPPORTED();
   if (row.created_by === player.id) throw new ApiError(409, 'own_challenge', 'This is your own challenge: send the link to a friend.');

@@ -31,6 +31,9 @@ create table public.challenges (
   game_type text,
   options jsonb,
   rematch_of uuid references public.games (id) on delete set null,
+  -- The game a rematch was asked of, as asked: no foreign key, so it stays when that game is
+  -- deleted and a retry under the same request ID can still be told from a different request.
+  rematch_source uuid,
   state text not null default 'pending' check (state in ('pending', 'started', 'declined', 'cancelled')),
   game_id uuid references public.games (id) on delete set null,
   game_deleted_at timestamptz,
@@ -50,6 +53,19 @@ create index challenges_game on public.challenges (game_id) where game_id is not
 create index challenges_pending_host on public.challenges (created_by) where state = 'pending';
 -- Rematch requests from both players converge: one pending rematch challenge per finished game.
 create unique index challenges_one_pending_rematch on public.challenges (rematch_of) where state = 'pending' and rematch_of is not null;
+
+-- 2b. Both players may ask for the same rematch; the second request joins the first one's
+--     challenge. Its own request ID is recorded here, so that its retry is answered from that
+--     challenge whatever has happened to it since, and never makes a new one. With the creator's
+--     pair on `challenges`, this is every (player, request ID) that ever led to a challenge.
+create table public.challenge_request_aliases (
+  player_id uuid not null references public.players (id) on delete cascade,
+  request_id uuid not null,
+  challenge_id uuid not null references public.challenges (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (player_id, request_id)
+);
+create index challenge_request_aliases_challenge on public.challenge_request_aliases (challenge_id);
 
 -- 3. Its seats, in turn order; position 0 is the host, who is ready by creating. `seat` is the
 --    seat in the game to be (white/black, p1..p4), fixed at creation so that starting never
@@ -95,8 +111,9 @@ create index player_notices_reader on public.player_notices (player_id, created_
 
 -- 6. A deleted game leaves nothing about its players, type or content (#93). The same holds for
 --    the challenge it came from: whoever deletes the game, with whatever version of the API,
---    the database reduces the challenge to its tombstone. What stays: the challenge ID, the
---    creator's request ID (so a retry can never create it again) and the link's token hash.
+--    the database reduces the challenge to its tombstone. What stays: the challenge ID, each
+--    request that led to it (player and request ID: the creator's, and for a rematch both asked
+--    for, the other player's), so that no retry can ever create it again, and the link's token hash.
 create function public.reduce_challenge_of_deleted_game() returns trigger
   language plpgsql as $$
 begin
@@ -105,7 +122,7 @@ begin
   update public.challenge_links set invited_email = null, claimed_by = null, claimed_at = null
    where challenge_id in (select id from public.challenges where game_id = old.id);
   update public.challenges
-     set game_deleted_at = now(), game_id = null, game_type = null, options = null, rematch_of = null, closed_by = null,
+     set game_deleted_at = now(), game_id = null, game_type = null, options = null, rematch_of = null, rematch_source = null, closed_by = null,
          revision = revision + 1, updated_at = now()
    where game_id = old.id;
   return old;
@@ -117,8 +134,9 @@ create trigger reduce_challenge_of_deleted_game before delete on public.games
 -- Clients never touch these tables: the Edge Function connects as the owner.
 alter table public.api_settings enable row level security;
 alter table public.challenges enable row level security;
+alter table public.challenge_request_aliases enable row level security;
 alter table public.challenge_seats enable row level security;
 alter table public.challenge_links enable row level security;
 alter table public.player_notices enable row level security;
-revoke all on public.api_settings, public.challenges, public.challenge_seats, public.challenge_links, public.player_notices
+revoke all on public.api_settings, public.challenges, public.challenge_request_aliases, public.challenge_seats, public.challenge_links, public.player_notices
   from anon, authenticated;
