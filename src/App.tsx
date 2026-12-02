@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import ParkBackdrop from './components/ParkBackdrop';
 import { PIECE_SET_CREDIT, PIECE_SET_LICENSE_URL } from './components/pieceSet';
 import PlayerDetails from './components/PlayerDetails';
+import ChallengePage from './pages/ChallengePage';
 import FriendInvitePage from './pages/FriendInvitePage';
 import JoinPage from './pages/JoinPage';
 import LocalPage from './pages/LocalPage';
@@ -62,6 +63,9 @@ export default function App() {
   } else if (route.page === 'friend') {
     // Shown before any player exists too: the holder of the link first sees who invites them.
     content = <FriendInvitePage key={route.token} identity={identity} token={route.token} onIdentity={setIdentity} onIdentityRejected={onIdentityRejected} />;
+  } else if (route.page === 'challenge') {
+    // Also before any player exists: its holder first sees who challenges them, and to what.
+    content = <ChallengePage key={route.token} identity={identity} token={route.token} onIdentity={setIdentity} onIdentityRejected={onIdentityRejected} />;
   } else if (!identity) {
     content = <Onboarding invited={route.page === 'join'} onDone={setIdentity} />;
   } else if (route.page === 'join') {

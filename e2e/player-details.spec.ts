@@ -134,15 +134,12 @@ test('who you invited: shown to the creator on the waiting game, on any of their
   const invited = `harald.with.a.very.long.address.and.no.breaks-${run}@example.test`.toLowerCase();
   await arne.page.setViewportSize({ width: 320, height: 700 });
 
-  // Arne invites by email, in the site (knowing nobody yet, the email field is all there is).
+  // A game from before challenges (#134), made as an older site made it: Arne invited by email
+  // and the game still waits. (A challenge shows its invited address too: e2e/challenges.spec.ts.)
+  const made = await api('POST', `/games${ALL}`, { credential: arne.identity.credential, data: { friendEmail: invited, type: 'chess' }, expect: 201 });
+  const link = `/#/join/${made.invitation.token}`;
+  const gameId = made.game.id as string;
   await openLobby(arne.page);
-  await arne.page.getByLabel('Friend’s email').fill(invited);
-  await arne.page.getByRole('button', { name: 'Create game' }).click();
-  await expect(arne.page.getByText('Your Chess game is ready. You play White.')).toBeVisible();
-  const link = await arne.page.getByLabel('Invitation link', { exact: true }).inputValue();
-  const games = (await api('GET', `/games${ALL}`, { credential: arne.identity.credential, expect: 200 })).games as { id: string }[];
-  expect(games).toHaveLength(1);
-  const gameId = games[0].id;
 
   // Another device of Arne's knows nothing typed here, and shows who was invited: in the list…
   const tablet = await (await openContext('arne-tablet', arne.identity)).newPage();

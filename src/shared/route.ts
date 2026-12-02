@@ -6,7 +6,9 @@ export type Route =
   | { page: 'game'; gameId: string }
   | { page: 'join'; token: string }
   /** A friend invitation link (#111): connects two players, creates no game. */
-  | { page: 'friend'; token: string };
+  | { page: 'friend'; token: string }
+  /** A challenge link (#134): shows who invites to which game; opening it never accepts. */
+  | { page: 'challenge'; token: string };
 
 export function parseRoute(hash: string): Route {
   const path = hash.replace(/^#/, '');
@@ -16,6 +18,8 @@ export function parseRoute(hash: string): Route {
   if (join) return { page: 'join', token: join[1] };
   const friend = path.match(/^\/friend\/([A-Za-z0-9_-]{43})$/);
   if (friend) return { page: 'friend', token: friend[1] };
+  const challenge = path.match(/^\/challenge\/([A-Za-z0-9_-]{43})$/);
+  if (challenge) return { page: 'challenge', token: challenge[1] };
   if (path === '/local') return { page: 'local', type: 'chess' };
   if (path === '/local/chess960') return { page: 'local', type: 'chess960' };
   return { page: 'home' };

@@ -1,7 +1,7 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, gameApi, NetworkError, type SharedGame } from '../shared/gameApi';
+import { ApiError, gameApi, NetworkError, type Challenge, type SharedGame } from '../shared/gameApi';
 import type { Identity } from '../shared/identity';
 import SharedGamePage from './SharedGamePage';
 
@@ -641,5 +641,193 @@ describe('a Fischer Random game (#55)', () => {
     vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: { ...fischer(), chess960: undefined } });
     render(<SharedGamePage identity={identity} gameId={GAME_ID} onIdentityRejected={vi.fn()} />);
     expect(await screen.findByRole('heading', { name: 'Can’t show this game' })).toBeInTheDocument();
+  });
+});
+
+describe('with challenges (#134)', () => {
+  const over = () => game({ status: 'finished', result: 'white', termination: 'resignation', updatedAt: '2026-11-07T12:00:00Z' }, ['e2e4', 'e7e5']);
+  const HARALD = { id: 'p-harald', displayName: 'Harald' };
+  const ARNE = { id: 'p-arne', displayName: 'Arne' };
+  const rematchChallenge = (mine: boolean): Challenge =>
+    ({
+      id: '00000000-0000-4000-8000-0000000000c1',
+      type: 'chess',
+      mode: null,
+      state: 'pending',
+      revision: 0,
+      createdAt: '2026-12-02T10:00:00Z',
+      updatedAt: '2026-12-02T10:00:00Z',
+      rematchOf: GAME_ID,
+      host: mine ? ARNE : HARALD,
+      seats: [
+        { position: mine ? 1 : 0, seat: 'white', player: HARALD, response: mine ? 'pending' : 'host' },
+        { position: mine ? 0 : 1, seat: 'black', player: ARNE, response: mine ? 'host' : 'pending' },
+      ],
+      yourResponse: mine ? 'host' : 'pending',
+      awaiting: 1,
+      gameId: null,
+    }) as Challenge;
+  const lists = (incoming: Challenge[] = [], outgoing: Challenge[] = []) => ({ incoming, outgoing, limit: 20 });
+
+  beforeEach(() => {
+    window.location.hash = '';
+    vi.mocked(gameApi.contract).mockResolvedValue({ contract: { level: 2, challenges: true, legacyStarts: 'allowed' } });
+    vi.spyOn(gameApi, 'listChallenges').mockResolvedValue(lists());
+  });
+
+  it('asks for a rematch as a challenge the other player has to accept, and starts nothing', async () => {
+    const user = userEvent.setup();
+    await renderPage(over());
+    expect(await screen.findByText('Harald has to accept before the rematch starts.')).toBeInTheDocument();
+    const create = vi.spyOn(gameApi, 'createChallenge').mockResolvedValue({ challenge: rematchChallenge(true), link: null, duplicate: false });
+    const legacy = vi.spyOn(gameApi, 'rematch');
+    await user.dblClick(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledWith(identity.credential, expect.stringMatching(/^[0-9a-f-]{36}$/), { rematchOf: GAME_ID });
+    expect(legacy).not.toHaveBeenCalled();
+    const asked = await screen.findByRole('list', { name: 'Rematch' });
+    expect(within(asked).getByText('Your Chess challenge to Harald')).toBeInTheDocument();
+    expect(within(asked).getByText('You play Black. Harald plays White.')).toBeInTheDocument();
+    expect(within(asked).getByRole('button', { name: 'Cancel challenge…' })).toBeEnabled();
+    expect(window.location.hash).toBe('');
+  });
+
+  it('shows the other player’s rematch request to accept or decline; both asking is one challenge', async () => {
+    const user = userEvent.setup();
+    vi.mocked(gameApi.listChallenges).mockResolvedValue(lists([rematchChallenge(false)]));
+    await renderPage(over());
+    const asked = await screen.findByRole('list', { name: 'Rematch' });
+    expect(within(asked).getByText('Harald challenges you to Chess')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Play again/ })).not.toBeInTheDocument();
+    const accept = vi.spyOn(gameApi, 'acceptChallenge').mockResolvedValue({
+      challenge: { ...rematchChallenge(false), state: 'started', gameId: '99999999-2222-3333-4444-555555555555' },
+      game: game({ id: '99999999-2222-3333-4444-555555555555' }),
+    });
+    await user.click(within(asked).getByRole('button', { name: 'Accept' }));
+    expect(accept).toHaveBeenCalledTimes(1);
+    expect(window.location.hash).toBe('#/game/99999999-2222-3333-4444-555555555555');
+  });
+
+  it('goes to the rematch when it already exists, and repeats an unconfirmed request unchanged', async () => {
+    const user = userEvent.setup();
+    await renderPage(over());
+    await screen.findByText('Harald has to accept before the rematch starts.');
+    const create = vi
+      .spyOn(gameApi, 'createChallenge')
+      .mockRejectedValueOnce(new NetworkError('lost'))
+      .mockRejectedValue(new ApiError(409, 'rematch_exists', 'Already.', game({ id: '99999999-2222-3333-4444-555555555555' })));
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    expect(await screen.findByText(/Couldn’t confirm that the rematch challenge was sent/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+    expect(window.location.hash).toBe('#/game/99999999-2222-3333-4444-555555555555');
+  });
+
+  it('keeps an unanswered request’s ID through refreshes that show nothing pending, so a retry cannot recreate a cancelled challenge', async () => {
+    const user = userEvent.setup();
+    await renderPage(over());
+    await screen.findByText('Harald has to accept before the rematch starts.');
+    const closed = { ...rematchChallenge(true), state: 'cancelled' } as Challenge;
+    const create = vi
+      .spyOn(gameApi, 'createChallenge')
+      .mockRejectedValueOnce(new NetworkError('lost')) // made on the server; the answer never came
+      .mockRejectedValueOnce(new ApiError(410, 'challenge_closed', 'Closed.', undefined, undefined, closed))
+      .mockResolvedValue({ challenge: rematchChallenge(true), link: null, duplicate: false });
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    await screen.findByText(/Couldn’t confirm that the rematch challenge was sent/);
+
+    // Meanwhile it was cancelled (from another device, say): refreshes find nothing pending.
+    const looks = vi.mocked(gameApi.listChallenges).mock.calls.length;
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(vi.mocked(gameApi.listChallenges).mock.calls.length).toBeGreaterThan(looks);
+
+    // The retry is the same request, so the server answers from that challenge: closed, nothing new.
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1][1]).toBe(create.mock.calls[0][1]);
+    expect(await screen.findByText('That rematch challenge was declined or cancelled. Ask again if you still want to play.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Rematch' })).not.toBeInTheDocument();
+
+    // Now that request is answered. Asking again is a new request.
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    expect(create).toHaveBeenCalledTimes(3);
+    expect(create.mock.calls[2][1]).not.toBe(create.mock.calls[0][1]);
+    expect(await screen.findByRole('list', { name: 'Rematch' })).toBeInTheDocument();
+  });
+
+  it('keeps the unanswered request’s ID when the challenge it made is cancelled or declined on this page', async () => {
+    const user = userEvent.setup();
+    await renderPage(over());
+    await screen.findByText('Harald has to accept before the rematch starts.');
+    const create = vi.spyOn(gameApi, 'createChallenge').mockRejectedValueOnce(new NetworkError('lost'));
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    await screen.findByText(/Couldn’t confirm that the rematch challenge was sent/);
+    // The refresh shows the challenge that request made; the player cancels it there.
+    vi.mocked(gameApi.listChallenges).mockResolvedValue(lists([], [rematchChallenge(true)]));
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    const asked = await screen.findByRole('list', { name: 'Rematch' });
+    vi.spyOn(gameApi, 'cancelChallenge').mockResolvedValue({ challenge: { ...rematchChallenge(true), state: 'cancelled' } as Challenge });
+    vi.mocked(gameApi.listChallenges).mockResolvedValue(lists());
+    await user.click(within(asked).getByRole('button', { name: 'Cancel challenge…' }));
+    await user.click(within(asked).getByRole('button', { name: 'Cancel challenge' }));
+    create.mockRejectedValueOnce(new ApiError(410, 'challenge_closed', 'Closed.'));
+    await user.click(await screen.findByRole('button', { name: 'Play again (you take Black)' }));
+    expect(create.mock.calls[1][1]).toBe(create.mock.calls[0][1]);
+  });
+
+  it('does not open a rematch whose answer arrives after the player has left the game', async () => {
+    const user = userEvent.setup();
+    await renderPage(over());
+    await screen.findByText('Harald has to accept before the rematch starts.');
+    let refuse!: (error: unknown) => void;
+    vi.spyOn(gameApi, 'createChallenge').mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    window.location.hash = '#/';
+    await act(async () => refuse(new ApiError(409, 'rematch_exists', 'Already.', game({ id: '99999999-2222-3333-4444-555555555555' }))));
+    expect(window.location.hash).toBe('#/');
+  });
+
+  describe('a waiting game from before challenges', () => {
+    const waiting = (overrides: Partial<SharedGame> = {}) =>
+      game({ status: 'waiting', players: { white: ARNE, black: null }, canCancel: true, ...overrides });
+
+    it('lets its creator cancel it after an explanation, and returns to Your games', async () => {
+      const user = userEvent.setup();
+      await renderPage(waiting({ moveCount: 1, chess: { initialFen: START, moves: ['e2e4'], turn: 'black' }, turn: 'black' }));
+      const cancel = vi.spyOn(gameApi, 'cancelWaitingGame').mockResolvedValue({ cancelled: true, gameId: GAME_ID });
+      await user.click(screen.getByRole('button', { name: 'Cancel invitation…' }));
+      expect(cancel).not.toHaveBeenCalled();
+      const confirm = screen.getByRole('group', { name: 'Confirm cancelling the invitation' });
+      expect(confirm).toHaveTextContent(
+        'Cancel this invitation? The game is removed, together with the opening move you saved, and the link stops working. Nothing is recorded as a win or a loss.',
+      );
+      await user.click(within(confirm).getByRole('button', { name: 'Cancel invitation' }));
+      expect(cancel).toHaveBeenCalledWith(identity.credential, GAME_ID);
+      expect(window.location.hash).toBe('#/');
+    });
+
+    it('keeps the game when the friend joined first, and shows it as it now is', async () => {
+      const user = userEvent.setup();
+      await renderPage(waiting());
+      const joined = game({ status: 'active', revision: 2 });
+      vi.spyOn(gameApi, 'cancelWaitingGame').mockRejectedValue(new ApiError(409, 'already_joined', 'Joined.', joined));
+      await user.click(screen.getByRole('button', { name: 'Cancel invitation…' }));
+      await user.click(screen.getByRole('button', { name: 'Cancel invitation' }));
+      expect(await screen.findByText('Harald joined just before you cancelled, so the game is on.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Cancel invitation/ })).not.toBeInTheDocument();
+      expect(window.location.hash).not.toBe('#/');
+    });
+
+    it('offers no cancelling to a game that has been joined, or to the guest', async () => {
+      await renderPage(game());
+      expect(screen.queryByRole('button', { name: /Cancel invitation/ })).not.toBeInTheDocument();
+    });
   });
 });

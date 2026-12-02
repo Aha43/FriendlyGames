@@ -21,7 +21,7 @@ export interface LaunchEnvironment {
 }
 
 /** Addresses that only make sense as a destination someone chose: a game or an invitation. */
-const DESTINATION = /^#\/(game|join|friend)\//;
+const DESTINATION = /^#\/(game|join|friend|challenge)\//;
 
 /**
  * True when this page load is the Home Screen icon starting the app at a game or invitation

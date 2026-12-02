@@ -1,11 +1,13 @@
 // Starting a Yatzy table (#86): the host picks one to three people already played with, in the
 // order they will take their turns, and a mode. Everyone is seated at once; nobody is invited.
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { MODE_LABELS, MODE_SUMMARY, TOKENS_SUMMARY } from '../games/yatzy';
+import { listNames, MODE_LABELS, MODE_SUMMARY, TOKENS_SUMMARY } from '../games/yatzy';
 import { ApiError, gameApi, NetworkError, type PreviousOpponent } from '../shared/gameApi';
+import type { Starts } from '../shared/contract';
 import type { Identity } from '../shared/identity';
 import { newRequestId } from '../shared/requestId';
 import { navigate } from '../shared/route';
+import { useStillHere } from '../shared/stillHere';
 
 const MAX_GUESTS = 3;
 const UNCONFIRMED =
@@ -14,6 +16,10 @@ const SHORT_LIST = 6;
 
 interface NewTableProps {
   identity: Identity;
+  /** How this backend starts games (#134): with challenges everyone seated accepts first. */
+  starts: Starts;
+  /** Ask the backend again when that is not known yet. */
+  askStarts: () => Promise<Starts>;
   /** Open the details of a player in the list (#113). */
   onDetails: (player: PreviousOpponent) => void;
   /** The game-type choice, shared with the chess form. */
@@ -45,6 +51,8 @@ export interface UncertainTable {
 
 export default function NewTable({
   identity,
+  starts,
+  askStarts,
   typePicker,
   opponentsStatus,
   opponents,
@@ -62,6 +70,9 @@ export default function NewTable({
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  // A challenge just sent: who to, for the confirmation.
+  const [sent, setSent] = useState<string | null>(null);
+  const mark = useStillHere();
 
   const known = opponents ?? [];
   // Only people still on the list can be seated (a refreshed list never leaves a stale ID chosen).
@@ -83,7 +94,22 @@ export default function NewTable({
     setBusy(true);
     onBusy(true);
     setError(null);
+    setSent(null);
+    const here = mark();
     try {
+      const how = starts === 'unknown' ? await askStarts() : starts;
+      if (how === 'unknown') return setError('Couldn’t reach the game server. Try again.');
+      if (how === 'challenges') {
+        const { challenge } = await gameApi.createChallenge(identity.credential, requestId, { type: 'yatzy', mode, friendPlayerIds: roster });
+        onUncertain(null);
+        onCreated();
+        // A retry that arrives after everyone has accepted: the table is already there.
+        // (Not if the player has gone elsewhere meanwhile: they are not pulled back.)
+        if (challenge.state === 'started' && challenge.gameId) return void (here() && navigate(`#/game/${challenge.gameId}`));
+        setSent(listNames(roster.map(nameOf)));
+        setGuests([]);
+        return;
+      }
       const { game } = await gameApi.createTable(identity.credential, mode, roster, requestId);
       onUncertain(null);
       onCreated();
@@ -108,7 +134,10 @@ export default function NewTable({
     <form onSubmit={submit} className="form">
       {typePicker}
       <div className="type-explainer">
-        <p>Yatzy for two to four players, with people you’ve already played. The server throws the dice.</p>
+        <p>
+          Yatzy for two to four players, with people you’ve already played. The server throws the dice.
+          {starts === 'challenges' && ' Everyone you seat has to accept before the table starts.'}
+        </p>
         <p>{TOKENS_SUMMARY}</p>
       </div>
 
@@ -184,12 +213,21 @@ export default function NewTable({
                 Pick who plays. They take their turns in the order you pick them.
               </p>
             ) : (
-              <p className="fine-print-inline">Everyone is seated at once and finds the table in their lobby.</p>
+              <p className="fine-print-inline">
+                {starts === 'challenges'
+                  ? `The table starts when ${roster.length === 1 ? nameOf(roster[0]) + ' has' : 'all of them have'} accepted. If one of them declines, it is cancelled for everyone.`
+                  : 'Everyone is seated at once and finds the table in their lobby.'}
+              </p>
             )}
           </div>
         </>
       )}
 
+      {sent && (
+        <p className="banner flash" role="status">
+          Challenge sent to {sent}. The table starts when everyone has accepted; until then you’ll find it under Waiting for others.
+        </p>
+      )}
       <p className="form-error" role="alert">
         {error ?? (retrying ? UNCONFIRMED : null)}
       </p>
@@ -199,7 +237,7 @@ export default function NewTable({
         disabled={busy || roster.length === 0}
         aria-describedby={roster.length === 0 && known.length > 0 ? 'new-table-hint' : undefined}
       >
-        {busy ? 'Creating…' : retrying ? 'Try again' : 'Start Yatzy'}
+        {busy ? (starts === 'challenges' ? 'Sending…' : 'Creating…') : retrying ? 'Try again' : starts === 'challenges' ? 'Send Yatzy challenge' : 'Start Yatzy'}
       </button>
     </form>
   );
@@ -211,6 +249,8 @@ function creationError(e: unknown): string {
     if (e.code === 'unsupported_game') return e.message;
     if (e.code === 'opponent_not_found') return 'You can only seat people you’ve already played a game with.';
     if (e.code === 'game_deleted') return 'That table was started and has since been deleted. Start again if you want a new one.';
+    if (e.code === 'challenge_limit') return e.message;
+    if (e.code === 'challenge_closed') return 'That challenge was declined or cancelled in the meantime. Send a new one if you still want to play.';
   }
   return 'Couldn’t start that table. Please try again.';
 }

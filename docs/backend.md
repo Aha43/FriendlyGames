@@ -724,7 +724,7 @@ Errors are `{ "error": { "code", "message", … } }`:
 
 ## Web client
 
-- Routes are hash-based (`#/`, `#/game/<id>`, `#/join/<token>`, `#/friend/<token>`, `#/local`). The part
+- Routes are hash-based (`#/`, `#/game/<id>`, `#/join/<token>`, `#/friend/<token>`, `#/challenge/<token>`, `#/local`). The part
   after `#` is never sent to a server, so invitation tokens stay out of hosting and
   server logs; after joining, the join URL is replaced in browser history.
 - The device credential and the creator's unredeemed invitation tokens live in
@@ -742,6 +742,43 @@ Errors are `{ "error": { "code", "message", … } }`:
   keeps its request ID until it is confirmed; replacement and acceptance are simply repeated.
   The picker asks for friends without a shared game (`friends=1`) and shows "No games
   together yet" for them.
+- **Challenges (#134).** The site asks `GET /contract` when a page opens and when it returns
+  to the foreground. `challenges: true` → every start is a challenge; `404` (a backend from
+  before #133) → games start at once as before, and no challenge route is called; no answer →
+  nothing is assumed and a start waits until the question is answered. The site never reads
+  `legacyStarts`: it uses challenges whether or not the owner has cut over.
+  - *Your games* shows, apart from each other: notices (a challenge was declined or cancelled,
+    by whom and with what reason, until *Dismiss* acknowledges it), *Invitations for you*
+    (Accept, Decline), *Waiting for others* (challenges sent, and those accepted that wait for
+    other guests, which can still be declined) and the playable games. They refresh with the
+    lobby's existing polling and on focus; no push, email or chat.
+  - Sending a challenge keeps its request ID until answered, like game creation; a retry finds
+    the same challenge. Accept, decline, cancel and dismiss are safe to repeat by design, so a
+    lost answer says so and *Try again* sends the same request. `challenge_closed`,
+    `challenge_started` and `rematch_exists` are shown as what happened, never as a game.
+  - A request ID is given up only when the server has answered that request. A rematch request
+    whose answer was lost keeps its ID through refreshes, also when the lists show nothing
+    pending or the challenge it made has since been cancelled, so its retry is answered from
+    that challenge and cannot make another.
+  - An answer that arrives after the player has left the page (another route, or the page
+    closed) neither navigates nor shows anything: a game that started is found in *Your games*.
+  - `challenge_started` on a link page shows the started game with *Go to the table*.
+  - A link challenge has its own route, `#/challenge/<token>`; `#/join/<token>` stays the old
+    game link, which joins at once. The page previews who invites to what (no player needed),
+    then email entry for a new visitor, then an explicit *Accept* or *Decline*. Opening,
+    previewing or onboarding never accepts. The creator's link is kept in `localStorage` like
+    an old game link's, so *Waiting for others* can show it again on that device.
+  - A decline reason is one of two presets or up to 200 characters of text, sent as JSON and
+    always rendered as text.
+  - *Play again* asks for a rematch as a challenge; the other player's request is shown on the
+    finished game with Accept and Decline, and both asking is one challenge.
+  - A waiting chess-family game from before challenges carries `canCancel` for its creator:
+    *Cancel invitation…* explains that the game and any saved opening go, the link stops
+    working and nothing is recorded, then calls `POST /games/:id/cancel`. `already_joined`
+    shows the joined game instead.
+  - A site from before #134 has no challenge route: it opens *Your games* for a challenge link
+    (checked with the v0.6.0 build in `make e2e-legacy`), where a signed-in guest finds nothing
+    for a link challenge until they reload into the new site.
 - Player details (#113) need no endpoint of their own. Another player's details are drawn
   from the caller's own `GET /opponents?friends=1` answer (name, `connectedAt`,
   `sharedGames`, `lastSharedGameUpdatedAt`), so a player outside that list cannot be looked

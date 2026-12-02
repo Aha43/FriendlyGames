@@ -100,7 +100,7 @@ test('an iPhone Home Screen icon made while a game was open starts on Your games
   expect(launch.url()).toContain(gameUrl);
 
   // The next cold start (the app was closed) is a launch again, also for an invitation address.
-  for (const path of [gameUrl, `/#/join/${'J'.repeat(43)}`, `/#/friend/${'F'.repeat(43)}`]) {
+  for (const path of [gameUrl, `/#/join/${'J'.repeat(43)}`, `/#/friend/${'F'.repeat(43)}`, `/#/challenge/${'C'.repeat(43)}`]) {
     const cold = await app.newPage();
     await cold.goto(path);
     await expect(cold.getByRole('heading', { name: 'Your games' })).toBeVisible();

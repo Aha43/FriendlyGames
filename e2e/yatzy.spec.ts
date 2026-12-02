@@ -36,6 +36,18 @@ async function introduce(api: Api, host: Friend, guests: Friend[], run: string) 
   }
 }
 
+const NEW_SITE = `${ALL}&contract=2`;
+const outgoingOf = async (api: Api, who: Friend) => (await api('GET', `/challenges${NEW_SITE}`, { credential: who.credential, expect: 200 })).outgoing;
+
+/** Every guest accepts the host's one pending challenge (#134), through the API; answers the game that starts. */
+async function everyoneAccepts(api: Api, host: Friend, guests: Friend[]): Promise<string> {
+  const outgoing = await outgoingOf(api, host);
+  expect(outgoing).toHaveLength(1);
+  let started = null;
+  for (const guest of guests) started = (await api('POST', `/challenges/${outgoing[0].id}/accept${NEW_SITE}`, { credential: guest.credential, expect: 200 })).game;
+  return started.id;
+}
+
 const dice = async (page: Page): Promise<Die[]> =>
   Promise.all([1, 2, 3, 4, 5].map(async (n) => Number((await page.getByRole('button', { name: new RegExp(`^Die ${n}:`) }).getAttribute('aria-label'))!.split(': ')[1]) as Die));
 const die = (page: Page, n: number) => page.getByRole('button', { name: new RegExp(`^Die ${n}:`) });
@@ -82,16 +94,18 @@ test('three friends play Free Yatzy: seated from the picker, a lost throw retrie
   await openLobby(host.page);
   await host.page.getByRole('radio', { name: 'Yatzy' }).check();
   await host.page.getByRole('radio', { name: 'Free' }).check();
-  await expect(host.page.getByRole('button', { name: 'Start Yatzy' })).toBeDisabled();
+  await expect(host.page.getByRole('button', { name: 'Send Yatzy challenge' })).toBeDisabled();
   await host.page.getByRole('checkbox', { name: ben.name, exact: true }).check();
   await host.page.getByRole('checkbox', { name: anna.name, exact: true }).check();
   await expect(host.page.getByRole('list', { name: 'Turn order' }).getByRole('listitem')).toHaveText(['You (host)', ben.name, anna.name]);
   await expect(host.page.getByLabel('Friend’s email')).toHaveCount(0);
-  await host.page.getByRole('button', { name: 'Start Yatzy' }).click();
-  await openTable(host.page);
+  // Seating is a challenge (#134): the table starts once both have accepted (journeys in challenges.spec.ts).
+  await host.page.getByRole('button', { name: 'Send Yatzy challenge' }).click();
+  await expect(host.page.getByText(`Challenge sent to ${ben.name} and ${anna.name}.`, { exact: false })).toBeVisible();
+  const gameId = await everyoneAccepts(api, host, [ben, anna]);
+  await openTable(host.page, `/#/game/${gameId}`);
   await expect(host.page.getByRole('region', { name: `Yatzy: you with ${ben.name} and ${anna.name}` })).toBeVisible();
   await expect(host.page.getByText('Yatzy · Free')).toBeVisible();
-  const gameId = host.page.url().split('/game/')[1];
   const players = [host, ben, anna];
 
   // The host throws, keeps two dice (one by pointer, one by keyboard), throws again and scores.
@@ -216,8 +230,9 @@ test('three friends play Free Yatzy: seated from the picker, a lost throw retrie
   await openLobby(ben.page);
   const picker = ben.page.getByRole('group', { name: 'Play with' });
   await picker.getByRole('radio', { name: anna.name, exact: true }).check();
-  await ben.page.getByRole('button', { name: 'Start game' }).click();
-  await openTable(ben.page);
+  await ben.page.getByRole('button', { name: 'Send challenge' }).click();
+  await expect(ben.page.getByText(`Challenge sent to ${anna.name}.`, { exact: false })).toBeVisible();
+  await openTable(ben.page, `/#/game/${await everyoneAccepts(api, ben, [anna])}`);
   await expect(ben.page.getByRole('region', { name: `Chess: you vs ${anna.name}` })).toBeVisible();
   await expect(ben.page.getByRole('status')).toHaveText('Your move');
   await openLobby(anna.page);
@@ -242,9 +257,11 @@ test('Forced Yatzy for two at 320px: the next row only, by keyboard, a banked th
   await page.keyboard.press('Space');
   await fits();
   await page.keyboard.press('Enter');
-  await openTable(page);
+  await expect(page.getByText(`Challenge sent to ${guest.name}.`, { exact: false })).toBeVisible();
+  await fits();
+  const gameId = await everyoneAccepts(api, host, [guest]);
+  await openTable(page, `/#/game/${gameId}`);
   await expect(page.getByText('Yatzy · Forced')).toBeVisible();
-  const gameId = page.url().split('/game/')[1];
 
   // Round one: one throw, and only Ones can be scored.
   await page.getByRole('button', { name: 'Throw the dice' }).focus();
@@ -330,8 +347,10 @@ test('a full table of four fits a 320px phone, from the picker to the scorecard'
   await expect(page.getByRole('checkbox', { name: guests[3].name, exact: true })).toBeDisabled();
   await expect(page.getByRole('list', { name: 'Turn order' }).getByRole('listitem')).toHaveText(['You (host)', ...guests.slice(0, 3).map((g) => g.name)]);
   await fits();
-  await page.getByRole('button', { name: 'Start Yatzy' }).click();
-  await openTable(page);
+  await page.getByRole('button', { name: 'Send Yatzy challenge' }).click();
+  await expect(page.getByText('The table starts when everyone has accepted', { exact: false })).toBeVisible();
+  await fits();
+  await openTable(page, `/#/game/${await everyoneAccepts(api, host, guests.slice(0, 3))}`);
   await expect(page.getByRole('columnheader')).toHaveCount(5);
   await page.getByRole('button', { name: 'Throw the dice' }).click();
   await expect(page.getByText(/^Throw 1 of 3/)).toBeVisible();
@@ -430,15 +449,15 @@ test('a table whose creation reply is lost is found again after choosing another
   await page.getByRole('radio', { name: 'Yatzy' }).check();
   await page.getByRole('radio', { name: 'Free' }).check();
   await page.getByRole('checkbox', { name: guest.name, exact: true }).check();
-  await page.route('**/game-api/games?*', async (route) => {
+  await page.route('**/game-api/challenges?*', async (route) => {
     if (route.request().method() !== 'POST') return route.continue();
-    await route.fetch(); // the table is created on the server
+    await route.fetch(); // the challenge is created on the server
     await route.abort('connectionreset'); // its answer never arrives, nor do the automatic repeats
   });
-  await page.getByRole('button', { name: 'Start Yatzy' }).click();
+  await page.getByRole('button', { name: 'Send Yatzy challenge' }).click();
   await expect(page.getByText(/Couldn’t confirm whether the table was created/)).toBeVisible();
-  await page.unroute('**/game-api/games?*');
-  expect(await tables()).toHaveLength(1);
+  await page.unroute('**/game-api/challenges?*');
+  expect(await outgoingOf(api, host)).toHaveLength(1);
 
   // The player looks at Chess, then comes back and chooses the same table again.
   await page.getByRole('radio', { name: 'Chess', exact: true }).check();
@@ -448,9 +467,10 @@ test('a table whose creation reply is lost is found again after choosing another
   await page.getByRole('checkbox', { name: guest.name, exact: true }).check();
   await expect(page.getByText(/Couldn’t confirm whether the table was created/)).toBeVisible();
   await page.getByRole('button', { name: 'Try again' }).click();
-  await openTable(page);
-  const [only, ...more] = await tables();
-  expect(more).toHaveLength(0);
-  expect(page.url()).toContain(`/game/${only.id}`);
+  await expect(page.getByText(`Challenge sent to ${guest.name}.`, { exact: false })).toBeVisible();
+  // Still the one challenge, and one table once the guest accepts.
+  const only = await everyoneAccepts(api, host, [guest]);
+  expect(await tables()).toHaveLength(1);
+  await openTable(page, `/#/game/${only}`);
   await expect(page.getByRole('status')).toHaveText('Your turn: throw the dice');
 });

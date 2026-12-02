@@ -1721,3 +1721,82 @@ button.topbar-player:focus-visible { outline: 3px solid #2f6fd6; outline-offset:
 .turn-order { display: flex; flex-direction: column; gap: 0.2rem; }
 .turn-order-title { margin: 0; font-size: 0.88rem; font-weight: 600; color: var(--ink-soft); }
 .turn-order ol { margin: 0; padding-left: 1.4rem; overflow-wrap: anywhere; }
+
+/* ---------- challenges (#134) ---------- */
+
+.list-title { font-size: 1rem; margin: 0.9rem 0 0.3rem; }
+
+.challenges,
+.notices {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.challenge {
+  list-style: none;
+  border: 1px solid var(--paper-edge);
+  border-left: 4px solid var(--gold);
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.challenge-title { margin: 0; font-weight: 600; }
+.challenge-meta { margin: 0; font-size: 0.88rem; color: var(--ink-soft); }
+.challenge .button-row { margin-top: 0.25rem; }
+
+.decline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.decline-form fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.decline-form legend { padding: 0; font-weight: 600; font-size: 0.9rem; }
+
+.decline-text { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.88rem; }
+.decline-text input { width: 100%; min-width: 0; box-sizing: border-box; }
+
+.notice {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+  margin: 0;
+  background: #fbefc9;
+  border: 1px solid #e4c66a;
+  overflow-wrap: anywhere;
+}
+
+.notice > p { flex: 1 1 14rem; min-width: 0; }
+.notice-reason { font-style: italic; }
+
+.rematch-challenge { margin-top: 0.5rem; }
+.cancel-waiting { margin-top: 0.4rem; }
+
+/* Names in these lines can be 40 characters with nowhere to break. */
+.fine-print-inline,
+.banner { overflow-wrap: anywhere; }

@@ -148,3 +148,50 @@ test('v0.6.0 does not see a challenge, and plays the game it becomes like any ot
   await expect(page).toHaveURL(new RegExp(`#/game/${accepted.game.id}$`));
   expect(errors).toEqual([]);
 });
+
+test('v0.6.0 opens a challenge link (#134) as its ordinary first page: readable, nothing accepted, and the link still works afterwards', async ({
+  openContext,
+  api,
+}) => {
+  const run = `${Date.now()}`;
+  const NEW = `${OLD}&contract=2`;
+  const hostName = uniqueName('Sigrid');
+  const host = await api('POST', '/players', { data: { email: `sigrid-${run}@example.test`, displayName: hostName }, expect: 201 });
+  const made = await api('POST', `/challenges${NEW}`, {
+    credential: host.deviceCredential,
+    data: { requestId: crypto.randomUUID(), type: 'chess', friendEmail: `oystein-${run}@example.test` },
+    expect: 201,
+  });
+  const link = `/#/challenge/${made.link.token}`;
+  const pending = async () => (await api('GET', `/challenges/${made.challenge.id}${NEW}`, { credential: host.deviceCredential, expect: 200 })).challenge;
+
+  // Someone who has never been here: the old site has no such page, so it shows its email entry,
+  // without the invitation wording it uses for links it knows. Nothing is broken, nothing accepted.
+  const stranger = await (await openContext('stranger')).newPage();
+  const errors: string[] = [];
+  stranger.on('pageerror', (error) => errors.push(error.name));
+  await stranger.goto(link);
+  await expect(stranger.getByLabel('Your email')).toBeVisible();
+  await expect(stranger.getByRole('contentinfo')).toContainText('Build b145194');
+  await expect(stranger.getByText('challenges you')).toHaveCount(0);
+
+  // A returning player with an old tab: their games, as always. The challenge is not there to see.
+  const guestName = uniqueName('Oystein');
+  const guest = await api('POST', '/players', { data: { email: `oystein-${run}@example.test`, displayName: guestName }, expect: 201 });
+  const identity = { playerId: guest.player.id as string, displayName: guestName, credential: guest.deviceCredential as string };
+  const page = await (await openContext('oystein', identity)).newPage();
+  page.on('pageerror', (error) => errors.push(error.name));
+  await page.goto(link);
+  await expect(page.getByRole('heading', { name: 'Your games' })).toBeVisible();
+  await expect(page.getByText('Looking for your games…')).toBeHidden();
+  await expect(page.getByRole('list', { name: 'Games in progress' })).toHaveCount(0);
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  expect(errors).toEqual([]);
+
+  // Opening it twice in the old site used nothing up: the challenge still waits, and the link
+  // is accepted once the guest has the updated site (here: the API as that site calls it).
+  expect((await pending()).state).toBe('pending');
+  const accepted = await api('POST', `/challenges/link/accept${NEW}`, { credential: identity.credential, data: { token: made.link.token }, expect: 200 });
+  await openTable(page, `/#/game/${accepted.game.id}`);
+  await expect(page).toHaveURL(new RegExp(`#/game/${accepted.game.id}$`));
+});
