@@ -4,12 +4,13 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const PREVIOUS_VERSION = 'v0.6.0';
 /** The commit of the v0.6.0 tag: the release commit, and the backend that was live. */
 export const PREVIOUS_COMMIT = 'b1451942a6d9415b777b87a3d1322330d928ad01';
 
-const ROOT = resolve(__dirname, '..');
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const git = (...args: string[]) => execFileSync('git', args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
 
 /** The release's files under `.cache/<version>/`, extracted once. `paths` are repository paths. */

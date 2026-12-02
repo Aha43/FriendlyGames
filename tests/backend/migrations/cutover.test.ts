@@ -1,6 +1,6 @@
 // The owner's cutover (#133), against the real local backend. This file changes the one global
 // switch, so it runs in the serial suite, after the parallel tests, and always leaves the switch
-// at "allowed". It uses the very statements `make cutover-challenges` runs (scripts/cutover/).
+// at "allowed". It uses the very statements `make cutover-challenges` runs (scripts/cutover-*.sql).
 //
 // After the cutover a legacy immediate start that would create a NEW game is refused with the
 // message the v0.6.0 site shows as written; a retry of a start made before it is recovered; and
@@ -17,7 +17,7 @@ afterAll(async () => {
   await other.end();
 });
 
-const statement = (name: string) => readFileSync(new URL(`../../../scripts/cutover/${name}.sql`, import.meta.url), 'utf8');
+const statement = (name: string) => readFileSync(new URL(`../../../scripts/cutover-${name}.sql`, import.meta.url), 'utf8');
 const refuse = () => sql.unsafe(statement('refuse'));
 const allow = () => sql.unsafe(statement('allow'));
 const state = async () => (await sql.unsafe(statement('status')))[0].value as string;

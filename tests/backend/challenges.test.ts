@@ -11,7 +11,7 @@ const ids = (list: { id: string }[]) => list.map((c) => c.id);
 const lists = async (p: TestPlayer) => (await get(p, `/challenges${C}`)).body as { incoming: { id: string }[]; outgoing: { id: string }[] };
 const games = async (p: TestPlayer) => (await get(p, `/games${C}`)).body.games as { id: string }[];
 const opponents = async (p: TestPlayer) => ((await get(p, '/opponents?friends=1')).body.opponents as { id: string }[]).map((o) => o.id);
-const notices = async (p: TestPlayer) => (await get(p, `/notices${C}`)).body.notices as any[]; // eslint-disable-line @typescript-eslint/no-explicit-any
+const notices = async (p: TestPlayer) => (await get(p, `/notices${C}`)).body.notices as any[];
 
 describe('the contract a client declares', () => {
   it('says what this backend offers, to anyone', async () => {

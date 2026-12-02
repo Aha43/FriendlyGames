@@ -5,7 +5,7 @@
 //   make cutover-challenges TO=refused   refuse new legacy starts (the cutover)
 //   make cutover-challenges TO=allowed   allow them again (undo)
 //
-// It runs one statement from scripts/cutover/ on the LINKED project through
+// It runs one statement (scripts/cutover-*.sql) on the LINKED project through
 // `supabase db query --linked` (the owner's `supabase login`; no password or secret is read,
 // passed or printed), and prints the state before and after. Nothing else is touched: no game,
 // player or challenge. A migration, a deploy or a client can never flip this switch.
@@ -53,7 +53,7 @@ export function main(to: string | undefined, say: (line: string) => void = conso
   if (!existsSync('supabase/.temp/project-ref')) return fail("not linked: run 'supabase link --project-ref <ref>' first");
   const ref = readFileSync('supabase/.temp/project-ref', 'utf8').trim();
   try {
-    const before = stateOf(query('scripts/cutover/status.sql'));
+    const before = stateOf(query('scripts/cutover-status.sql'));
     say(`Project ${ref}: legacy starts are ${describeState(before.value)} (since ${before.updatedAt}).`);
     if (!to) {
       say('Nothing changed. To change it: make cutover-challenges TO=refused   or   TO=allowed');
@@ -64,8 +64,8 @@ export function main(to: string | undefined, say: (line: string) => void = conso
       return 0;
     }
     // The update returns its row; the state is then read again, on its own, as the proof.
-    query(to === 'refused' ? 'scripts/cutover/refuse.sql' : 'scripts/cutover/allow.sql');
-    const after = stateOf(query('scripts/cutover/status.sql'));
+    query(to === 'refused' ? 'scripts/cutover-refuse.sql' : 'scripts/cutover-allow.sql');
+    const after = stateOf(query('scripts/cutover-status.sql'));
     if (after.value !== to) return fail(`the switch still reads "${after.value}"`);
     say(`Now ${describeState(after.value)} (since ${after.updatedAt}).`);
     say('Record this in docs/deployment.md with the time above and the site and backend commits (make prod-status).');

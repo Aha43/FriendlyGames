@@ -4,7 +4,7 @@
 
 .DEFAULT_GOAL := help
 MAKEFLAGS += --no-print-directory
-.PHONY: help setup doctor up down dev phone check test-backend backend-errors e2e verify build preview version \
+.PHONY: help setup doctor up down dev phone check test-backend backend-errors e2e e2e-legacy verify build preview version \
         backup prod-status prod-name-check deploy-backend prod-e2e release cutover-challenges
 
 # Public addresses (no secrets). The API address comes from the linked project unless set.
@@ -28,6 +28,7 @@ help:
 	@echo "  test-backend    Backend integration tests (needs 'make up')"
 	@echo "  backend-errors  After test-backend: failures the local backend logged during the whole run"
 	@echo "  e2e             Browser journeys, desktop and phone (needs 'make up')"
+	@echo "  e2e-legacy      The v0.6.0 site against this backend, before and after the cutover (needs 'make up')"
 	@echo "  verify          check, test-backend and e2e in order; stops at the first failure"
 	@echo "  build / preview Production build / serve it locally"
 	@echo "  version         The checked-out version and commit (local, not what is deployed)"
@@ -95,6 +96,10 @@ backend-errors:
 
 e2e:
 	npm run e2e
+
+# The previous release's site against the local backend (#133). It flips the local cutover switch.
+e2e-legacy:
+	npm run e2e:legacy
 
 # Sequential on purpose: one run at a time, stopping at the first failure.
 verify:

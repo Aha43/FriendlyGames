@@ -32,7 +32,7 @@ export async function table(guests: number, names = ['Harald', 'Ingrid', 'Willia
 export async function challenge(host: TestPlayer, body: Record<string, unknown>, requestId = randomUUID()) {
   const made = await post(host, `/challenges${C}`, { requestId, ...body });
   if (made.status !== 201) throw setupFailure('createChallenge', made);
-  return { ...made.body, requestId } as { challenge: any; link: { token: string } | null; duplicate: boolean; requestId: string }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  return { ...made.body, requestId } as { challenge: any; link: { token: string } | null; duplicate: boolean; requestId: string };
 }
 
 /** A chess challenge by player ID, accepted: the game that started. */

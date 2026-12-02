@@ -11,6 +11,13 @@ versions live in `package.json`; actual deployments are recorded separately in
 - The footer now shows the version beside the build, for example "v0.6.0 · Build abc1234".
   The version is the last released one, so between releases a newer build carries the
   previous version. Both describe the site only; the backend is deployed separately (#139).
+- Backend for challenges: every invited player accepts before a new game starts, for chess,
+  Fischer Random, Yatzy tables and rematches. A guest can decline with an optional reason, the
+  host can cancel, and both are told through in-app notices. Not in the site yet; games still
+  start as before until the site uses it and the owner cuts over (#133).
+- Backend for cancelling a waiting game that nobody joined, by its creator (#133).
+- `make cutover-challenges`: the owner's switch after which games start through challenges
+  only. Until it is used, nothing changes for players (#133).
 
 ## v0.6.0 — Invite friends before choosing a game (2026-11-22)
 

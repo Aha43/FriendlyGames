@@ -228,6 +228,24 @@ idle. The function accepts only the transaction pooler (host `*.pooler.supabase.
 not repeat the URL. `GET /health` reports `"pooled": true` only for a validated pooler, and the
 deploy script refuses to deploy without the secret and requires that flag.
 
+## Challenge rollout and cutover (#133)
+
+Three steps, in this order, each recorded under "Deployed versions":
+
+1. `make deploy-backend` from `main` with #133 merged. The migration is additive and leaves
+   the switch at `allowed`: the live site notices nothing. `make prod-status` then shows
+   "contract level 2, legacy starts allowed (not cut over)".
+2. Merge the site that uses challenges (#134) and check it on the live site.
+3. `make cutover-challenges` shows the state; `make cutover-challenges TO=refused` cuts over.
+   It prints the state before and after and changes nothing else. From then on an old tab
+   that tries to start a game is told to reload, except *Play again*, where v0.6.0 can only show
+   its fixed "the game server didn’t answer" sentence. Record the time it prints with the site
+   and backend commits. `make cutover-challenges TO=allowed` undoes it.
+
+Deploying, migrating or merging never flips the switch. Rolling the function back to a
+version from before #133 makes pending challenges invisible and allows legacy starts again
+until rolling forward; it loses nothing (docs/backend.md, "Rollout and the owner's cutover").
+
 ## Rollback
 
 - **Site:** the Worker → Deployments → choose the previous version → *Rollback* (or
