@@ -44,6 +44,8 @@ export interface SharedGame {
    * Absent from a backend that cannot delete, which is how the client knows not to offer it.
    */
   canDelete?: boolean;
+  /** Whether this player may cancel the game now (#133): its creator, while nobody has joined. */
+  canCancel?: boolean;
 }
 
 /** A seat at a table (Yatzy): turn order, `p1` being the host. */
@@ -161,6 +163,84 @@ export interface FriendInvitationPreview {
   state: 'open' | 'own' | 'accepted';
 }
 
+/** One seat of a challenge (#133): the seat in the game to be, who sits there, and whether they are ready. */
+export interface ChallengeSeat {
+  position: number;
+  seat: Seat | TableSeat;
+  /** Null for a link seat nobody has taken yet. */
+  player: PlayerSummary | null;
+  response: 'host' | 'accepted' | 'pending';
+}
+
+/**
+ * A challenge (#133): an invitation to a new game that starts only once every invited player
+ * has accepted. It is not a game and is never in the games list.
+ */
+export interface Challenge {
+  id: string;
+  type: string;
+  /** Yatzy: "forced" or "free"; otherwise null. */
+  mode: 'forced' | 'free' | null;
+  state: 'pending' | 'started' | 'declined' | 'cancelled';
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  /** The finished game this is a rematch of, while that game exists. */
+  rematchOf: string | null;
+  host: PlayerSummary;
+  /** In turn order. */
+  seats: ChallengeSeat[];
+  yourResponse: 'host' | 'accepted' | 'pending';
+  /** How many invited players have not accepted yet. */
+  awaiting: number;
+  /** The game, once everyone has accepted. */
+  gameId: string | null;
+  /** Host only, while the link's seat is open: the address typed when inviting. */
+  invitedEmail?: string;
+}
+
+/** What the holder of a challenge link sees before deciding (#133). */
+export interface ChallengeLinkPreview {
+  host: { displayName: string };
+  type: string;
+  /** `open`: can be answered. `own`: the viewer sent it. Otherwise where the viewer's own answer stands. */
+  state: 'open' | 'own' | 'accepted' | 'started' | 'declined' | 'cancelled';
+  challengeId?: string;
+  gameId?: string | null;
+}
+
+/** A friendly reason offered when declining. */
+export type DeclinePreset = 'unknown_game' | 'no_time';
+export type DeclineReason = { preset: DeclinePreset } | { text: string } | Record<string, never>;
+
+/** A challenge the reader hosted or had accepted ended without a game (#133). Kept until acknowledged. */
+export interface Notice {
+  id: string;
+  kind: 'challenge_declined' | 'challenge_cancelled';
+  createdAt: string;
+  challengeId: string;
+  type: string;
+  mode: 'forced' | 'free' | null;
+  /** Who declined or cancelled; null when it ended without anyone doing so. */
+  actor: { displayName: string } | null;
+  reason: { preset: DeclinePreset | null; text: string | null } | null;
+}
+
+/** What the backend offers (#133). A backend from before challenges has no such answer (404). */
+export interface Contract {
+  level: number;
+  challenges: boolean;
+  /** `refused` once the owner has cut over: games then start through challenges only. */
+  legacyStarts: 'allowed' | 'refused';
+}
+
+/** Who a challenge is for. */
+export type ChallengeTarget =
+  | { type: string; friendPlayerId: string }
+  | { type: string; friendEmail: string }
+  | { type: 'yatzy'; mode: 'forced' | 'free'; friendPlayerIds: string[] }
+  | { rematchOf: string };
+
 export type GameAction =
   | { type: 'move'; from: string; to: string; promotion?: 'q' | 'r' | 'b' | 'n' }
   /** Fischer Random only: castling is never sent as a king move. */
@@ -176,6 +256,8 @@ export class ApiError extends Error {
     readonly game?: AnyGame,
     /** With `deletion_changed` (#93): who deleting the game affects now. */
     readonly deletion?: { gameId: string; removesFromPlayWith: PlayerSummary[] },
+    /** With `challenge_closed` and `challenge_started` (#133): the challenge as it now stands. */
+    readonly challenge?: Challenge,
   ) {
     super(message);
   }
@@ -193,6 +275,8 @@ export class NetworkError extends Error {
 }
 
 const TIMEOUT_MS = 10_000;
+/** The backend contract this client knows (docs/backend.md, "Client declaration"). */
+export const CONTRACT_LEVEL = 2;
 
 /** Configured URL, or the local Supabase stack on the host serving the page (works from a phone on the LAN). */
 export function apiBaseUrl(): string {
@@ -227,8 +311,9 @@ async function request<T>(
   body?: unknown,
   repeat: Repeat = 'safe',
 ): Promise<T> {
-  // Every game request says which game types this client can show (#53); the server sends no others.
-  const url = path === '/players' ? path : `${path}${path.includes('?') ? '&' : '?'}types=${SUPPORTED_TYPES.join(',')}`;
+  // Every game request says which game types this client can show (#53); the server sends no
+  // others. It also declares the contract level this client knows (#133): 2 is challenges.
+  const url = path === '/players' ? path : `${path}${path.includes('?') ? '&' : '?'}types=${SUPPORTED_TYPES.join(',')}&contract=${CONTRACT_LEVEL}`;
   for (let attempt = 0; ; attempt++) {
     try {
       return await attemptRequest<T>(method, url, credential, body);
@@ -266,10 +351,12 @@ async function attemptRequest<T>(method: 'GET' | 'POST' | 'DELETE', path: string
     // fall through with null
   }
   if (!response.ok) {
-    const error = (data as { error?: { code?: string; message?: string; game?: AnyGame; deletion?: ApiError['deletion'] } } | null)?.error;
+    const error = (data as { error?: { code?: string; message?: string; game?: AnyGame; deletion?: ApiError['deletion']; challenge?: Challenge } } | null)
+      ?.error;
     const game = error?.game ? withCommonFields(error.game) : undefined;
     const deletion = Array.isArray(error?.deletion?.removesFromPlayWith) ? error.deletion : undefined;
-    throw new ApiError(response.status, error?.code ?? 'unknown', error?.message ?? 'Request failed.', game, deletion);
+    const challenge = error?.challenge && Array.isArray(error.challenge.seats) ? error.challenge : undefined;
+    throw new ApiError(response.status, error?.code ?? 'unknown', error?.message ?? 'Request failed.', game, deletion, challenge);
   }
   if (data && typeof data === 'object') {
     const body = data as { game?: AnyGame; games?: AnyGame[] };
@@ -422,6 +509,51 @@ export const gameApi = {
     ),
   redeemInvitation: (credential: string, token: string) =>
     request<{ game: SharedGame }>('POST', '/invitations/redeem', credential, { token }),
+  // ---------- challenges (#133, #134): every invited player accepts before a game starts ----------
+
+  /** What this backend offers. `404` (an ApiError) from a backend before challenges. No credential. */
+  contract: () => request<{ contract: Contract }>('GET', '/contract'),
+  /**
+   * A new challenge. Retrying with the same requestId and target finds the same challenge (with
+   * a fresh link while a link seat is open), and never makes one again after it was declined,
+   * cancelled or its game deleted. `link` is for a challenge by email, to send by hand.
+   */
+  createChallenge: (credential: string, requestId: string, target: ChallengeTarget) =>
+    request<{ challenge: Challenge; link: { token: string } | null; duplicate: boolean }>('POST', '/challenges', credential, { requestId, ...target }),
+  /** Pending challenges: those awaiting this player's answer, and those they sent or have accepted. */
+  listChallenges: (credential: string) => request<{ incoming: Challenge[]; outgoing: Challenge[]; limit: number }>('GET', '/challenges', credential),
+  getChallenge: (credential: string, id: string) => request<{ challenge: Challenge }>('GET', `/challenges/${encodeURIComponent(id)}`, credential),
+  /** Accept: repeatable. `game` is set once this was the last acceptance, and on every repeat after it. */
+  acceptChallenge: (credential: string, id: string) =>
+    request<{ challenge: Challenge; game: AnyGame | null }>('POST', `/challenges/${encodeURIComponent(id)}/accept`, credential),
+  /** Decline, with an optional reason: repeatable by the same player. Ends the challenge for everyone. */
+  declineChallenge: (credential: string, id: string, reason: DeclineReason) =>
+    request<{ challenge: Challenge }>('POST', `/challenges/${encodeURIComponent(id)}/decline`, credential, reason),
+  /** The host cancels their own pending challenge: repeatable. */
+  cancelChallenge: (credential: string, id: string) =>
+    request<{ challenge: Challenge }>('POST', `/challenges/${encodeURIComponent(id)}/cancel`, credential),
+  /** Who invites the holder of a challenge link, and to what. Works before the holder has a player. The token goes in the body. */
+  previewChallengeLink: (token: string, credential?: string) =>
+    request<{ challenge: ChallengeLinkPreview }>('POST', '/challenges/link/preview', credential, { token }),
+  /** Take the link's seat and accept in one step: repeatable by the same player. */
+  acceptChallengeLink: (credential: string, token: string) =>
+    request<{ challenge: Challenge; game: AnyGame | null }>('POST', '/challenges/link/accept', credential, { token }),
+  /** Take the link's seat and decline in one step: repeatable by the same player. */
+  declineChallengeLink: (credential: string, token: string, reason: DeclineReason) =>
+    request<{ challenge: Challenge }>('POST', '/challenges/link/decline', credential, { token, ...reason }),
+  /** Notices not yet acknowledged, oldest first. */
+  listNotices: (credential: string) => request<{ notices: Notice[] }>('GET', '/notices', credential),
+  /** Read and done: the notice and its reason are deleted. Repeatable. */
+  acknowledgeNotice: (credential: string, id: string) =>
+    request<{ acknowledged: true }>('POST', `/notices/${encodeURIComponent(id)}/acknowledge`, credential),
+  /**
+   * Cancel a waiting game nobody joined (creator only): the game, its link and any saved opening
+   * are deleted and no result is recorded. `409 already_joined` (with the game) if someone joined
+   * first. Never repeated automatically: after a lost reply a repeat is told "not found", which
+   * the caller must be the one to interpret.
+   */
+  cancelWaitingGame: (credential: string, id: string) =>
+    request<{ cancelled: true; gameId: string }>('POST', `/games/${encodeURIComponent(id)}/cancel`, credential, undefined, 'never'),
   submitAction: (credential: string, id: string, requestId: string, expectedRevision: number, action: GameAction) =>
     request<{ game: SharedGame; duplicate: boolean }>('POST', `/games/${encodeURIComponent(id)}/actions`, credential, {
       requestId,

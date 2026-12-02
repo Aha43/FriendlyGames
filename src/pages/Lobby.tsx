@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import CancelWaitingGame from '../components/CancelWaitingGame';
+import ChallengeLists, { Notices } from '../components/Challenges';
 import ChessHistory from '../components/ChessHistory';
-import InvitationShare from '../components/InvitationShare';
+import InvitationShare, { LinkShare } from '../components/InvitationShare';
 import InvitedEmail from '../components/InvitedEmail';
 import InviteFriend from '../components/InviteFriend';
 import PlayerDetails from '../components/PlayerDetails';
@@ -8,19 +10,22 @@ import NewTable, { type UncertainTable } from '../components/NewTable';
 import YatzyHistory from '../components/YatzyHistory';
 import { CHESS960_CASTLING, CHESS960_SUMMARY, GAME_TYPES, tableView, typeLabel, type GameType } from '../games/registry';
 import { describeTable, MODE_LABELS, othersAt, seated } from '../games/yatzy';
+import { useStarts, type Starts } from '../shared/contract';
 import { describeGame, opponentName } from '../shared/describe';
-import { takeFlash } from '../shared/flash';
+import { setFlash, takeFlash } from '../shared/flash';
 import {
   ApiError,
   gameApi,
   isTable,
   NetworkError,
   type AnyGame,
+  type Challenge,
   type HistoryEntry,
+  type Notice,
   type PreviousOpponent,
   type TableResult,
 } from '../shared/gameApi';
-import { forgetInvitation, rememberInvitation, routeFromInvitation, type Identity } from '../shared/identity';
+import { challengeLink, forgetInvitation, rememberInvitation, routeFromInvitation, type Identity } from '../shared/identity';
 import { navigate } from '../shared/route';
 import { newRequestId } from '../shared/requestId';
 
@@ -36,18 +41,26 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [tables, setTables] = useState<TableResult[]>([]);
   // A one-off message from the page the player just left, e.g. after deleting a game (#93).
-  const [flash] = useState(takeFlash);
+  const [flash, setShownFlash] = useState(takeFlash);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // Challenges and notices (#134), from a backend that has them.
+  const { starts, ask: askStarts } = useStarts();
+  const [challenges, setChallenges] = useState<{ incoming: Challenge[]; outgoing: Challenge[] } | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
   // An answer that arrives after the lobby has closed is ignored (its timers are already cleared).
   const open = useRef(false);
 
   const refresh = useCallback(async () => {
     // Games and history load independently, so one failing does not hide the other.
-    const [games, history] = await Promise.allSettled([
+    const [games, history, pending, news] = await Promise.allSettled([
       gameApi.listGames(identity.credential),
       gameApi.history(identity.credential),
+      starts === 'challenges' ? gameApi.listChallenges(identity.credential) : Promise.resolve(null),
+      starts === 'challenges' ? gameApi.listNotices(identity.credential) : Promise.resolve(null),
     ]);
     if (!open.current) return;
+    if (pending.status === 'fulfilled' && pending.value) setChallenges({ incoming: pending.value.incoming, outgoing: pending.value.outgoing });
+    if (news.status === 'fulfilled' && news.value) setNotices(news.value.notices);
     if (games.status === 'fulfilled') {
       // A table in a schema this client cannot read is left out, like any unknown game.
       setGames(games.value.games.filter((game) => !isTable(game) || tableView(game)));
@@ -58,10 +71,10 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
       setTables((history.value.tables ?? []).filter((table) => table.gameType === 'yatzy' && table.result?.yatzy?.standings));
     }
 
-    const failure = [games, history].find((r) => r.status === 'rejected')?.reason;
+    const failure = [games, history, pending, news].find((r) => r.status === 'rejected')?.reason;
     if (failure instanceof ApiError && failure.status === 401) onIdentityRejected();
     else setLoadError(failure ? 'Couldn’t load everything. Showing what we had; we’ll keep trying.' : null);
-  }, [identity.credential, onIdentityRejected]);
+  }, [identity.credential, onIdentityRejected, starts]);
 
   useEffect(() => {
     open.current = true;
@@ -80,6 +93,7 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
   }, [refresh]);
 
   const ongoing = games?.filter((g) => g.status !== 'finished') ?? [];
+  const waitingChallenges = challenges !== null && challenges.incoming.length + challenges.outgoing.length > 0;
 
   return (
     <div className="page">
@@ -91,15 +105,39 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
           </p>
         )}
         {loadError && <p className="banner banner-warning">{loadError}</p>}
+        <Notices identity={identity} notices={notices} onChanged={refresh} onIdentityRejected={onIdentityRejected} />
+        {challenges && (
+          <ChallengeLists
+            identity={identity}
+            incoming={challenges.incoming}
+            outgoing={challenges.outgoing}
+            onChanged={refresh}
+            onIdentityRejected={onIdentityRejected}
+          />
+        )}
         {games === null && !loadError && <p className="muted">Looking for your games…</p>}
-        {games !== null && ongoing.length === 0 && <p className="muted">No games in progress. Start one below.</p>}
-        {ongoing.length > 0 && <GameLinks games={ongoing} label="Games in progress" identity={identity} onIdentityRejected={onIdentityRejected} />}
+        {games !== null && ongoing.length === 0 && (
+          <p className="muted">{waitingChallenges ? 'No games in progress yet.' : 'No games in progress. Start one below.'}</p>
+        )}
+        {ongoing.length > 0 && (
+          <>
+            {waitingChallenges && <h3 className="list-title">Games in progress</h3>}
+            <GameLinks
+              games={ongoing}
+              label="Games in progress"
+              identity={identity}
+              onIdentityRejected={onIdentityRejected}
+              onChanged={refresh}
+              onMessage={setShownFlash}
+            />
+          </>
+        )}
       </section>
 
       {history && <ChessHistory history={history} />}
       <YatzyHistory tables={tables} />
 
-      <NewGame identity={identity} onCreated={refresh} onIdentityRejected={onIdentityRejected} />
+      <NewGame identity={identity} starts={starts} askStarts={askStarts} onCreated={refresh} onIdentityRejected={onIdentityRejected} />
       <InviteFriend identity={identity} onIdentityRejected={onIdentityRejected} />
       <JoinByLink />
 
@@ -116,11 +154,17 @@ function GameLinks({
   label,
   identity,
   onIdentityRejected,
+  onChanged,
+  onMessage,
 }: {
   games: AnyGame[];
   label: string;
   identity: Identity;
   onIdentityRejected: () => void;
+  /** A game was cancelled or joined: load the list again. */
+  onChanged: () => void;
+  /** Say what just happened, above the lists. */
+  onMessage: (message: string) => void;
 }) {
   return (
     <ul className="game-links" aria-label={label}>
@@ -156,6 +200,26 @@ function GameLinks({
             {game.status === 'waiting' && game.players.white?.id === identity.playerId && (
               <InvitedEmail identity={identity} gameId={game.id} onIdentityRejected={onIdentityRejected} />
             )}
+            {/* A game from before challenges that nobody joined: its creator may cancel it (#134). */}
+            {game.canCancel && (
+              <CancelWaitingGame
+                identity={identity}
+                gameId={game.id}
+                hasOpening={game.moveCount > 0}
+                onCancelled={() => {
+                  forgetInvitation(game.id);
+                  onMessage('Invitation cancelled. The game is removed and its link no longer works.');
+                  onChanged();
+                }}
+                onJoined={(joined) => {
+                  // The join came first: the game is on and stays. Show it as it now is.
+                  const who = !isTable(joined) ? joined.players.black?.displayName : null;
+                  setFlash(`${who ?? 'Your friend'} joined just before you cancelled, so the game is on.`);
+                  navigate(`#/game/${joined.id}`);
+                }}
+                onIdentityRejected={onIdentityRejected}
+              />
+            )}
           </li>
         );
       })}
@@ -178,10 +242,15 @@ function sharedSummary(o: PreviousOpponent): string {
 
 function NewGame({
   identity,
+  starts,
+  askStarts,
   onCreated,
   onIdentityRejected,
 }: {
   identity: Identity;
+  /** How this backend starts games (#134). */
+  starts: Starts;
+  askStarts: () => Promise<Starts>;
   onCreated: () => void;
   onIdentityRejected: () => void;
 }) {
@@ -198,6 +267,8 @@ function NewGame({
   const submitting = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<{ gameId: string; token: string | null; type: GameType } | null>(null);
+  // A challenge just sent (#134): to a player by name, or by a link to send by hand.
+  const [sent, setSent] = useState<{ type: GameType; name: string | null; token: string | null } | null>(null);
   // An attempt whose outcome is unknown. Retrying the same target (same friend email or same
   // opponent) and type with its request ID finds the game if it was created; changing any is a new request.
   const [uncertain, setUncertain] = useState<{ requestId: string; target: string; type: string } | null>(null);
@@ -250,6 +321,24 @@ function NewGame({
     setBusy(true);
     setError(null);
     try {
+      const how = starts === 'unknown' ? await askStarts() : starts;
+      if (how === 'unknown') return setError('Couldn’t reach the game server. Try again.');
+      if (how === 'challenges') {
+        const { challenge, link } = await gameApi.createChallenge(
+          identity.credential,
+          requestId,
+          opponent ? { type, friendPlayerId: opponent.id } : { type, friendEmail },
+        );
+        setUncertain(null);
+        onCreated();
+        // A retry that arrives after the friend has accepted: the game is already there.
+        if (challenge.state === 'started' && challenge.gameId) return navigate(`#/game/${challenge.gameId}`);
+        if (link) rememberInvitation(challenge.id, link.token);
+        setSent({ type, name: opponent?.displayName ?? null, token: link?.token ?? null });
+        setEmail('');
+        setChoice(null);
+        return;
+      }
       if (opponent) {
         const { game } = await gameApi.createGameWith(identity.credential, opponent.id, requestId, type);
         setUncertain(null);
@@ -281,7 +370,20 @@ function NewGame({
     }
   }
 
-  const label = busy ? 'Creating…' : retrying ? 'Try again' : mode === 'email' ? 'Create game' : 'Start game';
+  const viaChallenge = starts === 'challenges';
+  const label = busy
+    ? viaChallenge
+      ? 'Sending…'
+      : 'Creating…'
+    : retrying
+      ? 'Try again'
+      : viaChallenge
+        ? mode === 'email'
+          ? 'Create challenge link'
+          : 'Send challenge'
+        : mode === 'email'
+          ? 'Create game'
+          : 'Start game';
 
   // While a start is on its way, the game choice holds still: switching would take the form
   // (and with a table, its submit guard) away before the outcome is known, and a second start
@@ -320,6 +422,8 @@ function NewGame({
       {type === 'yatzy' ? (
         <NewTable
           identity={identity}
+          starts={starts}
+          askStarts={askStarts}
           typePicker={typePicker}
           opponentsStatus={opponentsStatus}
           opponents={opponents}
@@ -330,6 +434,28 @@ function NewGame({
           onIdentityRejected={onIdentityRejected}
           onDetails={setDetails}
         />
+      ) : sent ? (
+        <>
+          {sent.token ? (
+            <>
+              <p role="status">Your {GAME_TYPES[sent.type].label} challenge is ready. The game starts when your friend accepts; you play White.</p>
+              <LinkShare link={challengeLink(sent.token)} shareTitle={`${GAME_TYPES[sent.type].label} in the park`}>
+                Send this link to your friend yourself, by message or email. They see who invites them and choose to accept or decline.
+                It works for the first person who answers, so share it only with them.
+              </LinkShare>
+            </>
+          ) : (
+            <p role="status">
+              Challenge sent to {sent.name}. The {GAME_TYPES[sent.type].label} game starts when {sent.name} accepts; until then you’ll find
+              it under Waiting for others. You play White.
+            </p>
+          )}
+          <div className="button-row">
+            <button type="button" className="button" onClick={() => setSent(null)}>
+              Start another
+            </button>
+          </div>
+        </>
       ) : created ? (
         <>
           {created.token ? (
@@ -410,7 +536,9 @@ function NewGame({
 
           {mode === 'player' && opponent && (
             <p className="matchup">
-              You play White. {opponent.displayName} plays Black and sees the game in their lobby.
+              {viaChallenge
+                ? `You play White and ${opponent.displayName} plays Black. The game starts when ${opponent.displayName} accepts your challenge.`
+                : `You play White. ${opponent.displayName} plays Black and sees the game in their lobby.`}
             </p>
           )}
           {mode === 'email' && (
@@ -419,7 +547,10 @@ function NewGame({
                 Friend’s email
                 <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={254} />
               </label>
-              <p className="fine-print-inline">You’ll get a link to send them yourself. No email is sent.</p>
+              <p className="fine-print-inline">
+                You’ll get a link to send them yourself. No email is sent.
+                {viaChallenge && ' The game starts when they accept.'}
+              </p>
             </>
           )}
           {mode === null && (
@@ -454,6 +585,8 @@ function creationError(e: unknown, mode: 'player' | 'email'): string {
     if (e.code === 'opponent_not_found') return 'You have no earlier game with that player. Invite them by email instead.';
     if (e.code === 'request_id_reused') return 'Couldn’t start that game. Please try again.';
     if (e.code === 'game_deleted') return GAME_DELETED_TEXT;
+    if (e.code === 'challenge_limit') return e.message;
+    if (e.code === 'challenge_closed') return 'That challenge was declined or cancelled in the meantime. Send a new one if you still want to play.';
   }
   return mode === 'email' ? 'Please enter your friend’s email address.' : 'Couldn’t start that game. Please try again.';
 }

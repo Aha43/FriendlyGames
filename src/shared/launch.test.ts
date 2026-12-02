@@ -16,7 +16,7 @@ afterEach(() => {
 
 describe('a launch', () => {
   it('from a Home Screen icon made on a game or an invitation starts on Your games', () => {
-    for (const hash of [GAME, `#/join/${TOKEN}`, `#/friend/${TOKEN}`]) expect(startsAtYourGames(icon({ hash })), hash).toBe(true);
+    for (const hash of [GAME, `#/join/${TOKEN}`, `#/friend/${TOKEN}`, `#/challenge/${TOKEN}`]) expect(startsAtYourGames(icon({ hash })), hash).toBe(true);
   });
 
   it('keeps an icon made on Your games or on one-device play where it is', () => {
@@ -24,7 +24,7 @@ describe('a launch', () => {
   });
 
   it('never moves a link opened in a browser, on a phone or a computer', () => {
-    for (const hash of [GAME, `#/join/${TOKEN}`, `#/friend/${TOKEN}`]) {
+    for (const hash of [GAME, `#/join/${TOKEN}`, `#/friend/${TOKEN}`, `#/challenge/${TOKEN}`]) {
       expect(startsAtYourGames(icon({ hash, homeScreenWebApp: false })), hash).toBe(false);
     }
   });

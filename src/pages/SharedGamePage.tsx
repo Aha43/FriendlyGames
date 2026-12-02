@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Color } from '@shared/chess/board.ts';
 import AboutChess960 from '../components/AboutChess960';
+import CancelWaitingGame from '../components/CancelWaitingGame';
 import InvitationShare from '../components/InvitationShare';
 import InvitedEmail from '../components/InvitedEmail';
 import MoveList from '../components/MoveList';
 import PlayBoard from '../components/PlayBoard';
+import Rematch from '../components/Rematch';
 import PlayerPlate, { type PlateBadge } from '../components/PlayerPlate';
 import { badgeFor } from '../shared/badges';
 import { describeGame, opponentName, other } from '../shared/describe';
@@ -16,6 +18,7 @@ import DeleteGame from '../components/DeleteGame';
 import { chessFamilyView, GAME_TYPES, tableView, UNSUPPORTED_GAME_TEXT, type ChessFamilyView } from '../games/registry';
 import { forgetInvitation, invitationFor, rememberInvitation, type Identity } from '../shared/identity';
 import { newRequestId } from '../shared/requestId';
+import { setFlash } from '../shared/flash';
 import { navigate } from '../shared/route';
 
 const POLL_MS = 4_000;
@@ -72,7 +75,6 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
   const [confirmingResign, setConfirmingResign] = useState(false);
   // Reviewing a finished game: the number of moves (plies) shown, or null for the final position.
   const [viewPly, setViewPly] = useState<number | null>(null);
-  const [rematchBusy, setRematchBusy] = useState(false);
   const sending = useRef(false);
 
   // An unconfirmed action is resolved once the server's game (e.g. from polling) has moved past the
@@ -350,6 +352,25 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
           ) : game.players.white?.id === identity.playerId ? (
             <RenewInvitation identity={identity} gameId={game.id} gameLabel={typeName} onIdentityRejected={onIdentityRejected} />
           ) : null)}
+        {/* A game from before challenges that nobody joined: its creator may cancel it (#134). */}
+        {game.status === 'waiting' && game.canCancel && (
+          <CancelWaitingGame
+            identity={identity}
+            gameId={game.id}
+            hasOpening={game.moveCount > 0}
+            onCancelled={() => {
+              forgetInvitation(game.id);
+              setFlash('Invitation cancelled. The game is removed and its link no longer works.');
+              navigate('#/', { replace: true });
+            }}
+            onJoined={(joined) => {
+              // The join came first: the game is on and stays.
+              accept(joined);
+              setNotice(`${!isTable(joined) ? (joined.players.black?.displayName ?? 'Your friend') : 'Your friend'} joined just before you cancelled, so the game is on.`);
+            }}
+            onIdentityRejected={onIdentityRejected}
+          />
+        )}
 
         {game.status === 'finished' ? (
           <>
@@ -369,31 +390,17 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
                 Go to the rematch
               </a>
             ) : (
-              <button
-                type="button"
-                className="button button-primary"
-                disabled={rematchBusy}
-                onClick={async () => {
-                  setRematchBusy(true);
-                  setNotice(null);
-                  try {
-                    const { game: next } = await gameApi.rematch(identity.credential, game.id);
-                    navigate(`#/game/${next.id}`);
-                  } catch (e) {
-                    if (e instanceof ApiError && e.status === 401) return onIdentityRejected();
-                    // Safe to press again: there is at most one rematch per game.
-                    setNotice('Couldn’t start a new game: the game server didn’t answer. Try again.');
-                  } finally {
-                    setRematchBusy(false);
-                  }
-                }}
-              >
-                {rematchBusy
-                  ? 'Setting up…'
-                  : view.type === 'chess960'
+              <Rematch
+                identity={identity}
+                game={game}
+                opponent={opponent ?? 'Your friend'}
+                label={
+                  view.type === 'chess960'
                     ? `Play again, new start (you take ${me === 'white' ? 'Black' : 'White'})`
-                    : `Play again (you take ${me === 'white' ? 'Black' : 'White'})`}
-              </button>
+                    : `Play again (you take ${me === 'white' ? 'Black' : 'White'})`
+                }
+                onIdentityRejected={onIdentityRejected}
+              />
             )}
             {game.canDelete && (
               <DeleteGame

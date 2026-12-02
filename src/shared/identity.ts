@@ -74,10 +74,18 @@ export function friendInvitationLink(token: string): string {
   return `${origin}${pathname}#/friend/${token}`;
 }
 
-/** Where a pasted invitation leads: a friend link to the friend page, a game link or a bare token to the game. */
+/** The link for a challenge by email (#134): its own address; opening it never accepts. */
+export function challengeLink(token: string): string {
+  const { origin, pathname } = window.location;
+  return `${origin}${pathname}#/challenge/${token}`;
+}
+
+/** Where a pasted invitation leads: a friend or challenge link to its own page, a game link or a bare token to the game. */
 export function routeFromInvitation(text: string): string | null {
   const friend = text.trim().match(/#\/friend\/([A-Za-z0-9_-]{43})\s*$/);
   if (friend) return `#/friend/${friend[1]}`;
+  const challenge = text.trim().match(/#\/challenge\/([A-Za-z0-9_-]{43})\s*$/);
+  if (challenge) return `#/challenge/${challenge[1]}`;
   const token = tokenFromInvitation(text);
   return token ? `#/join/${token}` : null;
 }
