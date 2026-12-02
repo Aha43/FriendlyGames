@@ -18,6 +18,7 @@ One issue still means one branch and one focused PR.
 | [v0.4.0 — Yatzy with friends](https://github.com/Aha43/FriendlyGames/milestone/8) | Five-dice Yatzy with banked throws and tables for two to four players. | Released through owner-run `make release`; [Sprint 7](sprint-07.md), tag `v0.4.0` at `883313b`, and actual deployments recorded separately. |
 | [v0.5.0 — Finished game cleanup](https://github.com/Aha43/FriendlyGames/milestone/9) | Finished shared-game deletion, the chess join/opening fix and clearer one-device play wording. | Released through owner-run `make release`; [Sprint 8](sprint-08.md), tag `v0.5.0` at `81e0b98`, and actual deployments recorded separately. |
 | [v0.6.0 — Invite friends before choosing a game](https://github.com/Aha43/FriendlyGames/milestone/10) | Connect friends, open on Your games, show player details and pending recipient emails. | Released through owner-run `make release`; [Sprint 9](sprint-09.md), tag `v0.6.0` at `b145194`, and actual deployments recorded separately. #116 stays open. |
+| [v0.7.0 — Joining and leaving the table](https://github.com/Aha43/FriendlyGames/milestone/11) | Explicit challenges, multiplayer resignation, profile deletion with anonymous history, visible version and four seasons. | Proposed [Sprint 10](sprint-10.md), #132–#141. Claude reviews the plan before owner-approved merge and implementation. |
 
 `package.json` is the source version; read it rather than maintaining a second
 current-version value here. It is not proof of a tag/release or first-game acceptance. Actual
@@ -28,6 +29,14 @@ a patch or CI run passed.
 Older GitHub milestones named Sprint 1 and Sprint 2 are historical planning
 records. Do not assign new work to them. Version milestones and sprint plans are
 the convention from Sprint 3 onwards; historical sprint documents stay intact.
+
+## Road to 1.0.0
+
+The owner’s [roadmap input](https://docs.google.com/document/d/1EY5PiGce92GbPpZTKTVEjOOvbr0DDptL3BRUWvtxJcM/edit)
+names 1.0.0 as the friends-and-family readiness destination. After Sprint 10,
+provisional releases cover chess choices (0.8.0), Maxi Yatzy (0.9.0), player
+voice (0.10.0) and a two-player word game (0.11.0). These are discussion inputs,
+not permission to implement. Plan and accept each release separately.
 
 ## Planning rules
 

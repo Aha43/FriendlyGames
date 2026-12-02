@@ -1,8 +1,9 @@
 # Development workflow
 
 The [roadmap](roadmap.md) names version destinations. The proposed next route is
-[Sprint 9](sprint-09.md), v0.6.0 — Invite friends before choosing a game. Review and merge its planning PR
-before implementation. Sprint 5 records the [deployed chess-family boundary](game-types.md),
+[Sprint 10](sprint-10.md), v0.7.0 — Joining and leaving the table. Claude reviews
+the planning PR and the owner approves merge before implementation. Sprint 9
+records the released v0.6.0. Sprint 5 records the [deployed chess-family boundary](game-types.md),
 Sprint 6 records the previous-opponent picker, and Sprint 7 records Yatzy.
 
 ## Planning and implementation
