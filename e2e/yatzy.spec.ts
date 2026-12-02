@@ -257,9 +257,11 @@ test('Forced Yatzy for two at 320px: the next row only, by keyboard, a banked th
   await page.keyboard.press('Space');
   await fits();
   await page.keyboard.press('Enter');
-  await openTable(page);
+  await expect(page.getByText(`Challenge sent to ${guest.name}.`, { exact: false })).toBeVisible();
+  await fits();
+  const gameId = await everyoneAccepts(api, host, [guest]);
+  await openTable(page, `/#/game/${gameId}`);
   await expect(page.getByText('Yatzy · Forced')).toBeVisible();
-  const gameId = page.url().split('/game/')[1];
 
   // Round one: one throw, and only Ones can be scored.
   await page.getByRole('button', { name: 'Throw the dice' }).focus();

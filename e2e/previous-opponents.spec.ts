@@ -159,7 +159,7 @@ test('a long unbroken name wraps inside the picker and the matchup line on a 320
 
   await openLobby(page);
   await page.getByRole('radio', { name: LONG, exact: true }).check();
-  const matchup = page.getByText(`You play White. ${LONG} plays Black`);
+  const matchup = page.getByText(`You play White and ${LONG} plays Black`, { exact: false });
   await expect(matchup).toBeVisible();
   const card = page.locator('section', { has: page.getByRole('heading', { name: 'Start a game' }) });
   const cardBox = (await card.boundingBox())!;

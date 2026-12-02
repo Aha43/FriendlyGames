@@ -382,7 +382,7 @@ test('the same email opens the same player in a second browser; both keep playin
   await expect(laptop.getByRole('status')).toHaveText(`${HARALD}’s move`);
   await api('POST', `/games/${game.id}/actions`, {
     credential: harald.deviceCredential,
-    data: { requestId: crypto.randomUUID(), expectedRevision: 2, action: { type: 'move', from: 'e7', to: 'e5' } },
+    data: { requestId: crypto.randomUUID(), expectedRevision: game.revision + 1, action: { type: 'move', from: 'e7', to: 'e5' } },
     expect: 200,
   });
 
