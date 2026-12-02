@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
@@ -16,11 +17,19 @@ function buildCommit(): string {
   }
 }
 
+// The released version: package.json is its only source (#139). It is bumped in the release PR,
+// so between releases the site shows the last released version next to a newer build.
+function appVersion(): string {
+  const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+  return version;
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
   define: {
     __BUILD_COMMIT__: JSON.stringify(buildCommit()),
+    __APP_VERSION__: JSON.stringify(appVersion()),
   },
   resolve: {
     alias: {

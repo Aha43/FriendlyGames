@@ -105,7 +105,12 @@ export default function App() {
         <a href={`${import.meta.env.BASE_URL}licenses/chessops.txt`}>Fischer Random rules by chessops, GPL</a> (with{' '}
         <a href={`${import.meta.env.BASE_URL}licenses/badrap-result.txt`}>@badrap/result, MIT</a>) · Park artwork original
         to FriendlyGames · <a href={SOURCE_URL}>Source code, GPL-3.0-or-later</a>
-        {__BUILD_COMMIT__ && <span className="build"> · Build {__BUILD_COMMIT__.slice(0, 7)}</span>}
+        {' '}
+        ·{' '}
+        {/* The site's version and build. The backend is deployed separately and may be another commit. */}
+        <span className="build">
+          v{__APP_VERSION__} · Build {__BUILD_COMMIT__ ? __BUILD_COMMIT__.slice(0, 7) : 'unknown'}
+        </span>
       </footer>
     </div>
   );
