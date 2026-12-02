@@ -91,6 +91,7 @@ Requires Node.js 24 (see `.nvmrc`) and npm; the local backend needs Docker and t
 | `make check` | Lint, types, unit/component tests, build | `npm run check` |
 | `make test-backend` | Backend integration tests (needs `make up`) | `npm run test:backend` |
 | `make e2e` | Browser journeys, desktop and phone (needs `make up`) | `npm run e2e` |
+| `make e2e-legacy` | The v0.6.0 site, built from its commit, against this backend, before and after the challenge cutover (needs `make up`; flips the local switch) | `npm run e2e:legacy` |
 | `make verify` | `check`, `test-backend`, `e2e` in order, stopping at the first failure | |
 | `make build` / `make preview` | Production build / serve it locally | `npm run build` / `preview` |
 | `make version` | The checked-out version and commit (local, **not** what is deployed) | |
@@ -104,6 +105,7 @@ Production commands, run deliberately by the owner (docs/deployment.md):
 | `make backup` | Back up the production database into `backups/` (private, git-ignored); only complete dumps are kept |
 | `make deploy-backend` | Back up, apply migrations and deploy the function, from a clean, up-to-date `main` (`scripts/deploy-backend.sh`) |
 | `make prod-e2e` | Browser journeys against the live site; they create throwaway `@example.test` players |
+| `make cutover-challenges` | Shows whether games can still be started without acceptance (#133). `TO=refused` cuts over, `TO=allowed` undoes it; changes nothing else |
 | `make release` | Tag and publish the merged release commit of `package.json`'s version as a GitHub release; does not deploy (docs/deployment.md, "Releasing a version") |
 
 The npm scripts keep working directly. The app talks to the game API at

@@ -245,6 +245,149 @@ Rollout and rollback:
   After such a rollback, friends connected only by invitation leave *Play with* and cannot be
   started with until rolled forward; their connections and any games they started are kept.
 
+## Challenges: accepting before a game starts (#133)
+
+Every invited player explicitly accepts before a **new** game starts: someone from *Play
+with*, a friend sent a link by email, a rematch, each guest at a Yatzy table. Creating a
+challenge is the host's own acceptance. Existing games keep the behavior they were made with;
+nothing here is applied to them.
+
+**A challenge is not a game.** It is its own record (`challenges`, with `challenge_seats` and,
+for a link, `challenge_links`). The game row is created only when the last guest accepts,
+already `active`, exactly as a direct start or a table is created. So a pending, declined or
+cancelled challenge never appears in `/games`, `/history` or `/opponents`, makes nobody a
+previous opponent, and cannot be played. A client or function from before challenges does not
+see them at all.
+
+### Client declaration
+
+A client that knows challenges sends `contract=2` next to `types=` on every request. No
+declaration means level 1: every client up to v0.6.0. All challenge, notice and
+waiting-game-cancellation routes answer a level-1 caller `422 unsupported_game` with a reload
+message. `GET /contract` (no sign-in) says what the backend offers:
+`{ contract: { level: 2, challenges: true, legacyStarts: "allowed" | "refused" } }`. A site on a
+backend from before challenges gets `404` there and keeps the old immediate start.
+
+### Lifecycle
+
+`pending` → `started` (the last guest accepted) | `declined` (a guest) | `cancelled` (the host).
+
+- **Create** (`POST /challenges`): `requestId` is required, and with the creator it is the retry
+  key, as for games. Targets: `friendPlayerId`, `friendEmail` (chess family; returns a link),
+  `friendPlayerIds` + `mode` (a table), or `rematchOf` alone. Who may be challenged is who may be
+  played with today (a shared seat or a connection), with the same single `opponent_not_found`.
+  The seats in the game to be are fixed at creation: host White (a rematch swaps the source's
+  colours), table order as chosen. At most 20 pending challenges per host (`challenge_limit`).
+- **Accept** (`POST /challenges/:id/accept`): repeatable. The answer carries `game` once this was
+  the last acceptance, and for every repeat after it.
+- **Decline** (`.../decline`): any guest, also one who had accepted, until the start. Optional
+  reason: `preset` (`unknown_game`, `no_time`) or `text` (plain, one line, at most 200
+  characters), never both.
+- **Cancel** (`.../cancel`): the host only.
+- **A link** (`POST /challenges/link/preview|accept|decline` with `{ token }`): the preview works
+  signed out and shows the host's display name and the game type, nothing else. Accepting or
+  declining needs a player (the existing email entry) and takes the link's seat in the same
+  step, so a seat is never held by someone who has not answered. Only the token's hash is
+  stored. The invited email is returned to the host alone, while the seat is open.
+- **Rematch**: both players asking converge on one challenge (one pending rematch per finished
+  game). The second request gets the first one's challenge with `duplicate: true`. Asking is not
+  accepting: the guest still answers. The second player's own request ID is recorded with that
+  challenge (`challenge_request_aliases`), so their retry is answered from it whatever happened
+  since (`410 challenge_closed` after a cancel, never a new challenge). The game a rematch was
+  asked of is kept as asked (`rematch_source`, no foreign key): after that game is deleted, the
+  same request ID for another game is still `request_id_reused`.
+- **Notices** (`GET /notices`, `POST /notices/:id/acknowledge`): a decline tells the host and the
+  guests who had accepted, with the reason; a cancellation tells the guests who had accepted.
+  Guests who never answered are not told. Acknowledging deletes the notice and its reason; there
+  is no archive.
+
+Every transition takes the challenge's row lock, so two requests are decided in order. A
+link is read again once that lock is held: a link the host replaced while its holder's answer
+waited is no link (`404`). Creating takes the host's player row first, so identical requests
+sent at once are answered one after the other, and the second finds the first's challenge
+before the limit is counted.
+
+| Situation | Answer |
+|---|---|
+| Acting on a declined or cancelled challenge | `409 challenge_closed` with the challenge |
+| Declining or cancelling after the start | `409 challenge_started` with the challenge and the game |
+| The host declining, or a guest cancelling | `409 host_cancels`, `403 not_host` |
+| Create retry: pending or started | `200`, `duplicate: true` (a fresh link while the link seat is open; `gameId` once started) |
+| Create retry: declined or cancelled | `410 challenge_closed` with the challenge; nothing is created |
+| The same request ID for another type, target, mode or roster | `409 request_id_reused`; nothing changes |
+| A link already answered by someone else | `409 invitation_used`; a preview of it is `404`, as for an unknown link |
+| A rematch requested or accepted when that game's rematch already exists | `409 rematch_exists` with the game; a pending challenge for it ends as cancelled |
+| Not a participant, or an unknown ID | `404 challenge_not_found` |
+
+### After the game is deleted
+
+A game that came from a challenge can be finished and deleted (#93), and a deleted game
+leaves nothing about its players, type or content. The database enforces the same for the
+challenge: a `before delete` trigger on `games` reduces it to a tombstone, whichever version
+of the function deletes the game. The tombstone keeps the challenge ID, each request that
+led to it (player and request ID: the creator's and, for a rematch both players asked for, the
+other's) and the link's token hash; the seats, type, options, rematch source, invited email
+and any notice are removed.
+
+| Request about a tombstone | Answer |
+|---|---|
+| The creator's `POST /challenges` retry | `410 game_deleted`; the request ID never creates anything again |
+| `GET /challenges/:id`, accept, decline, cancel | `410 game_deleted` for any signed-in caller who presents that ID |
+| Link accept or decline | `410 game_deleted` |
+| Link preview | `404 challenge_not_found`, exactly as an unknown link |
+
+The `410` is the fixed code and message only. It is never in a list.
+
+### Rollout and the owner's cutover
+
+1. **Deploy the backend.** Challenges work for level-2 clients; every existing creation path is
+   unchanged. The migration writes the switch as `allowed`.
+2. **Merge the site that uses challenges** (#134).
+3. **Cut over:** `make cutover-challenges TO=refused`, run by the owner. From then on a legacy
+   immediate start that would create a new game (`POST /games` of any kind,
+   `POST /games/:id/rematch`) is answered `422 unsupported_game` with "Starting a game has
+   changed. Reload the page to update." `make cutover-challenges` alone shows the state,
+   `TO=allowed` undoes it, and `make prod-status` and `GET /contract` report it.
+
+The switch is one row in `api_settings`. Nothing but those two statements writes it: not a
+migration, a deploy or a client.
+
+**Atomic with creation.** A legacy start that would create a game reads the switch
+`for share` inside its transaction and holds that lock until it commits. The cutover updates
+the row, so it waits for every such start, and none after it can read `allowed`.
+
+**Retries across the cutover.** Only new starts are refused. `POST /games` decides in this
+order: a deletion tombstone for the request ID → `410 game_deleted`; a game already made by
+this creator with this request ID → that game (`200`, `duplicate: true`, with a fresh link for
+an unjoined email game), or `409 request_id_reused` if the request differs, with nothing
+changed; otherwise it is a new start, allowed before the cutover and refused after it. A rematch
+that already exists is still returned; a new one is refused.
+
+**Never affected:** playing, joining through an old game link, renewing an old link, history,
+deletion.
+
+**What an old tab shows after the cutover** (checked with the real v0.6.0 build, `make
+e2e-legacy`): starting chess, Fischer Random or Yatzy shows the reload message as written,
+because `unsupported_game` is the one creation error whose server message v0.6.0 displays.
+*Play again* is refused too, but v0.6.0 has one fixed sentence for any rematch failure
+("Couldn’t start a new game: the game server didn’t answer. Try again."), so there it cannot be
+told to reload. Nothing is created either way.
+
+**Rollback.** The previous function ignores the new tables and the switch: pending challenges
+are invisible until rolling forward, legacy starts work again, started games are ordinary
+games, and a challenge-created game it deletes still leaves the tombstone. This is rehearsed
+with the v0.6.0 function from git in `tests/backend/migrations/challenges.test.ts`. Keep the
+migration.
+
+### Cancelling a waiting game (#133)
+
+`POST /games/:id/cancel` (level 2): the creator of a chess-family game still waiting for
+someone to join may cancel it. The game, its link and any opening White saved are deleted; no
+result is recorded; the creation request is tombstoned, so a late retry gets `410
+game_deleted`. It takes the invitation's lock first, as joining does: either the join came
+first and the answer is `409 already_joined` with the game, or the link no longer exists.
+Level-2 views carry `canCancel`.
+
 ## Games and invitations
 
 - Creating a game seats the creator as White and returns an **invitation token** once.
@@ -547,19 +690,37 @@ A **game** looks like:
 `turn` and `moveCount` are present for every type. `chess` is present for standard
 chess only; another type will carry its own field.
 
+Challenge routes (#133; all need `contract=2`, see "Challenges"):
+
+| Method and path | Body | Success |
+|---|---|---|
+| `GET /contract` | | `200 { contract: { level, challenges, legacyStarts } }` (no credential) |
+| `POST /challenges` | `{ requestId, type?, friendPlayerId \| friendEmail \| friendPlayerIds + mode \| rematchOf }` | `201 { challenge, link: { token } \| null, duplicate: false }`; a retry `200 { …, duplicate: true }` |
+| `GET /challenges` | | `200 { incoming, outgoing, limit }`: pending challenges awaiting the caller, and ones they host or have accepted |
+| `GET /challenges/:id` | | `200 { challenge }` (participants only) |
+| `POST /challenges/:id/accept` | | `200 { challenge, game \| null }` |
+| `POST /challenges/:id/decline` | `{ preset? \| text? }` | `200 { challenge }` |
+| `POST /challenges/:id/cancel` | | `200 { challenge }` (host) |
+| `POST /challenges/link/preview` | `{ token }` | `200 { challenge: { host: { displayName }, type, state } }` (credential optional) |
+| `POST /challenges/link/accept`, `.../decline` | `{ token, preset? \| text? }` | as accept and decline |
+| `GET /notices` | | `200 { notices: [{ id, kind, createdAt, challengeId, type, mode, actor, reason }] }` |
+| `POST /notices/:id/acknowledge` | | `200 { acknowledged: true }` |
+| `POST /games/:id/cancel` | | `200 { cancelled: true, gameId }` (creator of a waiting chess-family game) |
+
+
 Errors are `{ "error": { "code", "message", … } }`:
 
 | Status | Codes |
 |---|---|
 | 400 | `bad_request` (invalid body or fields, or an action of another game type), `unsupported_game_type` |
 | 401 | `unauthenticated` (missing or unknown credential) |
-| 403 | `not_creator` |
-| 404 | `not_found`, `player_not_found`, `game_not_found`, `invitation_not_found`, `friend_invitation_unavailable`, `friend_invitation_not_found` |
-| 409 | `stale_revision` (includes `game`), `not_your_turn`, `not_started`, `not_finished`, `deletion_changed` (includes `deletion`), `game_finished`, `invitation_used`, `already_participant`, `request_id_reused`, `friend_invitation_limit` (includes `limit`), `friend_invitation_accepted`, `own_friend_invitation` |
-| 410 | `game_deleted` (a creation retry for a game that has been deleted, #93), `friend_invitation_expired` (a creation retry for a friend link that has expired, #110) |
+| 403 | `not_creator`, `not_host` |
+| 404 | `not_found`, `player_not_found`, `game_not_found`, `invitation_not_found`, `friend_invitation_unavailable`, `friend_invitation_not_found`, `challenge_not_found`, `notice_not_found` |
+| 409 | `stale_revision` (includes `game`), `not_your_turn`, `not_started`, `not_finished`, `deletion_changed` (includes `deletion`), `game_finished`, `invitation_used`, `already_participant`, `request_id_reused`, `friend_invitation_limit` (includes `limit`), `friend_invitation_accepted`, `own_friend_invitation`, `challenge_closed`, `challenge_started`, `challenge_limit`, `host_cancels`, `own_challenge`, `rematch_exists`, `already_joined` (all #133) |
+| 410 | `game_deleted` (a creation retry for a game that has been deleted, #93), `friend_invitation_expired` (a creation retry for a friend link that has expired, #110), `challenge_closed` (a creation retry for a challenge that was declined or cancelled, #133) |
 | 413 | `too_large` |
 | 500 | `internal` (a failure the API did not expect; includes `errorId`, eight hex digits that match the function's log line for it, #120; nothing else about the error) |
-| 422 | `illegal_move`, `illegal_castle`, `use_castle_action` (Chess960), `unsupported_game` (a game this server or client cannot read) |
+| 422 | `illegal_move`, `illegal_castle`, `use_castle_action` (Chess960), `unsupported_game` (a game this server or client cannot read; also what a client that must be reloaded is told: a level-1 client on a challenge route, or a legacy start after the cutover, #133) |
 
 ## Web client
 
@@ -627,6 +788,12 @@ Migrations live in `supabase/migrations/`.
 | `deleted_game_requests` | creator and creation request ID of each deleted game, with the deletion time (#93); nothing else about the game |
 | `friend_invitations` | a friend link: creator, creation request ID, token hash, created and expiry times, who accepted and when (#110); no recipient |
 | `player_connections` | a lasting connection between two players, one row per pair (#110) |
+| `challenges` | a challenge: creator and request ID, type, options, the rematch source as asked, state, the game once started, or the record that its game was deleted (#133) |
+| `challenge_request_aliases` | the request ID of a player whose rematch request joined the other player's challenge |
+| `challenge_seats` | its seats in turn order: the seat in the game to be, the player (none for an open link seat), when they accepted |
+| `challenge_links` | the link of a challenge by email: token hash, the invited email (host only), who took it |
+| `player_notices` | a decline or cancellation to tell a player about, with the optional reason; deleted when acknowledged |
+| `api_settings` | one row: whether legacy immediate starts are `allowed` or `refused` (the owner's cutover) |
 
 All tables have row level security enabled without policies, and privileges are
 revoked from `anon` and `authenticated`. The Supabase REST and GraphQL APIs therefore

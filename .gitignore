@@ -14,3 +14,6 @@ backups/
 
 # Wrangler local state
 .wrangler/
+
+# The previous release, extracted from git for the mixed-version tests (#133)
+.cache/

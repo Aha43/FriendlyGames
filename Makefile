@@ -4,8 +4,8 @@
 
 .DEFAULT_GOAL := help
 MAKEFLAGS += --no-print-directory
-.PHONY: help setup doctor up down dev phone check test-backend backend-errors e2e verify build preview version \
-        backup prod-status prod-name-check deploy-backend prod-e2e release
+.PHONY: help setup doctor up down dev phone check test-backend backend-errors e2e e2e-legacy verify build preview version \
+        backup prod-status prod-name-check deploy-backend prod-e2e release cutover-challenges
 
 # Public addresses (no secrets). The API address comes from the linked project unless set.
 SITE_ORIGIN ?= https://friendlygames.arne-halvorsen.workers.dev
@@ -28,6 +28,7 @@ help:
 	@echo "  test-backend    Backend integration tests (needs 'make up')"
 	@echo "  backend-errors  After test-backend: failures the local backend logged during the whole run"
 	@echo "  e2e             Browser journeys, desktop and phone (needs 'make up')"
+	@echo "  e2e-legacy      The v0.6.0 site against this backend, before and after the cutover (needs 'make up')"
 	@echo "  verify          check, test-backend and e2e in order; stops at the first failure"
 	@echo "  build / preview Production build / serve it locally"
 	@echo "  version         The checked-out version and commit (local, not what is deployed)"
@@ -38,6 +39,7 @@ help:
 	@echo "  deploy-backend  Back up, migrate and deploy the backend from main; the site deploys on merge"
 	@echo "  prod-name-check Read-only: player names that collide on the linked project (trim, NFC, ignore case)"
 	@echo "  prod-e2e        Browser journeys against the live site; creates throwaway @example.test players"
+	@echo "  cutover-challenges  Show whether games can still start without acceptance; TO=refused cuts over, TO=allowed undoes"
 	@echo "  release         Tag and publish the merged release commit of package.json's version (no deploy)"
 
 setup:
@@ -95,6 +97,10 @@ backend-errors:
 e2e:
 	npm run e2e
 
+# The previous release's site against the local backend (#133). It flips the local cutover switch.
+e2e-legacy:
+	npm run e2e:legacy
+
 # Sequential on purpose: one run at a time, stopping at the first failure.
 verify:
 	$(MAKE) check
@@ -129,6 +135,9 @@ prod-status:
 	if health=$$(curl -fsS --max-time 20 "$(FG_API_URL)/health"); then \
 	  printf '%s' "$$health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const h=JSON.parse(s);console.log("         commit "+(h.commit||"unknown")+", database "+(h.ok?"ok":"NOT ok")+", pooler "+(h.pooled?"yes":"NO"));process.exit(h.ok?0:1)})' || failed=1; \
 	else echo "         health check failed: the backend is down, paused or unreachable" >&2; failed=1; fi; \
+	if contract=$$(curl -fsS --max-time 20 "$(FG_API_URL)/contract" 2>/dev/null); then \
+	  printf '%s' "$$contract" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const c=JSON.parse(s).contract;console.log("         contract level "+c.level+", legacy starts "+c.legacyStarts+(c.legacyStarts==="refused"?" (cut over: games start through challenges only)":" (not cut over)"))}catch{console.log("         contract: unreadable answer")}})'; \
+	else echo "         contract: this backend is from before challenges (#133)"; fi; \
 	echo "Local    $$(git rev-parse --short HEAD) on $$(git rev-parse --abbrev-ref HEAD) (your checkout, for comparison)"; \
 	exit $$failed
 
@@ -144,6 +153,11 @@ prod-e2e:
 	@[ -n "$(FG_API_URL)" ] || { echo "Unknown API address: run 'supabase link --project-ref <ref>' or set FG_API_URL." >&2; exit 1; }
 	@echo "Running the browser journeys against $(SITE_ORIGIN). They create throwaway @example.test players and games."
 	PLAYWRIGHT_BASE_URL=$(SITE_ORIGIN) FG_API_URL=$(FG_API_URL) npm run e2e
+
+# Owner-run cutover (#133): whether a game can still be started without acceptance. With no TO
+# it only shows the state. Not part of any other target.
+cutover-challenges:
+	@TO="$(TO)" node scripts/cutover-challenges.ts
 
 # Owner-run publication (#49): annotated tag + GitHub release for the release commit of the
 # version in package.json. Not part of any other target; does not deploy.

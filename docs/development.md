@@ -96,6 +96,12 @@ traceable in CI without publishing anything private:
   run once more on the same saved log. Reading a saved log again cannot hide a backend failure.
   If the log cannot be read, or the checker dies twice, the backend job fails with "Nothing was
   checked".
+- Mixed versions are tested with the real previous release, not an imitation (#133):
+  `tests/previous-release.ts` extracts the v0.6.0 function and site from git into `.cache/`
+  (fetching that one commit in a shallow clone). The migration rehearsal runs the v0.6.0
+  function on the migrated schema, and `make e2e-legacy` runs the v0.6.0 site against the
+  local backend before and after the challenge cutover. `make e2e-legacy` flips the local
+  cutover switch and puts it back; it refuses anything but a local backend.
 - Do not add retries to backend tests or widen expected statuses to get past such a failure.
   There is exactly one repeat, in the test client itself (#130): the Supabase CLI's local
   function server recycles a function worker after one second of accumulated CPU time, and

@@ -2,6 +2,19 @@
 // position and outcome from the stored record with the rules of the game's type (gameTypes.ts).
 import type { Sql, TransactionSql } from 'postgres';
 import type { Termination } from '../_shared/chess/game.ts';
+import {
+  acceptChallenge,
+  acceptChallengeLink,
+  acknowledgeNotice,
+  cancelChallenge,
+  createChallenge,
+  declineChallenge,
+  declineChallengeLink,
+  getChallenge,
+  listChallenges,
+  listNotices,
+  previewChallengeLink,
+} from './challenges.ts';
 import { newErrorId, unexpectedErrorLine } from './diagnostics.ts';
 import {
   adapterFor,
@@ -16,9 +29,9 @@ import {
   type TypedAction,
 } from './gameTypes.ts';
 
-type Db = Sql | TransactionSql;
+export type Db = Sql | TransactionSql;
 
-interface Player {
+export interface Player {
   id: string;
   displayName: string;
 }
@@ -47,10 +60,29 @@ export interface GameView {
   rematchGameId: string | null;
   /** Whether this player may delete the game now (#93): any participant, once it is finished. */
   canDelete: boolean;
+  /**
+   * Contract level 2 only (#133): whether this player may cancel the game now. Only its creator,
+   * and only a chess-family game still waiting for someone to join.
+   */
+  canCancel?: boolean;
 }
 
+/**
+ * The contract level a client declares with `contract=` (#133). Absent or unreadable means 1:
+ * every client up to v0.6.0. Level 2 knows challenges, notices and cancelling a waiting game.
+ */
+export const CONTRACT_LEVEL = 2;
+export function clientContract(url: URL): number {
+  const asked = url.searchParams.get('contract');
+  return asked !== null && /^[1-9]\d?$/.test(asked) ? Math.min(Number(asked), CONTRACT_LEVEL) : 1;
+}
+
+/** What an old client is told when it must be reloaded: the code whose message v0.6.0 shows as written. */
+const RELOAD = (message: string) => new ApiError(422, 'unsupported_game', message);
+const LEGACY_START_REFUSED = () => RELOAD('Starting a game has changed. Reload the page to update.');
+
 /** A game this client cannot read: its type was not asked for (`types`) or this server lacks it. */
-const UNSUPPORTED = () =>
+export const UNSUPPORTED = () =>
   new ApiError(422, 'unsupported_game', 'This game needs a newer version of FriendlyGames. Reload the page to update.');
 
 /** The adapter for a stored game the client can read, or an unsupported_game error. */
@@ -70,7 +102,7 @@ const NOT_FOR_THIS_GAME = (what: string) => new ApiError(422, 'unsupported_actio
  */
 const INVALID_SEATS = () => new ApiError(409, 'invalid_seats', 'This game’s players are not set up correctly.');
 
-class ApiError extends Error {
+export class ApiError extends Error {
   constructor(
     readonly status: number,
     readonly code: string,
@@ -101,8 +133,8 @@ function corsHeaders(request: Request, config: ApiConfig): Record<string, string
   };
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const SECRET = /^[A-Za-z0-9_-]{43}$/; // 32 random bytes, base64url
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const SECRET = /^[A-Za-z0-9_-]{43}$/; // 32 random bytes, base64url
 const EMAIL = /^[^@\s]+@[^@\s]+$/;
 const MAX_BODY_BYTES = 4096;
 
@@ -133,8 +165,15 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
     const url = new URL(request.url);
     const path = pathOf(request);
     const types = clientTypes(url);
+    const level = clientContract(url);
     const route = `${request.method} ${path.replace(/\/+$/, '') || '/'}`;
-    const gameMatch = path.match(/^\/games\/([^/]+)(\/actions|\/invitation|\/rematch|\/deletion)?\/?$/);
+    const gameMatch = path.match(/^\/games\/([^/]+)(\/actions|\/invitation|\/rematch|\/deletion|\/cancel)?\/?$/);
+    const challengeMatch = path.match(/^\/challenges\/([0-9a-fA-F-]{36})(\/accept|\/decline|\/cancel)?\/?$/);
+    const noticeMatch = path.match(/^\/notices\/([^/]+)\/acknowledge\/?$/);
+    // Everything about challenges is for clients that declared they know them.
+    const challengesOnly = () => {
+      if (level < 2) throw RELOAD('This needs a newer version of FriendlyGames. Reload the page to update.');
+    };
 
     if (route === 'GET /health') {
       await sql`select 1`;
@@ -145,6 +184,18 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
       return json(status, body);
     }
 
+    if (route === 'GET /contract') {
+      // What this backend offers and whether the owner has cut over (#133). No sign-in: the site
+      // reads it to choose how it starts games.
+      return json(200, { contract: { level: CONTRACT_LEVEL, challenges: true, legacyStarts: await legacyStarts(sql) } });
+    }
+    if (route === 'POST /challenges/link/preview') {
+      challengesOnly();
+      // Works before onboarding, like a friend link: its holder may see who invites them.
+      const viewer = request.headers.has('x-device-credential') ? await authenticate(sql, request) : null;
+      return json(200, { challenge: await previewChallengeLink(sql, viewer, await readBody(request), types) });
+    }
+
     if (route === 'POST /friend-invitations/preview') {
       // Works before onboarding: the link itself is what lets its holder see who invites them.
       const viewer = request.headers.has('x-device-credential') ? await authenticate(sql, request) : null;
@@ -153,7 +204,45 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
 
     const player = await authenticate(sql, request);
     if (route === 'GET /me') return json(200, { player: await loadMe(sql, player.id) });
-    if (route === 'GET /games') return json(200, { games: await loadViews(sql, player.id, types) });
+    if (route === 'GET /games') {
+      const games = await loadViews(sql, player.id, types);
+      return json(200, { games: level >= 2 ? games.map((game) => withCancel(game, player.id)) : games });
+    }
+    if (route === 'POST /challenges') {
+      challengesOnly();
+      const { status, body } = await createChallenge(sql, player, await readBody(request), types);
+      return json(status, body);
+    }
+    if (route === 'GET /challenges') {
+      challengesOnly();
+      return json(200, await listChallenges(sql, player, types));
+    }
+    if (route === 'POST /challenges/link/accept') {
+      challengesOnly();
+      return json(200, await acceptChallengeLink(sql, player, await readBody(request), types));
+    }
+    if (route === 'POST /challenges/link/decline') {
+      challengesOnly();
+      return json(200, await declineChallengeLink(sql, player, await readBody(request), types));
+    }
+    if (challengeMatch) {
+      challengesOnly();
+      const [, id, step] = challengeMatch;
+      if (!step && request.method === 'GET') return json(200, await getChallenge(sql, player, id, types));
+      if (step === '/accept' && request.method === 'POST') return json(200, await acceptChallenge(sql, player, id, types));
+      if (step === '/decline' && request.method === 'POST') {
+        return json(200, await declineChallenge(sql, player, id, await readBody(request), types));
+      }
+      if (step === '/cancel' && request.method === 'POST') return json(200, await cancelChallenge(sql, player, id, types));
+    }
+    if (route === 'GET /notices') {
+      challengesOnly();
+      return json(200, await listNotices(sql, player));
+    }
+    if (noticeMatch && request.method === 'POST') {
+      challengesOnly();
+      return json(200, await acknowledgeNotice(sql, player, noticeMatch[1]));
+    }
     if (route === 'GET /history') {
       // `tables` only for clients that ask for a table type; older clients get exactly `history`.
       const history = await loadHistory(sql, player.id, types);
@@ -179,7 +268,12 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
     }
     if (route === 'POST /invitations/redeem') return json(200, await redeemInvitation(sql, player, await readBody(request), types));
     if (gameMatch && !gameMatch[2] && request.method === 'GET') {
-      return json(200, { game: await loadView(sql, player.id, gameMatch[1], types) });
+      const game = await loadView(sql, player.id, gameMatch[1], types);
+      return json(200, { game: level >= 2 ? withCancel(game, player.id) : game });
+    }
+    if (gameMatch && gameMatch[2] === '/cancel' && request.method === 'POST') {
+      challengesOnly();
+      return json(200, await cancelWaitingGame(sql, player, gameMatch[1], types));
     }
     if (gameMatch && !gameMatch[2] && request.method === 'DELETE') {
       return json(200, await deleteGame(sql, player, gameMatch[1], types, warnedPlayers(url)));
@@ -236,7 +330,7 @@ function requireText(body: Record<string, unknown>, field: string, max: number):
   return value.trim();
 }
 
-function requireEmail(body: Record<string, unknown>, field: string): string {
+export function requireEmail(body: Record<string, unknown>, field: string): string {
   const email = requireText(body, field, 254).toLowerCase();
   if (!EMAIL.test(email)) throw new ApiError(400, 'bad_request', `"${field}" must be an email address.`);
   return email;
@@ -244,12 +338,12 @@ function requireEmail(body: Record<string, unknown>, field: string): string {
 
 // ---------- secrets ----------
 
-function newSecret(): string {
+export function newSecret(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-async function hashHex(secret: string): Promise<string> {
+export async function hashHex(secret: string): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
   return Array.from(digest, (b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -461,7 +555,7 @@ function viewOrNothing(row: GameRow, adapter: GameTypeAdapter): GameView[] {
 }
 
 /** One game, only for its participants (anyone else: not found); unsupported_game if unreadable. */
-async function loadView(sql: Db, playerId: string, gameId: string, types: string[]): Promise<GameView> {
+export async function loadView(sql: Db, playerId: string, gameId: string, types: string[]): Promise<GameView> {
   const [row] = UUID.test(gameId) ? await loadRows(sql, playerId, gameId, null) : [];
   if (!row) throw new ApiError(404, 'game_not_found', 'Game not found.');
   const adapter = readable(row as unknown as Record<string, unknown>, types);
@@ -527,7 +621,7 @@ async function loadOpponents(sql: Db, playerId: string, withFriends: boolean) {
  * Whether `playerId` may start a game with each of `others` (#72, #110): they have sat at a game
  * together, of any type, or are connected by an accepted friend invitation. Returns those who pass.
  */
-async function eligibleOpponents(tx: Db, playerId: string, others: string[]): Promise<Set<string>> {
+export async function eligibleOpponents(tx: Db, playerId: string, others: string[]): Promise<Set<string>> {
   const rows = await tx<{ id: string }[]>`
     select distinct o.player_id as id
       from game_participants me
@@ -556,7 +650,7 @@ function createTarget(body: Record<string, unknown>): CreateTarget {
 
 // The same answer for yourself, an unknown ID and someone you have never played: it never reveals
 // whether an account exists.
-const NOT_AN_OPPONENT = () =>
+export const NOT_AN_OPPONENT = () =>
   new ApiError(404, 'opponent_not_found', 'You have no earlier game with that player. Invite them by email instead.');
 
 async function createGame(sql: Sql, player: Player, body: Record<string, unknown>, types: string[]) {
@@ -578,6 +672,8 @@ async function createGame(sql: Sql, player: Player, body: Record<string, unknown
   const created = await sql.begin(async (tx) => {
     // First of all: a retry for a deleted game is told so whatever else has changed since (#93).
     await refuseDeletedCreation(tx, player.id, requestId);
+    // Then: after the owner's cutover a new start is refused; a retry of a start already made is not (#133).
+    await refuseNewLegacyStart(tx, player.id, requestId);
     if (direct) {
       // Only someone the caller has actually sat at a game with (any type or version), never a
       // client-supplied name or list. A seat only goes away when its finished game is deleted (#93).
@@ -653,7 +749,7 @@ async function createGame(sql: Sql, player: Player, body: Record<string, unknown
   };
 }
 
-const REQUEST_ID_REUSED = () =>
+export const REQUEST_ID_REUSED = () =>
   new ApiError(409, 'request_id_reused', 'This request ID was already used to create a different game.');
 
 /**
@@ -686,6 +782,7 @@ async function createTable(
 
   const created = await sql.begin(async (tx) => {
     await refuseDeletedCreation(tx, player.id, requestId);
+    await refuseNewLegacyStart(tx, player.id, requestId);
     // Every guest must be someone the host has sat at a game with (any type). One answer for
     // yourself, an unknown ID and a stranger, whichever guest it is.
     if (guests.includes(player.id)) throw NOT_AN_OPPONENT();
@@ -1116,6 +1213,8 @@ async function startRematch(sql: Sql, player: Player, gameId: string, types: str
     // "Play again" keeps the game type, with that type's current rules and a fresh start.
     const adapter = creatableAdapter(source.game_type);
     if (!adapter) throw UNSUPPORTED();
+    // After the cutover (#133) a rematch that already exists is still returned; a new one is refused.
+    await refuseNewLegacyRematch(tx, gameId);
 
     const [game] = await tx`
       insert into games (game_type, schema_version, status, payload, created_by, rematch_of)
@@ -1139,6 +1238,91 @@ async function startRematch(sql: Sql, player: Player, gameId: string, types: str
   };
 }
 
+// ---------- the owner's cutover and cancelling a waiting game (#133) ----------
+
+/** 'allowed' until the owner cuts over; then legacy immediate starts are refused for new games. */
+async function legacyStarts(sql: Db): Promise<'allowed' | 'refused'> {
+  const [row] = await sql`select value from api_settings where key = 'legacy_starts'`;
+  return row?.value === 'refused' ? 'refused' : 'allowed';
+}
+
+/**
+ * The barrier between a legacy start and the cutover. The switch row is read `for share` and
+ * the lock is held until this transaction ends; the cutover command updates the row, so it waits
+ * for every start that read "allowed", and no start after it can read anything but "refused".
+ * `alreadyMade` is asked again after "refused": the request may be the retry of a start that
+ * committed while this one waited for the lock, and that one is recovered, not refused.
+ */
+async function legacyStartBarrier(tx: Db, alreadyMade: () => Promise<boolean>) {
+  if (await alreadyMade()) return;
+  const [row] = await tx`select value from api_settings where key = 'legacy_starts' for share`;
+  if (row?.value !== 'refused') return;
+  if (await alreadyMade()) return;
+  throw LEGACY_START_REFUSED();
+}
+
+/** For POST /games: a request ID that already made a game (for this creator) is a retry, not a new start. */
+async function refuseNewLegacyStart(tx: Db, playerId: string, requestId: string | null) {
+  await legacyStartBarrier(tx, async () => {
+    if (requestId === null) return false;
+    const [made] = await tx`select 1 from games where created_by = ${playerId} and create_request_id = ${requestId}`;
+    return Boolean(made);
+  });
+}
+
+/** For POST /games/:id/rematch: the rematch of a game is found by that game, not by a request ID. */
+async function refuseNewLegacyRematch(tx: Db, sourceId: string) {
+  await legacyStartBarrier(tx, async () => {
+    const [made] = await tx`select 1 from games where rematch_of = ${sourceId}`;
+    return Boolean(made);
+  });
+}
+
+/** The creator of a chess-family game that is still waiting for someone to join may cancel it. */
+function withCancel(game: GameView, playerId: string): GameView {
+  const waitingForJoin = game.status === 'waiting' && 'white' in game.players && game.players.white?.id === playerId && !game.players.black;
+  return { ...game, canCancel: waitingForJoin };
+}
+
+/**
+ * Cancel a waiting game nobody joined (#133): the game, its invitation and any opening White
+ * saved are deleted, and its creation request is tombstoned so a late retry cannot make it
+ * again. It is not a resignation and records no result. The invitation row is locked first, as
+ * joining locks it: either the join came first and this is refused, or the link is gone.
+ */
+async function cancelWaitingGame(sql: Sql, player: Player, gameId: string, types: string[]) {
+  if (!UUID.test(gameId)) throw new ApiError(404, 'game_not_found', 'Game not found.');
+  const joined = await sql.begin(async (tx) => {
+    // The same lock, in the same order, as joining takes: invitation first, then the game.
+    await tx`select 1 from game_invitations where game_id = ${gameId} for update`;
+    const [game] = await tx`
+      select g.id, g.status, g.game_type, g.schema_version, g.created_by, g.create_request_id,
+             (select i.redeemed_by from game_invitations i where i.game_id = g.id) as redeemed_by
+        from games g
+        join game_participants me on me.game_id = g.id and me.player_id = ${player.id}
+       where g.id = ${gameId}
+         for update of g`;
+    if (!game) throw new ApiError(404, 'game_not_found', 'Game not found.');
+    if (readable(game, types).family !== 'chess') throw NOT_FOR_THIS_GAME('Cancelling');
+    if (game.created_by !== player.id) throw new ApiError(403, 'not_creator', 'Only the player who created this game can cancel it.');
+    if (game.status !== 'waiting' || game.redeemed_by) return true;
+    if (game.create_request_id) {
+      await tx`
+        insert into deleted_game_requests (created_by, create_request_id)
+        values (${game.created_by}, ${game.create_request_id})
+        on conflict do nothing`;
+    }
+    await tx`delete from games where id = ${gameId}`;
+    return false;
+  });
+  if (joined) {
+    throw new ApiError(409, 'already_joined', 'Someone has joined this game, so it can no longer be cancelled.', {
+      game: withCancel(await loadView(sql, player.id, gameId, types), player.id),
+    });
+  }
+  return { cancelled: true, gameId };
+}
+
 /** The view of a game a creation request just made or found; gone already means deleted (#93). */
 async function loadCreated(sql: Sql, playerId: string, gameId: string, types: string[]): Promise<GameView> {
   try {
@@ -1149,7 +1333,7 @@ async function loadCreated(sql: Sql, playerId: string, gameId: string, types: st
   }
 }
 
-const GAME_DELETED = () => new ApiError(410, 'game_deleted', 'That game was deleted. Start a new one if you want to play again.');
+export const GAME_DELETED = () => new ApiError(410, 'game_deleted', 'That game was deleted. Start a new one if you want to play again.');
 
 /**
  * A creation request whose game was since deleted (#93) is answered 410: the client says so and

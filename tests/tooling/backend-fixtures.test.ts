@@ -304,6 +304,8 @@ describe('migration rehearsals', () => {
 
   it('still exist where the migration run looks for them', () => {
     expect(testFiles(join(ROOT, 'tests/backend/migrations')).sort()).toEqual([
+      'tests/backend/migrations/challenges.test.ts',
+      'tests/backend/migrations/cutover.test.ts',
       'tests/backend/migrations/delete-finished-games.test.ts',
       'tests/backend/migrations/diagnostics.test.ts',
       'tests/backend/migrations/friend-connections.test.ts',
