@@ -123,10 +123,13 @@ test('a new friend: a link made by keyboard, the inviter shown before onboarding
   await expect(arne.page.getByRole('checkbox', { name: HARALD, exact: true })).toBeEnabled();
   await arne.page.getByRole('radio', { name: 'Fischer Random (Chess960)' }).check();
   await arne.page.getByRole('radio', { name: HARALD, exact: true }).check();
-  await arne.page.getByRole('button', { name: 'Start game' }).click();
-  await openTable(arne.page);
-  await expect(arne.page.getByRole('region', { name: `Fischer Random: you vs ${HARALD}` })).toBeVisible();
-  // Harald finds the game, and the picker now counts it.
+  await arne.page.getByRole('button', { name: 'Send challenge' }).click();
+  await expect(arne.page.getByText(`Challenge sent to ${HARALD}.`, { exact: false })).toBeVisible();
+  // Harald finds the challenge and accepts it (#134); the game starts and the picker now counts it.
+  await openLobby(harald);
+  await harald.getByRole('list', { name: 'Invitations for you' }).getByRole('button', { name: 'Accept' }).click();
+  await openTable(harald);
+  await expect(harald.getByRole('region', { name: `Fischer Random: you vs ${LONG}` })).toBeVisible();
   await openLobby(harald);
   await expect(harald.getByRole('list', { name: 'Games in progress' }).getByRole('listitem')).toHaveCount(1);
   await expect(harald.getByRole('group', { name: 'Play with' }).locator('.opponent-option', { hasText: LONG })).toContainText('1 game together');

@@ -11,6 +11,19 @@ versions live in `package.json`; actual deployments are recorded separately in
 - The footer now shows the version beside the build, for example "v0.6.0 · Build abc1234".
   The version is the last released one, so between releases a newer build carries the
   previous version. Both describe the site only; the backend is deployed separately (#139).
+- **Everyone accepts before a game starts.** Starting Chess, Fischer Random or Yatzy, by name,
+  by link or as a rematch, now sends a challenge. *Your games* lists *Invitations for you* with
+  who invites you, the game, the Yatzy order and seats and who has accepted, and you choose
+  *Accept* or *Decline*; opening a link or entering your email accepts nothing. You can decline
+  without a reason, with "I don’t know this game" or "No time right now, let’s play later", or
+  with a short reason of your own. Declining a table for several players cancels it for
+  everyone. Challenges you sent wait under *Waiting for others*, where the host can cancel
+  them, and a guest who accepted can still decline until the game starts. The game opens when
+  the last player accepts (#134).
+- Notices in *Your games* when a challenge you hosted or had accepted was declined or
+  cancelled, with the reason, kept until you dismiss them (#134).
+- *Cancel invitation…* on a game from before challenges that is still waiting for a friend:
+  the game, its saved opening and its link are removed and nothing is recorded as a loss (#134).
 - Backend for challenges: every invited player accepts before a new game starts, for chess,
   Fischer Random, Yatzy tables and rematches. A guest can decline with an optional reason, the
   host can cancel, and both are told through in-app notices. Not in the site yet; games still

@@ -22,6 +22,15 @@ Nobody is chosen until you pick someone; choose the game, pick a name and press 
 play White, they play Black, and the game appears in both lobbies straight away. *Invite someone
 new* keeps the email-and-link invitation for anyone you haven't played yet.
 
+**Everyone accepts first.** Starting a game sends a challenge: nothing starts until everyone
+invited has accepted, whether you picked a friend by name, sent a link, seated a Yatzy table or
+asked for a rematch. *Your games* keeps *Invitations for you* (Accept or Decline, with an
+optional reason) apart from *Waiting for others* and the games you can play. Declining a Yatzy
+table cancels it for everyone invited; the host can cancel a challenge until it starts. Whoever
+hosted or had accepted is told in *Your games* who declined or cancelled, and why if a reason was
+given, until they dismiss it. Games already under way are untouched, and a game from before that
+is still waiting for a friend to join can be cancelled by whoever created it.
+
 **Yatzy** is for two to four friends at one table. Under *Start a game*, choose *Yatzy*, the
 order (*Forced*: fill the card top to bottom; *Free*: any empty row) and one to three people you
 have already played, in the order they will take their turns after you. Everyone is seated at

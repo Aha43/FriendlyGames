@@ -3,7 +3,7 @@
 // after which White may castle, and the castle itself is made through the real controls.
 import type { Page } from '@playwright/test';
 import { planCastle } from './chess960Setup';
-import { expect, LOAD_BUDGET, openLobby, openTable, test, uniqueName } from './fixtures';
+import { acceptOnPage, expect, LOAD_BUDGET, openLobby, openTable, test, uniqueName } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
@@ -31,9 +31,9 @@ test('Fischer Random: create, join, castle through the controls, recover a lost 
   await arne.getByRole('radio', { name: 'Fischer Random (Chess960)' }).check();
   await expect(arne.getByText(/one of 960 arrangements/)).toBeVisible();
   await arne.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);
-  await arne.getByRole('button', { name: 'Create game' }).click();
-  await expect(arne.getByText('Your Fischer Random game is ready. You play White.')).toBeVisible();
-  const link = await arne.getByLabel('Invitation link', { exact: true }).inputValue();
+  await arne.getByRole('button', { name: 'Create challenge link' }).click();
+  await expect(arne.getByText('Your Fischer Random challenge is ready. The game starts when your friend accepts; you play White.')).toBeVisible();
+  const link = await arne.getByLabel('Invitation link', { exact: true }).first().inputValue();
   const identity = JSON.parse((await arne.evaluate(() => localStorage.getItem('friendlygames.identity')))!);
   await api('POST', '/games?types=chess', {
     credential: identity.credential,
@@ -43,8 +43,9 @@ test('Fischer Random: create, join, castle through the controls, recover a lost 
 
   // Harald joins from the link on his own device, as Black.
   await harald.goto(link);
+  await expect(harald.getByRole('heading', { name: `${ARNE} challenges you to Fischer Random` })).toBeVisible();
   await onboard(harald, HARALD, `harald-${run}@example.test`);
-  await openTable(harald);
+  await acceptOnPage(harald);
   await expect(harald.getByRole('region', { name: `Fischer Random: you vs ${ARNE}` })).toBeVisible();
   const gameId = harald.url().split('/game/')[1];
   const haraldIdentity = JSON.parse((await harald.evaluate(() => localStorage.getItem('friendlygames.identity')))!);
@@ -121,6 +122,10 @@ test('Fischer Random: create, join, castle through the controls, recover a lost 
 
   // Same-type rematch: a fresh Fischer Random game, colours swapped, empty capture trays.
   await arne.getByRole('button', { name: 'Play again, new start (you take Black)' }).click();
+  await expect(arne.getByRole('list', { name: 'Rematch' }).getByText(`Your Fischer Random challenge to ${HARALD}`)).toBeVisible();
+  await harald.getByRole('list', { name: 'Rematch' }).getByRole('button', { name: 'Accept' }).click({ timeout: 30_000 });
+  await expect(arne.getByRole('link', { name: 'Go to the rematch' })).toBeVisible({ timeout: 30_000 });
+  await arne.getByRole('link', { name: 'Go to the rematch' }).click();
   await openTable(arne);
   await expect(arne.getByRole('region', { name: `Fischer Random: you vs ${HARALD}` })).toBeVisible();
   await expect(arne.getByRole('status')).toHaveText(`${HARALD}’s move`);

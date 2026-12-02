@@ -1,6 +1,6 @@
 // Two players in independent browser contexts, against the real local backend (`supabase start`).
 import type { Page } from '@playwright/test';
-import { expect, LOAD_BUDGET, openLobby, openTable, test, uniqueName } from './fixtures';
+import { acceptLink, acceptOnPage, expect, LOAD_BUDGET, openLobby, openOnlyGame, openTable, test, uniqueName } from './fixtures';
 
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
 
@@ -70,27 +70,29 @@ test('two players create, join, play, refresh, recover from a failed send and re
   await onboard(arne, ARNE, `arne-${run}@example.test`);
   await arne.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);
 
-  // The game is created, but the answer (with the only copy of the link) is lost.
-  await loseResponses(arne, '**/game-api/games?*');
-  await arne.getByRole('button', { name: 'Create game' }).click();
+  // The challenge is created, but the answer (with the only copy of the link) is lost.
+  await loseResponses(arne, '**/game-api/challenges?*');
+  await arne.getByRole('button', { name: 'Create challenge link' }).click();
   await expect(arne.getByText(/Couldn’t confirm whether the game was created/)).toBeVisible();
-  await arne.unroute('**/game-api/games?*');
-  // Retrying finds the same game and issues a working link; no second game appears.
+  await arne.unroute('**/game-api/challenges?*');
+  // Retrying finds the same challenge and issues a working link; no second one appears, and no game yet.
   await arne.getByRole('button', { name: 'Try again' }).click();
-  const link = await arne.getByLabel('Invitation link', { exact: true }).inputValue();
-  expect(link).toMatch(/#\/join\/[A-Za-z0-9_-]{43}$/);
-  await expect(arne.getByRole('list', { name: 'Games in progress' }).getByRole('link')).toHaveCount(1);
-  await arne.getByRole('link', { name: 'Go to the table' }).click();
-  // Arne could open now (#33), but this journey has Harald join first: White still starts.
-  await expect(arne.getByRole('status')).toHaveText('Your move. Your friend can join at any time');
+  const link = await arne.getByLabel('Invitation link', { exact: true }).first().inputValue();
+  expect(link).toMatch(/#\/challenge\/[A-Za-z0-9_-]{43}$/);
+  await expect(arne.getByRole('list', { name: 'Challenges waiting for others' }).getByRole('listitem')).toHaveCount(1);
+  await expect(arne.getByRole('list', { name: 'Games in progress' })).toHaveCount(0);
 
-  // Harald opens the link on his own device, introduces himself and lands at the table as Black.
+  // Harald opens the link on his own device, sees who invites him, introduces himself, accepts
+  // (#134) and lands at the table as Black.
   await harald.goto(link);
-  await expect(harald.getByRole('heading', { name: 'You’re invited to a game' })).toBeVisible();
+  await expect(harald.getByRole('heading', { name: `${ARNE} challenges you to Chess` })).toBeVisible();
   await onboard(harald, HARALD, `harald-${run}@example.test`);
-  await openTable(harald); // after onboarding: redeem the invitation, then load the game
+  await acceptOnPage(harald);
   await expect(harald.getByRole('status')).toHaveText(`${ARNE}’s move`);
-  expect(harald.url()).not.toContain('/join/'); // the token is not left in the address bar
+  expect(harald.url()).not.toContain('/challenge/'); // the token is not left in the address bar
+
+  // Arne's lobby learns that the game has started, and he goes to the table.
+  await openOnlyGame(arne);
   await expect(harald.getByRole('gridcell').first()).toHaveAccessibleName('h1, white rook');
 
   // Arne sees Harald arrive, and they exchange moves.
@@ -232,11 +234,12 @@ test('finished games become shared history: checkmate, resignation, review and p
   await arne.goto('/');
   await onboard(arne, ARNE, `arne-${run}@example.test`);
   await arne.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);
-  await arne.getByRole('button', { name: 'Create game' }).click();
-  const link = await arne.getByLabel('Invitation link', { exact: true }).inputValue();
-  await arne.getByRole('link', { name: 'Go to the table' }).click();
+  await arne.getByRole('button', { name: 'Create challenge link' }).click();
+  const link = await arne.getByLabel('Invitation link', { exact: true }).first().inputValue();
   await harald.goto(link);
   await onboard(harald, HARALD, `harald-${run}@example.test`);
+  await acceptOnPage(harald);
+  await openOnlyGame(arne);
   await expect(arne.getByRole('status')).toHaveText('Your move', SYNC);
 
   // Game 1: Harald mates Arne.
@@ -251,15 +254,21 @@ test('finished games become shared history: checkmate, resignation, review and p
   await expect(arne.getByRole('status')).toHaveText(`Checkmate. ${HARALD} wins`, SYNC);
   const firstGame = arne.url();
 
-  // Arne asks to play again; Harald is offered the same new game, now as White.
+  // Arne asks to play again: a rematch challenge (#134). Harald, on the same finished game,
+  // is offered it and accepts, now as White; Arne is then led to the same new game.
   await arne.getByRole('button', { name: 'Play again (you take Black)' }).click();
-  await expect(arne).toHaveURL(/#\/game\//);
-  await openTable(arne); // starting the rematch and loading it are two server calls
-  await expect(arne.getByRole('status')).toHaveText(`${HARALD}’s move`);
-  await expect(harald.getByRole('link', { name: 'Go to the rematch' })).toBeVisible(SYNC);
-  await harald.getByRole('link', { name: 'Go to the rematch' }).click();
-  expect(harald.url()).toBe(arne.url());
+  await expect(arne.getByRole('list', { name: 'Rematch' }).getByText(`Your Chess challenge to ${HARALD}`)).toBeVisible();
+  expect(arne.url()).toBe(firstGame);
+  const offered = harald.getByRole('list', { name: 'Rematch' });
+  await expect(offered.getByText(`${ARNE} challenges you to Chess`)).toBeVisible({ timeout: 30_000 });
+  await offered.getByRole('button', { name: 'Accept' }).click();
+  await expect(harald).not.toHaveURL(firstGame);
+  await openTable(harald);
   await expect(harald.getByRole('status')).toHaveText('Your move');
+  await expect(arne.getByRole('link', { name: 'Go to the rematch' })).toBeVisible({ timeout: 30_000 });
+  await arne.getByRole('link', { name: 'Go to the rematch' }).click();
+  expect(arne.url()).toBe(harald.url());
+  await expect(arne.getByRole('status')).toHaveText(`${HARALD}’s move`);
 
   // Game 2: Harald opens and then resigns.
   await move(harald, 'e2', 'e4');
@@ -319,21 +328,17 @@ test('momentary server failures: safe requests are repeated, including email ent
   expect(entries).toBe(3); // email (503, repeated → new email), then email and name
 
   // Creating a game: the same once.
-  await rejectNextOnce(arne, '**/game-api/games?*');
+  await rejectNextOnce(arne, '**/game-api/challenges?*');
   await arne.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);
-  await arne.getByRole('button', { name: 'Create game' }).click();
-  const link = await arne.getByLabel('Invitation link', { exact: true }).inputValue();
-  expect(link).toMatch(/#\/join\/[A-Za-z0-9_-]{43}$/);
+  await arne.getByRole('button', { name: 'Create challenge link' }).click();
+  const link = await arne.getByLabel('Invitation link', { exact: true }).first().inputValue();
+  expect(link).toMatch(/#\/challenge\/[A-Za-z0-9_-]{43}$/);
   await expect(arne.getByText(/Couldn’t confirm/)).toHaveCount(0);
 
   // Play again on a finished game: the same once, and the player still lands in the rematch.
   const identity = JSON.parse((await arne.evaluate(() => localStorage.getItem('friendlygames.identity')))!);
   const harald = await api('POST', '/players', { data: { displayName: HARALD, email: `harald-${run}@example.test` }, expect: 201 });
-  const game = (await api('POST', '/invitations/redeem', {
-    credential: harald.deviceCredential,
-    data: { token: link.split('/join/')[1] },
-    expect: 200,
-  })).game;
+  const game = await acceptLink(api, harald.deviceCredential, link);
   let revision = game.revision;
   for (const [credential, from, to] of [
     [identity.credential, 'f2', 'f3'],
@@ -350,10 +355,10 @@ test('momentary server failures: safe requests are repeated, including email ent
   }
   await openTable(arne, `/#/game/${game.id}`);
   await expect(arne.getByRole('status')).toHaveText(`Checkmate. ${HARALD} wins`);
-  await rejectNextOnce(arne, '**/game-api/games/*/rematch');
+  await rejectNextOnce(arne, '**/game-api/challenges?*');
   await arne.getByRole('button', { name: 'Play again (you take Black)' }).click();
-  await openTable(arne);
-  await expect(arne.getByRole('status')).toHaveText(`${HARALD}’s move`);
+  await expect(arne.getByRole('list', { name: 'Rematch' }).getByText(`Your Chess challenge to ${HARALD}`)).toBeVisible();
+  await expect(arne.getByText(/Couldn’t confirm/)).toHaveCount(0);
 });
 
 test('the same email opens the same player in a second browser; both keep playing', async ({ openContext, api }, testInfo) => {
@@ -368,14 +373,10 @@ test('the same email opens the same player in a second browser; both keep playin
   await laptop.goto('/');
   await onboard(laptop, ARNE, email);
   await laptop.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);
-  await laptop.getByRole('button', { name: 'Create game' }).click();
-  const link = await laptop.getByLabel('Invitation link', { exact: true }).inputValue();
+  await laptop.getByRole('button', { name: 'Create challenge link' }).click();
+  const link = await laptop.getByLabel('Invitation link', { exact: true }).first().inputValue();
   const harald = await api('POST', '/players', { data: { displayName: HARALD, email: `harald-${run}@example.test` }, expect: 201 });
-  const { game } = await api('POST', '/invitations/redeem', {
-    credential: harald.deviceCredential,
-    data: { token: link.split('/join/')[1] },
-    expect: 200,
-  });
+  const game = await acceptLink(api, harald.deviceCredential, link);
   await openTable(laptop, `/#/game/${game.id}`);
   await move(laptop, 'e2', 'e4');
   await expect(laptop.getByRole('status')).toHaveText(`${HARALD}’s move`);
@@ -457,20 +458,24 @@ test('an invited player who already has a player joins as that player from anoth
   });
 });
 
-test('the creator opens while waiting; the friend joins later; captures show for both (#33, #44)', async ({ openContext }, testInfo) => {
+test('a game from before challenges: the creator opens while waiting; the friend joins later; captures show for both (#33, #44)', async ({ openContext, api }, testInfo) => {
   const ARNE = uniqueName('Arne'), HARALD = uniqueName('Harald');
   test.slow();
   const run = `${Date.now()}-${testInfo.project.name}`;
   const arne = await (await openContext('arne')).newPage();
   const harald = await (await openContext('harald')).newPage();
 
-  // Arne creates the game and goes to the table before Harald has joined.
+  // Arne has a game made before challenges (through the API, as an older site made it) that
+  // still waits for Harald. He goes to the table and gets its link on this device.
   await arne.goto('/');
   await onboard(arne, ARNE, `arne-${run}@example.test`);
-  await arne.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);
-  await arne.getByRole('button', { name: 'Create game' }).click();
+  await expect(arne.getByRole('heading', { name: 'Your games' })).toBeVisible();
+  const identity = JSON.parse((await arne.evaluate(() => localStorage.getItem('friendlygames.identity')))!);
+  const created = await api('POST', '/games', { credential: identity.credential, data: { friendEmail: `harald-${run}@example.test` }, expect: 201 });
+  await openTable(arne, `/#/game/${created.game.id}`);
+  await arne.getByRole('button', { name: 'Make a new invitation link' }).click();
   const link = await arne.getByLabel('Invitation link', { exact: true }).inputValue();
-  await arne.getByRole('link', { name: 'Go to the table' }).click();
+  expect(link).toMatch(/#\/join\/[A-Za-z0-9_-]{43}$/);
   await expect(arne.getByRole('status')).toHaveText('Your move. Your friend can join at any time');
 
   // He plays the opening; it is saved and the game keeps waiting for Harald.

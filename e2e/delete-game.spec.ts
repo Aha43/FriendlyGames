@@ -124,10 +124,15 @@ test('a Fischer Random game with a rematch under way: the rematch stays playable
 
   // Harald starts the rematch from the finished game.
   await openTable(harald.page, `/#/game/${first}`);
+  // Harald asks for the rematch from the finished game and Arne accepts it (#134).
   await harald.page.getByRole('button', { name: /^Play again/ }).click();
-  await expect(harald.page.getByRole('status')).toHaveText('Your move');
-  const rematchId = harald.page.url().split('/game/')[1];
+  await expect(harald.page.getByRole('list', { name: 'Rematch' }).getByText(`Your Fischer Random challenge to ${arne.name}`)).toBeVisible();
+  const { incoming } = await api('GET', `/challenges${ALL}&contract=2`, { credential: arne.credential, expect: 200 });
+  const { game: rematch } = await api('POST', `/challenges/${incoming[0].id}/accept${ALL}&contract=2`, { credential: arne.credential, expect: 200 });
+  const rematchId = rematch.id;
   expect(rematchId).not.toBe(first);
+  await openTable(harald.page, `/#/game/${rematchId}`);
+  await expect(harald.page.getByRole('status')).toHaveText('Your move');
 
   // Arne deletes the first game. They still share the rematch, so no warning.
   await openTable(arne.page, `/#/game/${first}`);
@@ -260,20 +265,19 @@ test('a start whose answer was lost is not made again once that game has been pl
   await openLobby(arne.page);
   await arne.page.getByRole('group', { name: 'Play with' }).getByRole('radio', { name: harald.name, exact: true }).check();
   // The start is saved, but its answer never arrives.
-  await arne.page.route('**/game-api/games?*', async (route) => {
+  await arne.page.route('**/game-api/challenges?*', async (route) => {
     if (route.request().method() !== 'POST') return route.fallback();
     await route.fetch();
     await route.abort('connectionreset');
   });
-  await arne.page.getByRole('button', { name: 'Start game' }).click();
+  await arne.page.getByRole('button', { name: 'Send challenge' }).click();
   await expect(arne.page.getByText(/Couldn’t confirm whether the game was created/)).toBeVisible();
-  await arne.page.unroute('**/game-api/games?*');
+  await arne.page.unroute('**/game-api/challenges?*');
 
-  // Meanwhile Harald finds the new game, resigns it and deletes it.
-  const { games } = await api('GET', `/games${ALL}`, { credential: harald.credential, expect: 200 });
-  const mine = games.filter((g: { players: { white: { id: string } } }) => g.players.white.id === arne.id);
-  expect(mine).toHaveLength(2);
-  const lost = mine.reduce((a: { createdAt: string }, b: { createdAt: string }) => (a.createdAt > b.createdAt ? a : b));
+  // Meanwhile Harald finds the challenge and accepts it, then resigns the game and deletes it.
+  const { incoming } = await api('GET', `/challenges${ALL}&contract=2`, { credential: harald.credential, expect: 200 });
+  expect(incoming).toHaveLength(1);
+  const { game: lost } = await api('POST', `/challenges/${incoming[0].id}/accept${ALL}&contract=2`, { credential: harald.credential, expect: 200 });
   await api('POST', `/games/${lost.id}/actions${ALL}`, {
     credential: harald.credential,
     data: { requestId: crypto.randomUUID(), expectedRevision: lost.revision, action: { type: 'resign' } },
@@ -281,12 +285,15 @@ test('a start whose answer was lost is not made again once that game has been pl
   });
   await api('DELETE', `/games/${lost.id}${ALL}`, { credential: harald.credential, expect: 200 });
 
-  // Arne's retry is told so, makes nothing, and the next start is a new game.
+  // Arne's retry is told so, makes nothing, and the next start is a new challenge.
   await arne.page.getByRole('button', { name: 'Try again' }).click();
   await expect(arne.page.getByRole('alert').filter({ hasText: 'That game was started and has since been deleted. Start again if you want a new one.' })).toBeVisible();
   expect((await api('GET', `/games${ALL}`, { credential: arne.credential, expect: 200 })).games).toHaveLength(1);
-  await arne.page.getByRole('button', { name: 'Start game' }).click();
-  await openTable(arne.page);
-  expect(arne.page.url().split('/game/')[1]).not.toBe(lost.id);
-  expect((await api('GET', `/games${ALL}`, { credential: arne.credential, expect: 200 })).games).toHaveLength(2);
+  expect((await api('GET', `/challenges${ALL}&contract=2`, { credential: arne.credential, expect: 200 })).outgoing).toHaveLength(0);
+  await arne.page.getByRole('button', { name: 'Send challenge' }).click();
+  await expect(arne.page.getByText(`Challenge sent to ${harald.name}.`, { exact: false })).toBeVisible();
+  const { outgoing } = await api('GET', `/challenges${ALL}&contract=2`, { credential: arne.credential, expect: 200 });
+  expect(outgoing).toHaveLength(1);
+  expect(outgoing[0].gameId).toBeNull();
+  expect((await api('GET', `/games${ALL}`, { credential: arne.credential, expect: 200 })).games).toHaveLength(1);
 });

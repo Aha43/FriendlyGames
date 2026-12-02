@@ -152,3 +152,34 @@ export async function openLobby(page: Page, budget = Number(process.env.E2E_LOAD
   await expect(page.getByText('Looking for your games…')).toBeHidden({ timeout: budget });
   if (process.env.E2E_API_TIMINGS) console.log(`[load-timing] lobby ${Date.now() - started}ms`);
 }
+
+// ---------- starting games (#134) ----------
+//
+// The site starts games through challenges. Setup calls that need a game from before challenges
+// (one that waits for a friend to join through `#/join/<token>`) still make it through the
+// API as an older site would: with no contract level.
+
+type ApiCall = (method: 'GET' | 'POST' | 'DELETE', path: string, options?: { credential?: string; data?: unknown; expect?: number }) => Promise<Json>;
+const AS_NEW_SITE = '?types=chess,chess960,yatzy&contract=2';
+
+/** The guest's answer to a challenge link opened in `page`: Accept, then the table loads. */
+export async function acceptOnPage(page: Page) {
+  await page.getByRole('button', { name: 'Accept', exact: true }).click();
+  await openTable(page);
+}
+
+/** A guest accepts a challenge link through the API; answers the game that starts. */
+export async function acceptLink(api: ApiCall, credential: string, link: string): Promise<Json> {
+  const token = link.split('/challenge/')[1];
+  const { game } = await api('POST', `/challenges/link/accept${AS_NEW_SITE}`, { credential, data: { token }, expect: 200 });
+  return game;
+}
+
+/** The host's page, in the lobby, goes to the one game in progress once the lobby has learnt of it. */
+export async function openOnlyGame(page: Page) {
+  const games = page.getByRole('list', { name: 'Games in progress' }).getByRole('link');
+  // The lobby looks again every 15 s while visible.
+  await expect(games).toHaveCount(1, { timeout: 30_000 });
+  await games.click();
+  await openTable(page);
+}
