@@ -37,6 +37,8 @@ const forMe = (page: Page) => page.getByRole('list', { name: 'Invitations for yo
 const waiting = (page: Page) => page.getByRole('list', { name: 'Challenges waiting for others' });
 const news = (page: Page) => page.getByRole('list', { name: 'News about your challenges' });
 const playable = (page: Page) => page.getByRole('list', { name: 'Games in progress' });
+// Emails must differ between tests that start in the same millisecond on other workers.
+const runId = (project: string) => `${Date.now()}-${project}-${crypto.randomUUID().slice(0, 8)}`;
 const fits = async (page: Page, width: number) => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
 
 /** The next matching POST reaches the server, but its answer (and every automatic repeat's) is lost. */
@@ -50,7 +52,7 @@ async function loseAnswers(page: Page, glob: string) {
 
 test('chess by name: nothing starts until the friend accepts; refresh keeps it; a lost answer is retried into one game', async ({ openContext, api }, testInfo) => {
   test.slow();
-  const run = `${Date.now()}-${testInfo.project.name}`;
+  const run = runId(testInfo.project.name);
   const arne = await friend(api, await openContext('arne'), 'Arne', run);
   const harald = await friend(api, await openContext('harald'), 'Harald', run);
   await connect(api, arne, [harald]);
@@ -111,7 +113,7 @@ test('Fischer Random by link: a new visitor sees who invites, signs up without a
   api,
 }, testInfo) => {
   test.slow();
-  const run = `${Date.now()}-${testInfo.project.name}`;
+  const run = runId(testInfo.project.name);
   const LONG = `${'W'.repeat(27)}-${crypto.randomUUID().replaceAll('-', '').slice(0, 12)}`; // 40 characters, the limit
   const arne = await friend(api, await openContext('arne'), 'Arne', run, LONG);
   const visitor = await (await openContext('visitor')).newPage();
@@ -121,7 +123,8 @@ test('Fischer Random by link: a new visitor sees who invites, signs up without a
   await arne.page.getByLabel('Friend’s email').fill(`guest-${run}@example.test`);
   await expect(arne.page.getByText('The game starts when they accept.', { exact: false })).toBeVisible();
   await arne.page.getByRole('button', { name: 'Create challenge link' }).click();
-  const link = await arne.page.getByLabel('Invitation link', { exact: true }).inputValue();
+  // (The same link is also listed under Waiting for others once the lobby has refreshed.)
+  const link = await arne.page.getByRole('region', { name: 'Start a game' }).getByLabel('Invitation link', { exact: true }).inputValue();
   expect(link).toMatch(/#\/challenge\/[A-Za-z0-9_-]{43}$/);
 
   // The host sees it waiting, with the address only they see, and the link again on this device.
@@ -183,7 +186,7 @@ test('Yatzy for four: one declines after another accepted and it is cancelled fo
   api,
 }, testInfo) => {
   test.slow();
-  const run = `${Date.now()}-${testInfo.project.name}`;
+  const run = runId(testInfo.project.name);
   const host = await friend(api, await openContext('host'), 'Arne', run);
   const ingrid = await friend(api, await openContext('ingrid'), 'Ingrid', run);
   const harald = await friend(api, await openContext('harald'), 'Harald', run);
@@ -257,7 +260,7 @@ test('Yatzy for four: one declines after another accepted and it is cancelled fo
 });
 
 test('the host cancels after a guest accepted: the guest is told, and nobody can accept it any more', async ({ openContext, api }, testInfo) => {
-  const run = `${Date.now()}-${testInfo.project.name}`;
+  const run = runId(testInfo.project.name);
   const host = await friend(api, await openContext('host'), 'Arne', run);
   const ingrid = await friend(api, await openContext('ingrid'), 'Ingrid', run);
   const harald = await friend(api, await openContext('harald'), 'Harald', run);
@@ -296,7 +299,7 @@ test('the host cancels after a guest accepted: the guest is told, and nobody can
 
 test('rematch: asked for on the finished game, accepted there by the other player, with colours swapped', async ({ openContext, api }, testInfo) => {
   test.slow();
-  const run = `${Date.now()}-${testInfo.project.name}`;
+  const run = runId(testInfo.project.name);
   const arne = await friend(api, await openContext('arne'), 'Arne', run);
   const harald = await friend(api, await openContext('harald'), 'Harald', run);
   // A game from before challenges, played to the end.
@@ -338,7 +341,7 @@ test('games from before challenges: an old link still joins at once, and a waiti
   api,
 }, testInfo) => {
   test.slow();
-  const run = `${Date.now()}-${testInfo.project.name}`;
+  const run = runId(testInfo.project.name);
   const arne = await friend(api, await openContext('arne'), 'Arne', run);
   const harald = await friend(api, await openContext('harald'), 'Harald', run);
   const start = (n: number) => api('POST', `/games${OLD}`, { credential: arne.credential, data: { friendEmail: `old${n}-${run}@example.test`, type: 'chess' }, expect: 201 });
