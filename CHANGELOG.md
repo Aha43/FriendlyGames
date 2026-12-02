@@ -6,6 +6,12 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ## Unreleased
 
+### Added
+
+- The footer now shows the version beside the build, for example "v0.6.0 · Build abc1234".
+  The version is the last released one, so between releases a newer build carries the
+  previous version. Both describe the site only; the backend is deployed separately (#139).
+
 ## v0.6.0 — Invite friends before choosing a game (2026-11-22)
 
 Sprint 9. The release date is when this version was prepared; the `v0.6.0` tag marks the

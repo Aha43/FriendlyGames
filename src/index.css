@@ -548,6 +548,11 @@ h2 {
   color: inherit;
 }
 
+/* Version and build stay together on one line, also at 320px (#139). */
+.credits .build {
+  white-space: nowrap;
+}
+
 /* ---------- promotion ---------- */
 
 .promotion {

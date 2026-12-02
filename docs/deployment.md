@@ -210,7 +210,11 @@ The journeys onboard fresh test players (emails `…@example.test`) in two indep
 contexts, create and join a game, exchange moves, refresh, recover from a lost response,
 finish, rematch and read the history, on desktop and phone profiles. They create real rows
 in production, owned by those throwaway players; they never touch real players' games or
-history. The footer shows the site's build commit.
+history. The footer shows the site's version and build commit, for example
+"v0.6.0 · Build abc1234" (#139). The version comes from `package.json`, which changes only
+in a release PR, so a build made between releases shows the previous version with a newer
+commit. Neither says anything about the backend: read its commit from `/health` with
+`make prod-status`. A local build without git shows "Build unknown".
 
 ## Database connection
 
