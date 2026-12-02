@@ -1796,3 +1796,7 @@ button.topbar-player:focus-visible { outline: 3px solid #2f6fd6; outline-offset:
 
 .rematch-challenge { margin-top: 0.5rem; }
 .cancel-waiting { margin-top: 0.4rem; }
+
+/* Names in these lines can be 40 characters with nowhere to break. */
+.fine-print-inline,
+.banner { overflow-wrap: anywhere; }
