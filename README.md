@@ -68,6 +68,7 @@ castle, select your king and use a castle button: king and rook end on g/f (king
 - [Sprint 7 — Yatzy with friends](docs/sprint-07.md) (v0.4.0)
 - [Sprint 8 — Finished game cleanup](docs/sprint-08.md) (v0.5.0)
 - [Sprint 9 — Invite friends before choosing a game](docs/sprint-09.md) (v0.6.0)
+- [Sprint 10 — Joining and leaving the table](docs/sprint-10.md) (v0.7.0, proposed)
 - [Game-type architecture plan](docs/game-types.md)
 - [How the app is opened, and where it starts](docs/launch-paths.md)
 - [Source publication](docs/source-publication.md)
