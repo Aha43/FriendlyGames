@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { ApiError, gameApi, NetworkError, type AnyGame } from '../shared/gameApi';
 import type { Identity } from '../shared/identity';
+import { useStillHere } from '../shared/stillHere';
 
 interface CancelWaitingGameProps {
   identity: Identity;
@@ -23,16 +24,20 @@ export default function CancelWaitingGame({ identity, gameId, hasOpening, onCanc
   // The previous attempt got no answer: it may have cancelled the game.
   const [unconfirmed, setUnconfirmed] = useState(false);
   const sending = useRef(false);
+  const mark = useStillHere();
 
   async function cancel() {
     if (sending.current) return;
     sending.current = true;
     setBusy(true);
     setError(null);
+    // A late reply does nothing on a page the player has left: both outcomes navigate.
+    const here = mark();
     try {
       await gameApi.cancelWaitingGame(identity.credential, gameId);
-      onCancelled();
+      if (here()) onCancelled();
     } catch (e) {
+      if (!here()) return;
       if (e instanceof ApiError && e.status === 401) return onIdentityRejected();
       if (e instanceof ApiError && e.code === 'already_joined' && e.game) return onJoined(e.game);
       // After an attempt with no answer, "no such game" means that attempt did cancel it.

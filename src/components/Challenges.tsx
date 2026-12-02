@@ -8,6 +8,7 @@ import { challengeGame, noticeText, PRESET_LABELS, readiness, REASON_MAX, setup 
 import { ApiError, gameApi, NetworkError, type Challenge, type DeclinePreset, type DeclineReason, type Notice } from '../shared/gameApi';
 import { challengeLink, forgetInvitation, invitationFor, type Identity } from '../shared/identity';
 import { navigate } from '../shared/route';
+import { useStillHere } from '../shared/stillHere';
 import { LinkShare } from './InvitationShare';
 
 const isMomentary = (e: unknown) => e instanceof NetworkError || (e instanceof ApiError && e.status >= 500);
@@ -53,9 +54,12 @@ export function Answer({
   multiplayer: boolean;
   /** This player has already accepted: only declining after all is offered. */
   accepted: boolean;
-  /** Resolves when done; throws what the server answered. Both are safe to repeat. */
-  onAccept: () => Promise<void>;
-  onDecline: (reason: DeclineReason) => Promise<void>;
+  /**
+   * Resolves when done; throws what the server answered. Both are safe to repeat. `here` says
+   * whether the player is still on the page they answered from: a late reply acts only if so.
+   */
+  onAccept: (here: () => boolean) => Promise<void>;
+  onDecline: (reason: DeclineReason, here: () => boolean) => Promise<void>;
 }) {
   const [declining, setDeclining] = useState(false);
   const [busy, setBusy] = useState<'accept' | 'decline' | null>(null);
@@ -64,19 +68,21 @@ export function Answer({
   const [text, setText] = useState('');
   const sending = useRef(false);
   const id = useId();
+  const mark = useStillHere();
 
-  async function run(kind: 'accept' | 'decline', action: () => Promise<void>) {
+  async function run(kind: 'accept' | 'decline', action: (here: () => boolean) => Promise<void>) {
     if (sending.current) return;
     sending.current = true;
     setBusy(kind);
     setError(null);
+    const here = mark();
     try {
-      await action();
+      await action(here);
     } catch (e) {
-      setError(refusal(e, kind === 'accept' ? 'that you accepted' : 'that you declined'));
+      if (here()) setError(refusal(e, kind === 'accept' ? 'that you accepted' : 'that you declined'));
     } finally {
       sending.current = false;
-      setBusy(null);
+      if (here()) setBusy(null);
     }
   }
 
@@ -84,7 +90,7 @@ export function Answer({
     event.preventDefault();
     const written = text.trim();
     const reason: DeclineReason = choice === 'text' ? (written ? { text: written } : {}) : choice === 'none' ? {} : { preset: choice };
-    void run('decline', () => onDecline(reason));
+    void run('decline', (here) => onDecline(reason, here));
   }
 
   if (declining) {
@@ -152,10 +158,11 @@ export function Answer({
 export function GuestChallenge({ identity, challenge, onChanged, onIdentityRejected }: CardProps) {
   const host = challenge.host.displayName;
   const accepted = challenge.yourResponse === 'accepted';
-  const guard = async <T,>(call: () => Promise<T>): Promise<T> => {
+  const guard = async <T,>(here: () => boolean, call: () => Promise<T>): Promise<T> => {
     try {
       return await call();
     } catch (e) {
+      if (!here()) throw e;
       if (e instanceof ApiError && e.status === 401) onIdentityRejected();
       // The lists are stale whenever the server refuses: show where things stand now.
       else if (e instanceof ApiError) onChanged();
@@ -174,18 +181,20 @@ export function GuestChallenge({ identity, challenge, onChanged, onIdentityRejec
         name={host}
         multiplayer={challenge.seats.length > 2}
         accepted={accepted}
-        onAccept={() =>
-          guard(async () => {
+        onAccept={(here) =>
+          guard(here, async () => {
             const { game } = await gameApi.acceptChallenge(identity.credential, challenge.id);
+            // Gone elsewhere meanwhile: the game is in their lobby, and they are not pulled back.
+            if (!here()) return;
             onChanged();
             // The last acceptance: the game exists now, and this player goes to it.
             if (game) navigate(`#/game/${game.id}`);
           })
         }
-        onDecline={(reason) =>
-          guard(async () => {
+        onDecline={(reason, here) =>
+          guard(here, async () => {
             await gameApi.declineChallenge(identity.credential, challenge.id, reason);
-            onChanged();
+            if (here()) onChanged();
           })
         }
       />
@@ -204,23 +213,26 @@ export function HostChallenge({ identity, challenge, onChanged, onIdentityReject
   const token = byLink ? invitationFor(challenge.id) : null;
   const names = guests.map((s) => s.player?.displayName ?? 'a friend, by link');
   const someoneAccepted = guests.some((s) => s.response === 'accepted');
+  const mark = useStillHere();
 
   async function cancel() {
     if (sending.current) return;
     sending.current = true;
     setBusy(true);
     setError(null);
+    const here = mark();
     try {
       await gameApi.cancelChallenge(identity.credential, challenge.id);
       forgetInvitation(challenge.id);
-      onChanged();
+      if (here()) onChanged();
     } catch (e) {
+      if (!here()) return;
       if (e instanceof ApiError && e.status === 401) return onIdentityRejected();
       setError(refusal(e, 'that it was cancelled'));
       if (e instanceof ApiError) onChanged();
     } finally {
       sending.current = false;
-      setBusy(false);
+      if (here()) setBusy(false);
     }
   }
 
@@ -279,20 +291,23 @@ export function HostChallenge({ identity, challenge, onChanged, onIdentityReject
 export function Notices({ identity, notices, onChanged, onIdentityRejected }: { identity: Identity; notices: Notice[]; onChanged: () => void; onIdentityRejected: () => void }) {
   const [failed, setFailed] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const mark = useStillHere();
   if (notices.length === 0) return null;
 
   async function dismiss(id: string) {
     setBusy(id);
     setFailed(null);
+    const here = mark();
     try {
       // Safe to repeat: dismissing a notice that is already gone changes nothing.
       await gameApi.acknowledgeNotice(identity.credential, id);
-      onChanged();
+      if (here()) onChanged();
     } catch (e) {
+      if (!here()) return;
       if (e instanceof ApiError && e.status === 401) return onIdentityRejected();
       setFailed(id);
     } finally {
-      setBusy(null);
+      if (here()) setBusy(null);
     }
   }
 

@@ -59,8 +59,15 @@ export default function ChallengePage({ identity, token, onIdentity, onIdentityR
   }, [load]);
 
   /** What a refused answer means for this page; momentary failures are left to the buttons. */
-  function refused(e: unknown): never {
+  function refused(e: unknown, here: () => boolean): never {
+    // The player has left this page: the answer is theirs to find, not to be shown elsewhere.
+    if (!here()) throw e;
+    const startedGame = e instanceof ApiError && e.code === 'challenge_started' ? (e.game?.id ?? e.challenge?.gameId ?? null) : null;
     if (e instanceof ApiError && e.status === 401) onIdentityRejected();
+    else if (startedGame) {
+      // Accepted meanwhile (by this player elsewhere): the game exists, so show the way to it.
+      setLoaded((now) => (now.state === 'ready' ? { state: 'ready', challenge: { ...now.challenge, state: 'started', gameId: startedGame } } : now));
+    }
     else if (e instanceof ApiError && e.code === 'game_deleted') setLoaded({ state: 'deleted' });
     else if (e instanceof ApiError && e.code === 'own_challenge') {
       setLoaded((now) => (now.state === 'ready' ? { state: 'ready', challenge: { ...now.challenge, state: 'own' } } : now));
@@ -189,20 +196,21 @@ export default function ChallengePage({ identity, token, onIdentity, onIdentityR
                 name={name}
                 multiplayer={false}
                 accepted={false}
-                onAccept={async () => {
+                onAccept={async (here) => {
                   try {
                     const { game: started } = await gameApi.acceptChallengeLink(identity.credential, token);
-                    if (started) return toGame(started.id);
+                    // Gone elsewhere meanwhile: the game is in their lobby, and they are not pulled back.
+                    if (started && here()) return toGame(started.id);
                   } catch (e) {
-                    refused(e);
+                    refused(e, here);
                   }
                 }}
-                onDecline={async (reason) => {
+                onDecline={async (reason, here) => {
                   try {
                     await gameApi.declineChallengeLink(identity.credential, token, reason);
-                    setDeclined(true);
+                    if (here()) setDeclined(true);
                   } catch (e) {
-                    refused(e);
+                    refused(e, here);
                   }
                 }}
               />

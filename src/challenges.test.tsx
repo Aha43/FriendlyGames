@@ -315,6 +315,54 @@ describe('Your games, with challenges', () => {
   });
 });
 
+describe('answers that arrive after the player has left Your games', () => {
+  const leave = () =>
+    act(async () => {
+      window.location.hash = '#/local';
+    });
+
+  it('an acceptance confirmed late opens no game and leaves the player where they went', async () => {
+    vi.mocked(gameApi.listChallenges).mockResolvedValue(lists([challenge()]));
+    let answer!: (value: Awaited<ReturnType<typeof gameApi.acceptChallenge>>) => void;
+    const accept = vi.spyOn(gameApi, 'acceptChallenge').mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const getGame = vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: game() });
+    const user = await lobby();
+    await user.click(within(await screen.findByRole('list', { name: 'Invitations for you' })).getByRole('button', { name: 'Accept' }));
+    expect(accept).toHaveBeenCalledTimes(1);
+    await leave();
+    await screen.findByRole('grid', { name: 'Chess board' });
+    await act(async () => answer({ challenge: challenge({ state: 'started', gameId: GAME_ID }), game: game() }));
+    expect(window.location.hash).toBe('#/local');
+    expect(getGame).not.toHaveBeenCalled();
+  });
+
+  it('a refusal that arrives late changes nothing on the page they are on', async () => {
+    vi.mocked(gameApi.listChallenges).mockResolvedValue(lists([challenge()]));
+    let refuse!: (error: unknown) => void;
+    vi.spyOn(gameApi, 'acceptChallenge').mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    const user = await lobby();
+    await user.click(within(await screen.findByRole('list', { name: 'Invitations for you' })).getByRole('button', { name: 'Accept' }));
+    await leave();
+    await screen.findByRole('grid', { name: 'Chess board' });
+    const calls = vi.mocked(gameApi.listChallenges).mock.calls.length;
+    await act(async () => refuse(new ApiError(409, 'challenge_started', 'Started.', game(), undefined, challenge({ state: 'started', gameId: GAME_ID }))));
+    expect(window.location.hash).toBe('#/local');
+    expect(vi.mocked(gameApi.listChallenges).mock.calls.length).toBe(calls);
+  });
+
+  it('a challenge found already started on a retry is not opened once the player has left', async () => {
+    vi.mocked(gameApi.listOpponents).mockResolvedValue({ opponents: [{ ...HARALD, sharedGames: 3, lastSharedGameUpdatedAt: '2026-11-09T10:00:00Z' }] });
+    let answer!: (value: Awaited<ReturnType<typeof gameApi.createChallenge>>) => void;
+    vi.spyOn(gameApi, 'createChallenge').mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const user = await lobby();
+    await user.click(await screen.findByRole('radio', { name: 'Harald' }));
+    await user.click(screen.getByRole('button', { name: 'Send challenge' }));
+    await leave();
+    await act(async () => answer({ challenge: mine({ state: 'started', gameId: GAME_ID }), link: null, duplicate: true }));
+    expect(window.location.hash).toBe('#/local');
+  });
+});
+
 describe('sending a challenge', () => {
   const OPPONENT = { ...HARALD, sharedGames: 3, lastSharedGameUpdatedAt: '2026-11-09T10:00:00Z' };
 
@@ -457,6 +505,49 @@ describe('a challenge link', () => {
       window.location.hash = `#/challenge/${'M'.repeat(43)}`;
     });
     expect(await screen.findByRole('heading', { name: 'This invitation isn’t available' })).toBeInTheDocument();
+  });
+
+  it('shows the started game, not a dead link, when this player had already accepted elsewhere', async () => {
+    signIn();
+    vi.spyOn(gameApi, 'previewChallengeLink').mockResolvedValue(preview('open'));
+    const started = challenge({ state: 'started', gameId: GAME_ID });
+    vi.spyOn(gameApi, 'declineChallengeLink').mockRejectedValue(new ApiError(409, 'challenge_started', 'Started.', game(), undefined, started));
+    vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: game() });
+    const user = open();
+    await user.click(await screen.findByRole('button', { name: 'Decline…' }));
+    await user.click(screen.getByRole('button', { name: 'Decline' }));
+    expect(await screen.findByRole('heading', { name: 'Your Chess game with Harald has started' })).toBeInTheDocument();
+    expect(screen.queryByText(/Ask your friend for a new one/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'This invitation isn’t available' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Go to the table' }));
+    expect(window.location.hash).toBe(`#/game/${GAME_ID}`);
+  });
+
+  it('does the same when accepting finds the game already started, with only the challenge to go by', async () => {
+    signIn();
+    vi.spyOn(gameApi, 'previewChallengeLink').mockResolvedValue(preview('open'));
+    const started = challenge({ state: 'started', gameId: GAME_ID });
+    vi.spyOn(gameApi, 'acceptChallengeLink').mockRejectedValue(new ApiError(409, 'challenge_started', 'Started.', undefined, undefined, started));
+    const user = open();
+    await user.click(await screen.findByRole('button', { name: 'Accept' }));
+    expect(await screen.findByRole('heading', { name: 'Your Chess game with Harald has started' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go to the table' })).toBeEnabled();
+  });
+
+  it('does not pull the player back when the acceptance is confirmed after they left the page', async () => {
+    signIn();
+    vi.spyOn(gameApi, 'previewChallengeLink').mockResolvedValue(preview('open'));
+    let answer!: (value: Awaited<ReturnType<typeof gameApi.acceptChallengeLink>>) => void;
+    vi.spyOn(gameApi, 'acceptChallengeLink').mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const user = open();
+    await user.click(await screen.findByRole('button', { name: 'Accept' }));
+    await act(async () => {
+      window.location.hash = '#/local';
+    });
+    await screen.findByRole('grid', { name: 'Chess board' });
+    await act(async () => answer({ challenge: challenge({ state: 'started', gameId: GAME_ID }), game: game() }));
+    expect(window.location.hash).toBe('#/local');
+    expect(screen.getByRole('grid', { name: 'Chess board' })).toBeInTheDocument();
   });
 
   it('says the same and nothing more of a link whose game was deleted', async () => {

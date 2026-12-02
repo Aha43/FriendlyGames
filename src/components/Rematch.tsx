@@ -7,6 +7,7 @@ import { ApiError, gameApi, NetworkError, type Challenge, type SharedGame } from
 import type { Identity } from '../shared/identity';
 import { newRequestId } from '../shared/requestId';
 import { navigate } from '../shared/route';
+import { useStillHere } from '../shared/stillHere';
 import { GuestChallenge, HostChallenge } from './Challenges';
 
 const POLL_MS = 15_000;
@@ -27,8 +28,12 @@ export default function Rematch({ identity, game, opponent, label, onIdentityRej
   const [notice, setNotice] = useState<string | null>(null);
   // The pending rematch challenge of this game, whoever asked.
   const [challenge, setChallenge] = useState<Challenge | null>(null);
-  // One request ID per intent: a retry after a lost answer finds the challenge it made.
+  // One request ID per intent. It is kept until the server has answered that request, one way
+  // or the other: only then is its outcome known. A lost answer keeps it, whatever the lists
+  // show meanwhile, so the retry finds the challenge that request made (even one since
+  // cancelled or declined) and never makes a second one.
   const requestId = useRef<string | null>(null);
+  const mark = useStillHere();
   const sending = useRef(false);
   const open = useRef(false);
 
@@ -36,11 +41,7 @@ export default function Rematch({ identity, game, opponent, label, onIdentityRej
     if (starts !== 'challenges') return;
     try {
       const { incoming, outgoing } = await gameApi.listChallenges(identity.credential);
-      const pending = [...incoming, ...outgoing].find((c) => c.rematchOf === game.id) ?? null;
-      // Nothing pending and nothing being sent: whatever was asked before is over, so the next
-      // press is a new request. (At most one rematch per game exists, whatever the request ID.)
-      if (!pending && !sending.current) requestId.current = null;
-      if (open.current) setChallenge(pending);
+      if (open.current) setChallenge([...incoming, ...outgoing].find((c) => c.rematchOf === game.id) ?? null);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) onIdentityRejected();
       // Otherwise keep what is shown; the next look will tell.
@@ -68,18 +69,27 @@ export default function Rematch({ identity, game, opponent, label, onIdentityRej
     sending.current = true;
     setBusy(true);
     setNotice(null);
+    // A reply that comes after the player has left this game neither moves them nor speaks here.
+    const here = mark();
     try {
       const how = starts === 'unknown' ? await ask() : starts;
       if (how === 'unknown') return setNotice('Couldn’t reach the game server. Try again.');
       if (how === 'legacy') {
         const { game: next } = await gameApi.rematch(identity.credential, game.id);
-        return navigate(`#/game/${next.id}`);
+        if (here()) navigate(`#/game/${next.id}`);
+        return;
       }
       requestId.current ??= newRequestId();
       const { challenge: made } = await gameApi.createChallenge(identity.credential, requestId.current, { rematchOf: game.id });
+      // Answered: that request's outcome is known, so the next press is a new request.
+      requestId.current = null;
+      if (!here()) return;
       if (made.state === 'started' && made.gameId) return navigate(`#/game/${made.gameId}`);
-      if (open.current) setChallenge(made);
+      setChallenge(made);
     } catch (e) {
+      const answered = e instanceof ApiError && e.status < 500;
+      if (answered) requestId.current = null;
+      if (!here()) return;
       if (e instanceof ApiError && e.status === 401) return onIdentityRejected();
       if (e instanceof ApiError && e.code === 'rematch_exists' && e.game) return navigate(`#/game/${e.game.id}`);
       if (e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
@@ -90,7 +100,6 @@ export default function Rematch({ identity, game, opponent, label, onIdentityRej
             : 'Couldn’t confirm that the rematch challenge was sent: the game server didn’t answer. Trying again is safe.',
         );
       }
-      // Answered: this request is over, and the next press is a new one.
       requestId.current = null;
       if (e instanceof ApiError && e.code === 'challenge_closed') setNotice('That rematch challenge was declined or cancelled. Ask again if you still want to play.');
       else if (e instanceof ApiError && e.code === 'game_deleted') setNotice('That rematch was played and has since been deleted.');
@@ -103,11 +112,9 @@ export default function Rematch({ identity, game, opponent, label, onIdentityRej
   }
 
   if (challenge && challenge.state === 'pending') {
-    const changed = () => {
-      // Declined or cancelled here: the next request is a new one.
-      requestId.current = null;
-      void load();
-    };
+    // Declined or cancelled here. The request ID is left alone: if an earlier request of this
+    // player's is still unanswered, its retry must find this same challenge, now closed.
+    const changed = () => void load();
     return (
       <ul className="challenges rematch-challenge" aria-label="Rematch">
         {challenge.yourResponse === 'host' ? (

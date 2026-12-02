@@ -723,6 +723,77 @@ describe('with challenges (#134)', () => {
     expect(window.location.hash).toBe('#/game/99999999-2222-3333-4444-555555555555');
   });
 
+  it('keeps an unanswered request’s ID through refreshes that show nothing pending, so a retry cannot recreate a cancelled challenge', async () => {
+    const user = userEvent.setup();
+    await renderPage(over());
+    await screen.findByText('Harald has to accept before the rematch starts.');
+    const closed = { ...rematchChallenge(true), state: 'cancelled' } as Challenge;
+    const create = vi
+      .spyOn(gameApi, 'createChallenge')
+      .mockRejectedValueOnce(new NetworkError('lost')) // made on the server; the answer never came
+      .mockRejectedValueOnce(new ApiError(410, 'challenge_closed', 'Closed.', undefined, undefined, closed))
+      .mockResolvedValue({ challenge: rematchChallenge(true), link: null, duplicate: false });
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    await screen.findByText(/Couldn’t confirm that the rematch challenge was sent/);
+
+    // Meanwhile it was cancelled (from another device, say): refreshes find nothing pending.
+    const looks = vi.mocked(gameApi.listChallenges).mock.calls.length;
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(vi.mocked(gameApi.listChallenges).mock.calls.length).toBeGreaterThan(looks);
+
+    // The retry is the same request, so the server answers from that challenge: closed, nothing new.
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1][1]).toBe(create.mock.calls[0][1]);
+    expect(await screen.findByText('That rematch challenge was declined or cancelled. Ask again if you still want to play.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Rematch' })).not.toBeInTheDocument();
+
+    // Now that request is answered. Asking again is a new request.
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    expect(create).toHaveBeenCalledTimes(3);
+    expect(create.mock.calls[2][1]).not.toBe(create.mock.calls[0][1]);
+    expect(await screen.findByRole('list', { name: 'Rematch' })).toBeInTheDocument();
+  });
+
+  it('keeps the unanswered request’s ID when the challenge it made is cancelled or declined on this page', async () => {
+    const user = userEvent.setup();
+    await renderPage(over());
+    await screen.findByText('Harald has to accept before the rematch starts.');
+    const create = vi.spyOn(gameApi, 'createChallenge').mockRejectedValueOnce(new NetworkError('lost'));
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    await screen.findByText(/Couldn’t confirm that the rematch challenge was sent/);
+    // The refresh shows the challenge that request made; the player cancels it there.
+    vi.mocked(gameApi.listChallenges).mockResolvedValue(lists([], [rematchChallenge(true)]));
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    const asked = await screen.findByRole('list', { name: 'Rematch' });
+    vi.spyOn(gameApi, 'cancelChallenge').mockResolvedValue({ challenge: { ...rematchChallenge(true), state: 'cancelled' } as Challenge });
+    vi.mocked(gameApi.listChallenges).mockResolvedValue(lists());
+    await user.click(within(asked).getByRole('button', { name: 'Cancel challenge…' }));
+    await user.click(within(asked).getByRole('button', { name: 'Cancel challenge' }));
+    create.mockRejectedValueOnce(new ApiError(410, 'challenge_closed', 'Closed.'));
+    await user.click(await screen.findByRole('button', { name: 'Play again (you take Black)' }));
+    expect(create.mock.calls[1][1]).toBe(create.mock.calls[0][1]);
+  });
+
+  it('does not open a rematch whose answer arrives after the player has left the game', async () => {
+    const user = userEvent.setup();
+    await renderPage(over());
+    await screen.findByText('Harald has to accept before the rematch starts.');
+    let refuse!: (error: unknown) => void;
+    vi.spyOn(gameApi, 'createChallenge').mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    await user.click(screen.getByRole('button', { name: 'Play again (you take Black)' }));
+    window.location.hash = '#/';
+    await act(async () => refuse(new ApiError(409, 'rematch_exists', 'Already.', game({ id: '99999999-2222-3333-4444-555555555555' }))));
+    expect(window.location.hash).toBe('#/');
+  });
+
   describe('a waiting game from before challenges', () => {
     const waiting = (overrides: Partial<SharedGame> = {}) =>
       game({ status: 'waiting', players: { white: ARNE, black: null }, canCancel: true, ...overrides });

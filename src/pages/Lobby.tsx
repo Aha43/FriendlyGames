@@ -11,6 +11,7 @@ import YatzyHistory from '../components/YatzyHistory';
 import { CHESS960_CASTLING, CHESS960_SUMMARY, GAME_TYPES, tableView, typeLabel, type GameType } from '../games/registry';
 import { describeTable, MODE_LABELS, othersAt, seated } from '../games/yatzy';
 import { useStarts, type Starts } from '../shared/contract';
+import { useStillHere } from '../shared/stillHere';
 import { describeGame, opponentName } from '../shared/describe';
 import { setFlash, takeFlash } from '../shared/flash';
 import {
@@ -269,6 +270,7 @@ function NewGame({
   const [created, setCreated] = useState<{ gameId: string; token: string | null; type: GameType } | null>(null);
   // A challenge just sent (#134): to a player by name, or by a link to send by hand.
   const [sent, setSent] = useState<{ type: GameType; name: string | null; token: string | null } | null>(null);
+  const mark = useStillHere();
   // An attempt whose outcome is unknown. Retrying the same target (same friend email or same
   // opponent) and type with its request ID finds the game if it was created; changing any is a new request.
   const [uncertain, setUncertain] = useState<{ requestId: string; target: string; type: string } | null>(null);
@@ -320,6 +322,7 @@ function NewGame({
     submitting.current = true;
     setBusy(true);
     setError(null);
+    const here = mark();
     try {
       const how = starts === 'unknown' ? await askStarts() : starts;
       if (how === 'unknown') return setError('Couldn’t reach the game server. Try again.');
@@ -332,7 +335,8 @@ function NewGame({
         setUncertain(null);
         onCreated();
         // A retry that arrives after the friend has accepted: the game is already there.
-        if (challenge.state === 'started' && challenge.gameId) return navigate(`#/game/${challenge.gameId}`);
+        // (Not if the player has gone elsewhere meanwhile: they are not pulled back.)
+        if (challenge.state === 'started' && challenge.gameId) return void (here() && navigate(`#/game/${challenge.gameId}`));
         if (link) rememberInvitation(challenge.id, link.token);
         setSent({ type, name: opponent?.displayName ?? null, token: link?.token ?? null });
         setEmail('');

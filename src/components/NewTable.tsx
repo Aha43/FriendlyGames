@@ -7,6 +7,7 @@ import type { Starts } from '../shared/contract';
 import type { Identity } from '../shared/identity';
 import { newRequestId } from '../shared/requestId';
 import { navigate } from '../shared/route';
+import { useStillHere } from '../shared/stillHere';
 
 const MAX_GUESTS = 3;
 const UNCONFIRMED =
@@ -71,6 +72,7 @@ export default function NewTable({
   const [error, setError] = useState<string | null>(null);
   // A challenge just sent: who to, for the confirmation.
   const [sent, setSent] = useState<string | null>(null);
+  const mark = useStillHere();
 
   const known = opponents ?? [];
   // Only people still on the list can be seated (a refreshed list never leaves a stale ID chosen).
@@ -93,6 +95,7 @@ export default function NewTable({
     onBusy(true);
     setError(null);
     setSent(null);
+    const here = mark();
     try {
       const how = starts === 'unknown' ? await askStarts() : starts;
       if (how === 'unknown') return setError('Couldn’t reach the game server. Try again.');
@@ -101,7 +104,8 @@ export default function NewTable({
         onUncertain(null);
         onCreated();
         // A retry that arrives after everyone has accepted: the table is already there.
-        if (challenge.state === 'started' && challenge.gameId) return navigate(`#/game/${challenge.gameId}`);
+        // (Not if the player has gone elsewhere meanwhile: they are not pulled back.)
+        if (challenge.state === 'started' && challenge.gameId) return void (here() && navigate(`#/game/${challenge.gameId}`));
         setSent(listNames(roster.map(nameOf)));
         setGuests([]);
         return;

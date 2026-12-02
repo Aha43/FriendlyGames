@@ -756,6 +756,13 @@ Errors are `{ "error": { "code", "message", … } }`:
     the same challenge. Accept, decline, cancel and dismiss are safe to repeat by design, so a
     lost answer says so and *Try again* sends the same request. `challenge_closed`,
     `challenge_started` and `rematch_exists` are shown as what happened, never as a game.
+  - A request ID is given up only when the server has answered that request. A rematch request
+    whose answer was lost keeps its ID through refreshes, also when the lists show nothing
+    pending or the challenge it made has since been cancelled, so its retry is answered from
+    that challenge and cannot make another.
+  - An answer that arrives after the player has left the page (another route, or the page
+    closed) neither navigates nor shows anything: a game that started is found in *Your games*.
+  - `challenge_started` on a link page shows the started game with *Go to the table*.
   - A link challenge has its own route, `#/challenge/<token>`; `#/join/<token>` stays the old
     game link, which joins at once. The page previews who invites to what (no player needed),
     then email entry for a new visitor, then an explicit *Accept* or *Decline*. Opening,
