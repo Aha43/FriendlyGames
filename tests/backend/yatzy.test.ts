@@ -484,11 +484,12 @@ describe('turns, membership and revisions', () => {
     })).status).toBe(400);
   });
 
-  it('has no resignation, rematch or invitation link', async () => {
+  it('has no rematch or invitation link, and no resignation for a client from before resignations (#135)', async () => {
     const { host, guests, game } = await table(1);
+    // Such a client could not read the table afterwards, so it may not ask (yatzy-resignation.test.ts).
     const resigned = await resignTable(host, game.id);
     expect(resigned.status).toBe(422);
-    expect(resigned.body.error.code).toBe('unsupported_action');
+    expect(resigned.body.error.code).toBe('unsupported_game');
     for (const path of ['rematch', 'invitation']) {
       const refused = await call('POST', `/games/${game.id}/${path}${ALL}`, { credential: guests[0].credential });
       expect(refused.status, path).toBe(422);

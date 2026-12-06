@@ -24,6 +24,10 @@ versions live in `package.json`; actual deployments are recorded separately in
   cancelled, with the reason, kept until you dismiss them (#134).
 - *Cancel invitation…* on a game from before challenges that is still waiting for a friend:
   the game, its saved opening and its link are removed and nothing is recorded as a loss (#134).
+- Backend for resigning from a Yatzy table: the player leaves the turn order and keeps their
+  recorded scores, the others play on, and the last player left wins. Not in the site yet. A
+  site that has not been reloaded never shows such a table with a wrong turn or ranking: it
+  leaves it out and asks for a reload ([decision](docs/decisions/0003-yatzy-resignation.md), #135).
 - Backend for challenges: every invited player accepts before a new game starts, for chess,
   Fischer Random, Yatzy tables and rematches. A guest can decline with an optional reason, the
   host can cancel, and both are told through in-app notices. Not in the site yet; games still

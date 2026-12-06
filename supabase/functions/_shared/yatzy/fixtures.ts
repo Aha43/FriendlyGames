@@ -1,15 +1,17 @@
 // Deterministic Yatzy records for tests (#84): no randomness, every throw's dice written out.
-import { applyScore, applyThrow, newRecord, ROWS, type Die, type Mode, type Row, type YatzyRecord } from './rules.ts';
+import { applyResign, applyScore, applyThrow, newRecord, ROWS, type Die, type Mode, type Row, type YatzyRecord } from './rules.ts';
 
 /** A scripted action: a throw that lands exactly `dice` (kept positions must already show those), or a score. */
-export type Scripted = { throw: Die[]; keep?: number[] } | { score: Row };
+export type Scripted = { throw: Die[]; keep?: number[] } | { score: Row } | { resign: number };
 
 /** Plays `script` from `record`, failing loudly on the first illegal step. */
 export function play(record: YatzyRecord, script: Scripted[]): YatzyRecord {
   let current = record;
   for (const [i, action] of script.entries()) {
     const result =
-      'score' in action
+      'resign' in action
+        ? applyResign(current, action.resign)
+        : 'score' in action
         ? applyScore(current, action.score)
         : applyThrow(current, action.keep ?? [], (n) => {
             const keep = action.keep ?? [];

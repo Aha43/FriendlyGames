@@ -47,17 +47,27 @@ export type Die = 1 | 2 | 3 | 4 | 5 | 6;
  * produced and the positions kept from the previous throw.
  */
 export interface YatzyRecord {
-  schemaVersion: 1;
+  /** 2 once a player has resigned (#135): only a schema-2 log may hold a resignation. */
+  schemaVersion: 1 | 2;
   mode: Mode;
   players: number;
   log: LogEntry[];
 }
 
-export type LogEntry = { t: 'throw'; keep: number[]; dice: Die[] } | { t: 'score'; row: Row };
+/** The schema a record gets with its first resignation; a table nobody resigned from stays 1. */
+export const RESIGNATION_SCHEMA = 2;
+
+export type LogEntry =
+  | { t: 'throw'; keep: number[]; dice: Die[] }
+  | { t: 'score'; row: Row }
+  /** The player in `seat` (an index) left the table, on or off their turn. */
+  | { t: 'resign'; seat: number };
 
 export interface PlayerState {
   scores: Partial<Record<Row, number>>;
   tokens: number;
+  /** Left the table: keeps the scores recorded so far, takes no more turns and has no place. */
+  resigned: boolean;
 }
 
 /** The turn in progress: zero throws means the current player has not thrown yet. */
@@ -75,6 +85,11 @@ export interface YatzyState {
   current: number | null;
   turn: TurnState;
   finished: boolean;
+  /**
+   * How a finished table ended: every remaining player filled their card (`scorecards`), or
+   * resignations left at most one player (`resignation`). Null while it is played.
+   */
+  endedBy: 'scorecards' | 'resignation' | null;
 }
 
 export type RuleError = { code: string; message: string };
@@ -130,15 +145,15 @@ export function scoreRow(row: Row, dice: readonly Die[]): number {
   throw new RangeError(`unknown row ${row as string}`);
 }
 
-export function upperSum(player: PlayerState): number {
+export function upperSum(player: Omit<PlayerState, 'resigned'>): number {
   return UPPER_ROWS.reduce((a, row) => a + (player.scores[row] ?? 0), 0);
 }
 
-export function upperBonus(player: PlayerState): number {
+export function upperBonus(player: Omit<PlayerState, 'resigned'>): number {
   return upperSum(player) >= UPPER_BONUS_THRESHOLD ? UPPER_BONUS : 0;
 }
 
-export function total(player: PlayerState): number {
+export function total(player: Omit<PlayerState, 'resigned'>): number {
   return ROWS.reduce((a, row) => a + (player.scores[row] ?? 0), 0) + upperBonus(player);
 }
 
@@ -161,10 +176,11 @@ export function newRecord(mode: Mode, players: number): YatzyRecord {
 function startState(record: YatzyRecord): YatzyState {
   return {
     mode: record.mode,
-    players: Array.from({ length: record.players }, () => ({ scores: {}, tokens: 0 })),
+    players: Array.from({ length: record.players }, () => ({ scores: {}, tokens: 0, resigned: false })),
     current: 0,
     turn: { throws: 0, dice: null, kept: [] },
     finished: false,
+    endedBy: null,
   };
 }
 
@@ -201,9 +217,52 @@ export function normalizeKeep(keep: unknown): number[] | null {
   return sorted.length === keep.length ? sorted : null;
 }
 
+const complete = (player: PlayerState) => ROWS.every((row) => player.scores[row] !== undefined);
+
+/**
+ * After a score or a resignation: ends the table if it is over, and otherwise, when the turn
+ * was given up (`passTurn`), hands it to the next seat still playing.
+ *
+ * - At most one player has not resigned: over by resignation. That player, if any, is the
+ *   winner whatever the totals; with nobody left there is no winner (never an invented one).
+ *   The rules themselves never produce an empty table: it ends as soon as one player remains.
+ * - Every remaining player has a full card: over, ranked as always among those who remain.
+ * - Otherwise the next seat in turn order that has neither resigned nor finished its card.
+ */
+function settle(state: YatzyState, passTurn: boolean): void {
+  const remaining = state.players.filter((p) => !p.resigned);
+  const over = remaining.length <= 1 ? 'resignation' : remaining.every(complete) ? 'scorecards' : null;
+  if (over) {
+    state.finished = true;
+    state.endedBy = over;
+    state.current = null;
+    state.turn = { throws: 0, dice: null, kept: [] };
+    return;
+  }
+  if (!passTurn) return;
+  let next = state.current!;
+  do next = (next + 1) % state.players.length;
+  while (state.players[next].resigned || complete(state.players[next]));
+  state.current = next;
+  state.turn = { throws: 0, dice: null, kept: [] };
+}
+
 /** Applies one entry to a state (mutating a copy made by replay). Returns an error if illegal. */
-function step(state: YatzyState, entry: LogEntry): RuleError | null {
+function step(state: YatzyState, entry: LogEntry, resignations: boolean): RuleError | null {
   if (state.current === null) return { code: 'game_finished', message: 'The game is over.' };
+  if (entry.t === 'resign') {
+    if (!resignations) return { code: 'bad_entry', message: 'This record cannot hold a resignation.' };
+    const seat: unknown = entry.seat;
+    if (typeof seat !== 'number' || !Number.isInteger(seat) || seat < 0 || seat >= state.players.length) {
+      return { code: 'bad_seat', message: 'No such seat at this table.' };
+    }
+    if (state.players[seat].resigned) return { code: 'already_resigned', message: 'That player has already resigned.' };
+    state.players[seat].resigned = true;
+    // On their own turn the unscored throws count for nothing (they stay in the log, and a token
+    // they cost stays spent); off turn, the turn in progress is someone else's and is untouched.
+    settle(state, seat === state.current);
+    return null;
+  }
   const player = state.players[state.current];
   if (entry.t === 'throw') {
     const keep = normalizeKeep(entry.keep);
@@ -230,10 +289,7 @@ function step(state: YatzyState, entry: LogEntry): RuleError | null {
     }
     player.scores[entry.row] = scoreRow(entry.row, state.turn.dice!);
     player.tokens += tokensBanked(state.turn.throws);
-    const done = state.players.every((p) => ROWS.every((row) => p.scores[row] !== undefined));
-    state.finished = done;
-    state.current = done ? null : (state.current + 1) % state.players.length;
-    state.turn = { throws: 0, dice: null, kept: [] };
+    settle(state, true);
     return null;
   }
   return { code: 'bad_entry', message: 'Unknown Yatzy action.' };
@@ -248,7 +304,7 @@ const isObject = (value: unknown): value is Record<string, unknown> =>
  */
 export function replay(record: YatzyRecord): YatzyState | { error: RuleError } {
   const raw: unknown = record;
-  if (!isObject(raw) || raw.schemaVersion !== 1) return fail('bad_record', 'Not a Yatzy record.');
+  if (!isObject(raw) || (raw.schemaVersion !== 1 && raw.schemaVersion !== RESIGNATION_SCHEMA)) return fail('bad_record', 'Not a Yatzy record.');
   if (raw.mode !== 'forced' && raw.mode !== 'free') return fail('bad_record', 'Unknown Yatzy mode.');
   const players = raw.players;
   if (typeof players !== 'number' || !Number.isInteger(players) || players < MIN_PLAYERS || players > MAX_PLAYERS) {
@@ -258,7 +314,7 @@ export function replay(record: YatzyRecord): YatzyState | { error: RuleError } {
   const state = startState(record);
   for (const [i, entry] of record.log.entries()) {
     if (!isObject(entry)) return fail('bad_entry', `Entry ${i}: Unknown Yatzy action.`);
-    const error = step(state, entry);
+    const error = step(state, entry as LogEntry, record.schemaVersion === RESIGNATION_SCHEMA);
     if (error) return fail(error.code, `Entry ${i}: ${error.message}`);
   }
   return state;
@@ -288,8 +344,18 @@ export function applyScore(record: YatzyRecord, row: Row): { record: YatzyRecord
   return extend(record, state, { t: 'score', row });
 }
 
+/**
+ * The player in `seat` resigns, on or off their turn (#135). The record becomes schema 2 with
+ * its first resignation; nothing already in the log is changed.
+ */
+export function applyResign(record: YatzyRecord, seat: number): { record: YatzyRecord; state: YatzyState } | { error: RuleError } {
+  const state = replay(record);
+  if ('error' in state) return state;
+  return extend({ ...record, schemaVersion: RESIGNATION_SCHEMA }, state, { t: 'resign', seat });
+}
+
 function extend(record: YatzyRecord, state: YatzyState, entry: LogEntry) {
-  const error = step(state, entry);
+  const error = step(state, entry, record.schemaVersion === RESIGNATION_SCHEMA);
   if (error) return { error };
   return { record: { ...record, log: [...record.log, entry] }, state };
 }
@@ -305,15 +371,25 @@ export interface Standing {
   place: number;
 }
 
-/** Ranked by total, then unused tokens; equal on both means the same place (joint winners at 1). */
+/**
+ * Ranked by total, then unused tokens; equal on both means the same place (joint winners at 1).
+ * Only players who did not resign: a resigned player has no place, whatever their partial total
+ * or tokens, and is never ranked against another resigned player. A table that ended by
+ * resignation therefore has one standing, the remaining player at place 1 (or none).
+ */
 export function standings(state: YatzyState): Standing[] {
-  const rows = state.players.map((p, seat) => ({ seat, total: total(p), tokens: p.tokens }));
+  const rows = state.players.flatMap((p, seat) => (p.resigned ? [] : [{ seat, total: total(p), tokens: p.tokens }]));
   rows.sort((a, b) => b.total - a.total || b.tokens - a.tokens || a.seat - b.seat);
   return rows.map((row, i) => {
     let first = i;
     while (first > 0 && rows[first - 1].total === row.total && rows[first - 1].tokens === row.tokens) first--;
     return { ...row, place: first + 1 };
   });
+}
+
+/** The seats that resigned, in seat order (not an order of merit). */
+export function resigned(state: YatzyState): number[] {
+  return state.players.flatMap((p, seat) => (p.resigned ? [seat] : []));
 }
 
 export function winners(state: YatzyState): number[] {
