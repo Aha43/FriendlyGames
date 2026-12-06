@@ -18,6 +18,8 @@ import {
 import { newErrorId, unexpectedErrorLine } from './diagnostics.ts';
 import {
   adapterFor,
+  clientReads,
+  READS_RESIGNED_TABLES,
   clientTypes,
   creatableAdapter,
   TABLE_SEATS,
@@ -71,7 +73,9 @@ export interface GameView {
  * The contract level a client declares with `contract=` (#133). Absent or unreadable means 1:
  * every client up to v0.6.0. Level 2 knows challenges, notices and cancelling a waiting game.
  */
-export const CONTRACT_LEVEL = 2;
+export const CONTRACT_LEVEL = 3;
+/** Level 3 (#135): reads Yatzy tables with resigned seats, and may resign from a table. */
+const RESIGNATION_LEVEL = 3;
 export function clientContract(url: URL): number {
   const asked = url.searchParams.get('contract');
   return asked !== null && /^[1-9]\d?$/.test(asked) ? Math.min(Number(asked), CONTRACT_LEVEL) : 1;
@@ -88,9 +92,15 @@ export const UNSUPPORTED = () =>
 /** The adapter for a stored game the client can read, or an unsupported_game error. */
 function readable(row: Record<string, unknown>, types: string[]): GameTypeAdapter {
   const type = row.game_type as string;
-  const adapter = types.includes(type) ? adapterFor(type, row.schema_version as number) : null;
-  if (!adapter) throw UNSUPPORTED();
+  const adapter = adapterFor(type, row.schema_version as number);
+  if (!adapter || !clientReads(adapter, types)) throw UNSUPPORTED();
   return adapter;
+}
+
+/** The same for a list: null leaves the game out (and untouched) instead of failing the list. */
+function listable(row: { game_type: string; schema_version: number }, types: string[]): GameTypeAdapter | null {
+  const adapter = adapterFor(row.game_type, row.schema_version);
+  return adapter && clientReads(adapter, types) ? adapter : null;
 }
 
 /** A flow the game's type does not have (e.g. resigning or rematching a Yatzy table). */
@@ -164,8 +174,10 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
   try {
     const url = new URL(request.url);
     const path = pathOf(request);
-    const types = clientTypes(url);
     const level = clientContract(url);
+    // What this client reads: the types it asked for, plus what its contract level says it
+    // understands about how they are stored (a Yatzy table with a resigned seat, #135).
+    const types = [...clientTypes(url), ...(level >= RESIGNATION_LEVEL ? [READS_RESIGNED_TABLES] : [])];
     const route = `${request.method} ${path.replace(/\/+$/, '') || '/'}`;
     const gameMatch = path.match(/^\/games\/([^/]+)(\/actions|\/invitation|\/rematch|\/deletion|\/cancel)?\/?$/);
     const challengeMatch = path.match(/^\/challenges\/([0-9a-fA-F-]{36})(\/accept|\/decline|\/cancel)?\/?$/);
@@ -187,7 +199,7 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
     if (route === 'GET /contract') {
       // What this backend offers and whether the owner has cut over (#133). No sign-in: the site
       // reads it to choose how it starts games.
-      return json(200, { contract: { level: CONTRACT_LEVEL, challenges: true, legacyStarts: await legacyStarts(sql) } });
+      return json(200, { contract: { level: CONTRACT_LEVEL, challenges: true, yatzyResignation: true, legacyStarts: await legacyStarts(sql) } });
     }
     if (route === 'POST /challenges/link/preview') {
       challengesOnly();
@@ -536,7 +548,7 @@ async function loadRows(
 async function loadViews(sql: Db, playerId: string, types: string[]): Promise<GameView[]> {
   const rows = await loadRows(sql, playerId, null, types);
   return rows.flatMap((row) => {
-    const adapter = adapterFor(row.game_type, row.schema_version);
+    const adapter = listable(row, types);
     return adapter && seatsValid(row, adapter) ? viewOrNothing(row, adapter) : [];
   });
 }
@@ -1172,7 +1184,9 @@ async function loadTables(sql: Sql, playerId: string, asked: string[]): Promise<
   // Finished tables only, chosen by the query: unfinished ones never crowd a result out of the limit.
   const rows = await loadRows(sql, playerId, null, types, 'finished');
   return rows.flatMap((row) => {
-    const adapter = adapterFor(row.game_type, row.schema_version);
+    // A table this client cannot read (a resigned seat, to a client from before #135) is left
+    // out: it is never shown with a ranking that client would get wrong.
+    const adapter = listable(row, asked);
     if (!adapter || adapter.family !== 'table' || !seatsValid(row, adapter)) return [];
     const [view] = viewOrNothing(row, adapter);
     if (!view) return [];
@@ -1483,9 +1497,13 @@ async function submitAction(sql: Sql, player: Player, gameId: string, body: Reco
     if (!game) throw new ApiError(404, 'game_not_found', 'Game not found.');
     const adapter = playable(game, types);
 
-    // Resigning is common to the chess family; anything else is read by the game's type.
-    const resignable = adapter.family === 'chess';
+    // Resigning is common to the chess family, and a table's own rule where its type has one
+    // (#135); anything else is read by the game's type.
+    const resignable = adapter.family === 'chess' || adapter.resign !== undefined;
     if (raw?.type === 'resign' && !resignable) throw NOT_FOR_THIS_GAME('Resigning');
+    // Leaving a table makes it one that only a client knowing resignations can read: a client
+    // that could not read the result may not ask for it.
+    if (raw?.type === 'resign' && adapter.family === 'table' && !types.includes(READS_RESIGNED_TABLES)) throw UNSUPPORTED();
     const action: TypedAction | null = raw?.type === 'resign' ? { type: 'resign' } : adapter.parseAction(raw);
     if (!action) {
       throw new ApiError(400, 'bad_request', `"action" is not a valid ${adapter.type} action${resignable ? ' or {type: "resign"}' : ''}.`);
@@ -1525,9 +1543,17 @@ async function submitAction(sql: Sql, player: Player, gameId: string, body: Reco
     let payload: unknown = game.payload;
     let outcome: Outcome | null;
     let stored: { kind: string; move: string | null } = { kind: 'resign', move: null };
+    let schemaVersion = game.schema_version as number;
 
-    if (action.type === 'resign') {
+    if (action.type === 'resign' && adapter.family === 'chess') {
       outcome = { result: seat === 'white' ? 'black' : 'white', termination: 'resignation' };
+    } else if (action.type === 'resign') {
+      // Any seat, on or off its turn. The others play on; the table ends when one is left.
+      const applied = adapter.resign!(payload, seat);
+      if ('error' in applied) throw new ApiError(applied.error.status, applied.error.code, applied.error.message);
+      payload = applied.payload;
+      outcome = applied.outcome;
+      schemaVersion = applied.schemaVersion ?? schemaVersion;
     } else {
       if (adapter.turn(payload) !== seat) throw new ApiError(409, 'not_your_turn', 'It is not your turn.');
       const applied = adapter.apply(payload, seat, action);
@@ -1541,6 +1567,7 @@ async function submitAction(sql: Sql, player: Player, gameId: string, body: Reco
     await tx`
       update games
          set payload = ${tx.json(payload as never)},
+             schema_version = ${schemaVersion},
              revision = ${revision},
              status = ${outcome ? 'finished' : game.status},
              result = ${outcome?.result ?? null},

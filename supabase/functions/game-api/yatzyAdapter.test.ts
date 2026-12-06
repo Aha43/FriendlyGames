@@ -2,7 +2,7 @@
 // score, what it reads from a request, and fair server dice.
 import { describe, expect, it } from 'vitest';
 import type { Die } from '../_shared/yatzy/rules.ts';
-import { chess, chess960, rollDice, yatzyAdapter, yatzyOptions } from './gameTypes.ts';
+import { adapterFor, chess, chess960, clientReads, clientTypes, creatableAdapter, READS_RESIGNED_TABLES, rollDice, yatzyAdapter, yatzyOptions } from './gameTypes.ts';
 
 const fixed = (dice: Die[]) => (count: number) => dice.slice(0, count);
 
@@ -120,6 +120,51 @@ describe('the Yatzy adapter', () => {
     expect(view.winners).toEqual(['p1', 'p2']);
     expect(view.standings.map((s) => s.place)).toEqual([1, 1]);
     expect(adapter.apply(payload, 'p1', { type: 'throw', keep: [] })).toMatchObject({ error: { status: 409, code: 'game_finished' } });
+  });
+});
+
+describe('resignation (#135)', () => {
+  it('saves the table under schema 2, which only a client that declares it reads; new tables are still schema 1', () => {
+    const one = yatzyAdapter();
+    expect(creatableAdapter('yatzy')).toMatchObject({ schemaVersion: 1 });
+    expect(adapterFor('yatzy', 1)!.needs).toBeUndefined();
+    const two = adapterFor('yatzy', 2)!;
+    expect(two.needs).toBe(READS_RESIGNED_TABLES);
+    expect(adapterFor('yatzy', 3)).toBeNull();
+    // What a client reads: the type it asked for, and for schema 2 the token its contract level adds.
+    expect(clientReads(one, ['chess', 'yatzy'])).toBe(true);
+    expect(clientReads(two, ['chess', 'yatzy'])).toBe(false);
+    expect(clientReads(two, ['yatzy', READS_RESIGNED_TABLES])).toBe(true);
+    expect(clientReads(two, [READS_RESIGNED_TABLES])).toBe(false);
+    // The token is not a type a client can ask for by name.
+    expect(clientTypes(new URL(`http://x/?types=yatzy,${READS_RESIGNED_TABLES}`))).toEqual(['yatzy']);
+
+    const payload = one.create(yatzyOptions('free', 3));
+    const left = one.resign!(payload, 'p2');
+    if ('error' in left) throw new Error(left.error.code);
+    expect(left).toMatchObject({ outcome: null, stored: { kind: 'resign', move: null }, schemaVersion: 2 });
+    // The schema-1 adapter can no longer read it; the schema-2 adapter can.
+    expect(one.seatsValid(left.payload, ['p1', 'p2', 'p3'].map((seat) => ({ seat, playerId: seat === 'p1' ? 'host' : seat })), 'host', 'active')).toBe(false);
+    expect(two.seatsValid(left.payload, ['p1', 'p2', 'p3'].map((seat) => ({ seat, playerId: seat === 'p1' ? 'host' : seat })), 'host', 'active')).toBe(true);
+    const view = two.view(left.payload).yatzy as { players: { resigned: boolean }[]; resigned: string[]; endedBy: string | null };
+    expect(view.players.map((p) => p.resigned)).toEqual([false, true, false]);
+    expect(view).toMatchObject({ resigned: ['p2'], endedBy: null });
+    // A schema-1 view has none of the new fields.
+    const plain = one.view(payload).yatzy as Record<string, unknown> & { players: object[] };
+    expect(Object.keys(plain).sort()).toEqual(['current', 'mode', 'players', 'standings', 'turn', 'winners']);
+    expect(plain.players[0]).not.toHaveProperty('resigned');
+
+    const again = two.resign!(left.payload, 'p2');
+    expect(again).toMatchObject({ error: { status: 409, code: 'already_resigned' } });
+    const end = two.resign!(left.payload, 'p3');
+    expect(end).toMatchObject({ outcome: { result: 'scored', termination: 'resignation' }, schemaVersion: 2 });
+    if ('error' in end) throw new Error(end.error.code);
+    expect(two.turn(end.payload)).toBeNull();
+    expect(two.view(end.payload).yatzy).toMatchObject({ winners: ['p1'], resigned: ['p2', 'p3'], endedBy: 'resignation' });
+    expect(two.resign!(end.payload, 'p1')).toMatchObject({ error: { status: 409, code: 'game_finished' } });
+    // Chess has no adapter resignation: the common service decides it.
+    expect(chess.resign).toBeUndefined();
+    expect(chess960.resign).toBeUndefined();
   });
 });
 

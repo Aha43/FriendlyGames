@@ -46,7 +46,7 @@ describe('the cutover statements', () => {
     expect(first).toEqual([{ key: 'legacy_starts', value: 'refused', updated_at: expect.any(Date) }]);
     expect(await refuse()).toEqual([]); // already refused: nothing to do, and the time is not moved
     expect((await sql`select updated_at from api_settings`)[0].updated_at).toEqual(first[0].updated_at);
-    expect((await get(undefined, '/contract')).body).toEqual({ contract: { level: 2, challenges: true, legacyStarts: 'refused' } });
+    expect((await get(undefined, '/contract')).body).toEqual({ contract: { level: 3, challenges: true, yatzyResignation: true, legacyStarts: 'refused' } });
     expect(await allow()).toEqual([{ key: 'legacy_starts', value: 'allowed', updated_at: expect.any(Date) }]);
     expect(await allow()).toEqual([]);
     expect(await state()).toBe('allowed');

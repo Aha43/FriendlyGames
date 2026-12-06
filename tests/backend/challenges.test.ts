@@ -15,7 +15,7 @@ const notices = async (p: TestPlayer) => (await get(p, `/notices${C}`)).body.not
 
 describe('the contract a client declares', () => {
   it('says what this backend offers, to anyone', async () => {
-    expect(await get(undefined, '/contract')).toEqual({ status: 200, body: { contract: { level: 2, challenges: true, legacyStarts: 'allowed' } } });
+    expect(await get(undefined, '/contract')).toEqual({ status: 200, body: { contract: { level: 3, challenges: true, yatzyResignation: true, legacyStarts: 'allowed' } } });
   });
 
   it('keeps every challenge route from a client that has not declared level 2, with the reload message', async () => {

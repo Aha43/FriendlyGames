@@ -3,12 +3,14 @@
 import { describe, expect, it } from 'vitest';
 import { completeGame, ONE_THROW, play, type Scripted } from './fixtures';
 import {
+  applyResign,
   applyScore,
   applyThrow,
   newRecord,
   openRows,
   preview,
   replay,
+  resigned,
   ROWS,
   scoreRow,
   standings,
@@ -306,7 +308,7 @@ describe('saving and resuming', () => {
     // The game continues from there exactly as it would have.
     const next = applyScore(saved, 'ones');
     if ('error' in next) throw next.error;
-    expect(next.state.players[2]).toEqual({ scores: { ones: 3 }, tokens: 1 }); // scored on the second throw
+    expect(next.state.players[2]).toEqual({ scores: { ones: 3 }, tokens: 1, resigned: false }); // scored on the second throw
     expect(next.state.current).toBe(0);
   });
 
@@ -333,7 +335,7 @@ describe('saving and resuming', () => {
     const badDie = structuredClone(record);
     (badDie.log[0] as { dice: number[] }).dice[4] = 7;
     expect(replay(badDie)).toMatchObject({ error: { code: 'bad_dice' } });
-    expect(replay({ ...record, schemaVersion: 2 } as unknown as YatzyRecord)).toMatchObject({ error: { code: 'bad_record' } });
+    expect(replay({ ...record, schemaVersion: 3 } as unknown as YatzyRecord)).toMatchObject({ error: { code: 'bad_record' } });
     expect(replay({ ...record, log: [{ t: 'score', row: 'chance' }] })).toMatchObject({ error: { code: 'not_thrown' } });
   });
 
@@ -370,5 +372,178 @@ describe('saving and resuming', () => {
       error: { code: 'bad_record' },
     });
     expect(applyScore({ ...good, log: [null] } as unknown as YatzyRecord, 'chance')).toMatchObject({ error: { code: 'bad_entry' } });
+  });
+});
+
+// Resignation (#135): a player leaves the rotation, keeps what they scored, and has no place.
+describe('resignation', () => {
+  const T = (dice: Die[]): Scripted => ({ throw: dice });
+  const turn = (row: Row): Scripted[] => [T(ONE_THROW[row]), { score: row }];
+  const ok = (result: ReturnType<typeof applyResign>) => {
+    if ('error' in result) throw new Error(result.error.code);
+    return result;
+  };
+
+  it('makes the record schema 2 without changing anything already in its log', () => {
+    const before = play(newRecord('free', 3), [...turn('ones'), T([6, 6, 1, 2, 3])]);
+    const { record, state: after } = ok(applyResign(before, 2));
+    expect(before.schemaVersion).toBe(1);
+    expect(record.schemaVersion).toBe(2);
+    expect(record.log.slice(0, before.log.length)).toEqual(before.log);
+    expect(record.log.at(-1)).toEqual({ t: 'resign', seat: 2 });
+    expect(record).toMatchObject({ mode: 'free', players: 3 });
+    expect(after.players.map((p) => p.resigned)).toEqual([false, false, true]);
+    expect(resigned(after)).toEqual([2]);
+    // Round-trips through JSON to the same state.
+    expect(state(JSON.parse(JSON.stringify(record)))).toEqual(after);
+  });
+
+  it('off turn: the turn in progress is untouched, and the resigned seat is skipped from then on', () => {
+    for (const mode of ['forced', 'free'] as const) {
+      // p1 has scored; p2 is mid-turn (two throws, positions kept) when p3 resigns.
+      const before = play(newRecord(mode, 3), [...turn('ones'), T([6, 6, 1, 2, 3]), { throw: [6, 6, 6, 2, 3], keep: [0, 1] }]);
+      const midTurn = state(before).turn;
+      const { record, state: after } = ok(applyResign(before, 2));
+      expect(after.current).toBe(1);
+      expect(after.turn).toEqual(midTurn);
+      expect(after.finished).toBe(false);
+      // p2 scores; the turn passes over p3 to p1, then back to p2.
+      const on = play(record, [{ score: 'ones' }]);
+      expect(state(on).current).toBe(0);
+      expect(state(play(on, turn('twos'))).current).toBe(1);
+    }
+  });
+
+  it('on turn: the unscored throws count for nothing but stay in the log; the next remaining seat is up with a fresh turn', () => {
+    const before = play(newRecord('free', 4), [...turn('ones'), T([6, 6, 6, 6, 1]), { throw: [6, 6, 6, 6, 6], keep: [0, 1, 2, 3] }]);
+    const { record, state: after } = ok(applyResign(before, 1));
+    expect(record.log.filter((e) => e.t === 'throw')).toHaveLength(3);
+    expect(after.players[1]).toEqual({ scores: {}, tokens: 0, resigned: true });
+    expect(after.current).toBe(2);
+    expect(after.turn).toEqual({ throws: 0, dice: null, kept: [] });
+    // The next player starts from nothing: no dice to keep or score.
+    expect(openRows(after)).toEqual([]);
+    expect(applyScore(record, 'yatzy')).toMatchObject({ error: { code: 'not_thrown' } });
+    expect(applyThrow(record, [0], roll([1, 2, 3, 4]))).toMatchObject({ error: { code: 'bad_keep' } });
+  });
+
+  it('a token spent on the abandoned turn stays spent, and recorded scores and tokens stay as they were', () => {
+    // p1 banks two tokens, later throws four times (spending one) and resigns without scoring.
+    const before = play(newRecord('free', 3), [
+      ...turn('ones'), ...turn('ones'), ...turn('ones'),
+      T([1, 2, 3, 4, 6]),
+      { throw: [1, 2, 3, 4, 6], keep: [0, 1, 2, 3] },
+      { throw: [1, 2, 3, 4, 6], keep: [0, 1, 2, 3] },
+      { throw: [1, 2, 3, 4, 6], keep: [0, 1, 2, 3] },
+    ]);
+    expect(state(before).players[0]).toMatchObject({ scores: { ones: 3 }, tokens: 1 });
+    const { state: after } = ok(applyResign(before, 0));
+    expect(after.players[0]).toEqual({ scores: { ones: 3 }, tokens: 1, resigned: true });
+    expect(after.players[1]).toEqual({ scores: { ones: 3 }, tokens: 2, resigned: false });
+    expect(total(after.players[0])).toBe(3);
+  });
+
+  it('with one player left the table is over: that player wins by resignation, whatever the totals or tokens', () => {
+    for (const players of [2, 3, 4]) {
+      // p1 leads by far and holds the tokens; everyone but the last seat resigns.
+      let record = play(newRecord('forced', players), [T([1, 1, 1, 1, 1]), { score: 'ones' }]);
+      for (let seat = 0; seat < players - 1; seat++) {
+        expect(state(record).finished).toBe(false);
+        record = ok(applyResign(record, seat)).record;
+      }
+      const end = state(record);
+      expect(end).toMatchObject({ finished: true, endedBy: 'resignation', current: null });
+      expect(winners(end)).toEqual([players - 1]);
+      // One standing only: no place, and no order, for those who resigned.
+      expect(standings(end)).toEqual([{ seat: players - 1, total: 0, tokens: 0, place: 1 }]);
+      expect(resigned(end)).toEqual(Array.from({ length: players - 1 }, (_, i) => i));
+      expect(end.players[0]).toMatchObject({ scores: { ones: 5 }, tokens: 2, resigned: true });
+      // Nothing more can be played or resigned.
+      for (const more of [applyResign(record, players - 1), applyResign(record, 0), applyThrow(record, [], roll([1, 1, 1, 1, 1])), applyScore(record, 'twos')]) {
+        expect(more).toMatchObject({ error: { code: 'game_finished' } });
+      }
+    }
+  });
+
+  it('the remaining players finish their cards and are ranked as always; a resigned player cannot win on a partial total or on tokens', () => {
+    // p2 resigns before the last round with the highest partial total and the most tokens.
+    const lastRound = (seat: number, row: Row): Scripted[] | undefined => {
+      if (row !== 'yatzy') return seat === 1 ? undefined : [T([1, 2, 3, 4, 6]), { throw: [1, 2, 3, 4, 6], keep: [0] }, { throw: ONE_THROW[row], keep: [] }, { score: row }];
+      if (seat === 0) return [T([6, 6, 6, 6, 6]), { score: 'yatzy' }];
+      if (seat === 1) return [{ resign: 1 }];
+      return [T([1, 2, 3, 4, 6]), { score: 'yatzy' }];
+    };
+    const end = state(completeGame('free', 3, lastRound));
+    expect(end).toMatchObject({ finished: true, endedBy: 'scorecards', current: null });
+    expect(end.players[1].resigned).toBe(true);
+    expect(total(end.players[1])).toBe(280);
+    expect(end.players[1].tokens).toBe(28);
+    expect(standings(end)).toEqual([
+      { seat: 0, total: 330, tokens: 2, place: 1 },
+      { seat: 2, total: 280, tokens: 2, place: 2 },
+    ]);
+    expect(winners(end)).toEqual([0]);
+    expect(resigned(end)).toEqual([1]);
+  });
+
+  it('ends by the cards when the last player still to score resigns and two or more full cards remain', () => {
+    const lastTurn = (seat: number, row: Row): Scripted[] | undefined => (row === 'yatzy' && seat === 2 ? [T([6, 6, 6, 6, 1]), { resign: 2 }] : undefined);
+    const end = state(completeGame('forced', 3, lastTurn));
+    expect(end).toMatchObject({ finished: true, endedBy: 'scorecards' });
+    // The two who finished are joint winners on points and tokens, exactly as without the resignation.
+    expect(standings(end)).toEqual([
+      { seat: 0, total: 330, tokens: 30, place: 1 },
+      { seat: 1, total: 330, tokens: 30, place: 1 },
+    ]);
+    expect(winners(end)).toEqual([0, 1]);
+  });
+
+  it('skips full cards as well as resigned seats, so everyone remaining can finish their own card', () => {
+    // Four players, last round: p1 scores, p2 resigns on turn, p3 scores, p4 is last to score.
+    const script = (seat: number, row: Row): Scripted[] | undefined => (row === 'yatzy' && seat === 1 ? [{ resign: 1 }] : undefined);
+    const record = completeGame('free', 4, (seat, row) => (row === 'yatzy' && seat === 3 ? [] : script(seat, row)));
+    const before = state(record);
+    expect(before).toMatchObject({ finished: false, current: 3 });
+    const end = state(play(record, turn('yatzy')));
+    expect(end).toMatchObject({ finished: true, endedBy: 'scorecards' });
+    expect(standings(end).map((s) => s.seat)).toEqual([0, 2, 3]);
+  });
+
+  it('refuses a second resignation by the same seat, an unknown seat, and any resignation in a schema-1 record', () => {
+    const { record } = ok(applyResign(newRecord('free', 3), 0));
+    expect(applyResign(record, 0)).toMatchObject({ error: { code: 'already_resigned' } });
+    for (const seat of [-1, 3, 1.5, Number.NaN, '1', null, undefined]) {
+      expect(applyResign(record, seat as number), String(seat)).toMatchObject({ error: { code: 'bad_seat' } });
+    }
+    // A resigned player never gets the turn, so cannot throw or score again.
+    let on = record;
+    for (let i = 0; i < 6; i++) {
+      expect(state(on).current).not.toBe(0);
+      on = play(on, turn(ROWS[Math.floor(i / 2)]));
+    }
+    // Hand-written records: a resignation under schema 1, and an unreachable empty table.
+    const schema1 = { ...record, schemaVersion: 1 } as YatzyRecord;
+    let result: ReturnType<typeof replay> | undefined;
+    expect(() => (result = replay(schema1))).not.toThrow();
+    expect(result).toMatchObject({ error: { code: 'bad_entry' } });
+    expect(replay({ ...record, schemaVersion: 3 } as unknown as YatzyRecord)).toMatchObject({ error: { code: 'bad_record' } });
+    expect(replay({ ...record, log: [{ t: 'resign' }] } as unknown as YatzyRecord)).toMatchObject({ error: { code: 'bad_seat' } });
+  });
+
+  it('a schema-2 record without any resignation plays exactly like schema 1 (nothing else differs)', () => {
+    const one = completeGame('free', 3);
+    const two = { ...one, schemaVersion: 2 } as YatzyRecord;
+    expect(state(two)).toEqual(state(one));
+    expect(state(one)).toMatchObject({ endedBy: 'scorecards' });
+    expect(state(one).players.every((p) => p.resigned === false)).toBe(true);
+  });
+
+  it('never invents a winner: the rules end a table at one remaining player, so nobody-left cannot be reached by resigning', () => {
+    // Two players: the first resignation ends it; the other player's resignation is refused.
+    const { record, state: end } = ok(applyResign(newRecord('free', 2), 1));
+    expect(winners(end)).toEqual([0]);
+    expect(applyResign(record, 0)).toMatchObject({ error: { code: 'game_finished' } });
+    // And a resignation after the cards are complete is refused too: the result stands.
+    expect(applyResign(completeGame('free', 2), 0)).toMatchObject({ error: { code: 'game_finished' } });
   });
 });

@@ -265,8 +265,10 @@ A client that knows challenges sends `contract=2` next to `types=` on every requ
 declaration means level 1: every client up to v0.6.0. All challenge, notice and
 waiting-game-cancellation routes answer a level-1 caller `422 unsupported_game` with a reload
 message. `GET /contract` (no sign-in) says what the backend offers:
-`{ contract: { level: 2, challenges: true, legacyStarts: "allowed" | "refused" } }`. A site on a
-backend from before challenges gets `404` there and keeps the old immediate start.
+`{ contract: { level: 3, challenges: true, yatzyResignation: true, legacyStarts: "allowed" | "refused" } }`.
+A site on a backend from before challenges gets `404` there and keeps the old immediate start.
+Level 3 (#135) is a client that reads Yatzy tables with a resigned seat and may resign from a
+table; see [Resigning from a table](#resigning-from-a-table-135).
 
 ### Lifecycle
 
@@ -603,6 +605,28 @@ create tables. The web client does since #86.
   players. **Rollback** of the function is supported to `1c0850a` (#72), where chess keeps
   working and tables are simply unavailable (rehearsed in #84); never before the #53
   dispatcher. Keep the migration: it is forward-only and harmless to `1c0850a`.
+
+### Resigning from a table (#135)
+
+Rules, record, client boundary and rollback are in
+[decision 0003](decisions/0003-yatzy-resignation.md). In short:
+
+- `POST /games/:id/actions { …, action: { type: "resign" } }` by any seated player, on or off
+  their turn. The others play on; with one player left the table is finished with
+  `result: "scored"`, `termination: "resignation"` and that player as the winner.
+- The first resignation saves the table as **schema version 2** of `yatzy`; nothing already in
+  its log changes. No migration.
+- Only a client at **contract level 3** reads a schema-2 table or may resign. For any other
+  client it is left out of lists and results and answered `422 unsupported_game` (reload), like
+  a game type the client never asked for. Tables nobody resigned from are unchanged for all.
+- Schema-2 views add `yatzy.players[].resigned`, `yatzy.resigned` and `yatzy.endedBy`;
+  `standings` and `winners` cover the remaining players only.
+- Retries return the saved table; races save one action and answer the other
+  `409 stale_revision` with the current table; a resigned player gets `409 not_your_turn` or
+  `409 already_resigned`.
+- **Deployment**: function only, before #136. **Rollback** to any function since #85 is safe:
+  it has no adapter for schema 2, so those tables are unavailable and untouched until rolled
+  forward again.
 
 ## Fischer Random (Chess960, #54)
 

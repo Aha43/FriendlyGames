@@ -80,6 +80,19 @@ export interface GameTypeAdapter {
   isRetryOf(earlier: StoredAction, action: TypedAction): boolean;
   /** Plays an action for `seat` (already known to be the side to move). Nothing is saved on error. */
   apply(payload: unknown, seat: Seat, action: TypedAction): ApplyResult;
+  /**
+   * What a client must declare to read games stored this way, beyond asking for the type: a
+   * token the API adds to the client's `types` from its contract level (#135). A client
+   * without it is answered as for any game it cannot read (`unsupported_game`, left out of
+   * lists), so it never draws a board, a turn or a ranking it would get wrong.
+   */
+  needs?: string;
+  /**
+   * Table family only (#135): `seat` leaves the table, on or off their turn. (A chess-family
+   * resignation is decided by the common service and never reaches the adapter.) The payload
+   * may be saved under another schema version of the same type, which the result then names.
+   */
+  resign?(payload: unknown, seat: Seat): ApplyResult & { schemaVersion?: number };
 }
 
 // ---------- standard chess (chess.js), schema 1: unchanged since the first release ----------
@@ -202,19 +215,28 @@ export const chess960: GameTypeAdapter = {
   },
 };
 
-// ---------- Yatzy, schema 1: docs/decisions/0002-yatzy-format.md ----------
+// ---------- Yatzy, schema 1 and 2: docs/decisions/0002-yatzy-format.md, 0003-yatzy-resignation.md ----------
 
 // Saved as { mode, players, log } with the version in games.schema_version. The log holds every
 // throw (kept positions and the five dice the server rolled) and every scored row; scores, token
 // balances and the turn in progress are replayed from it, never stored or sent by a client.
+//
+// Schema 2 (#135) is the same record whose log may also hold resignations. A table is created
+// as schema 1 and stays so until someone resigns; that resignation saves it as schema 2. So a
+// client or a server from before #135 keeps reading every table it can read correctly, and
+// finds a table with a resigned seat to be one it cannot read, which both already handle.
 type YatzyPayload = { mode: yatzyRules.Mode; players: number; log: yatzyRules.LogEntry[] };
-const yatzyRecord = (payload: unknown): yatzyRules.YatzyRecord => ({ schemaVersion: 1, ...(payload as YatzyPayload) });
+type YatzySchema = yatzyRules.YatzyRecord['schemaVersion'];
+const recordOf = (payload: unknown, schemaVersion: YatzySchema): yatzyRules.YatzyRecord => ({ schemaVersion, ...(payload as YatzyPayload) });
+
+/** What a client declares (by contract level 3) to read a Yatzy table with a resigned seat. */
+export const READS_RESIGNED_TABLES = 'yatzy@2';
 
 export const TABLE_SEATS: readonly TableSeat[] = ['p1', 'p2', 'p3', 'p4'];
 const seatOf = (index: number): TableSeat => TABLE_SEATS[index];
 
-function yatzyState(payload: unknown): yatzyRules.YatzyState {
-  const state = yatzyRules.replay(yatzyRecord(payload));
+function stateOf(payload: unknown, schemaVersion: YatzySchema): yatzyRules.YatzyState {
+  const state = yatzyRules.replay(recordOf(payload, schemaVersion));
   // Only this server writes these payloads, each one checked by the same rules before saving.
   if ('error' in state) throw new Error(`unreadable Yatzy record: ${state.error.code}`);
   return state;
@@ -243,14 +265,25 @@ const YATZY_ERRORS: Record<string, { status: number; message: string }> = {
   not_thrown: { status: 422, message: 'Throw the dice before scoring.' },
   row_used: { status: 422, message: 'That row is already scored.' },
   row_order: { status: 422, message: 'Forced order: score the next row on the card.' },
+  already_resigned: { status: 409, message: 'You have already resigned from this table.' },
 };
 
-/** `roll` supplies new dice; only tests replace it. */
-export function yatzyAdapter(roll: (count: number) => yatzyRules.Die[] = rollDice): GameTypeAdapter {
+/** `roll` supplies new dice; only tests replace it. `schemaVersion` 2 reads tables with resignations. */
+export function yatzyAdapter(roll: (count: number) => yatzyRules.Die[] = rollDice, schemaVersion: YatzySchema = 1): GameTypeAdapter {
+  const yatzyRecord = (payload: unknown) => recordOf(payload, schemaVersion);
+  const yatzyState = (payload: unknown) => stateOf(payload, schemaVersion);
+  const withResignations = schemaVersion === yatzyRules.RESIGNATION_SCHEMA;
+  const failure = (error: yatzyRules.RuleError) => {
+    const known = YATZY_ERRORS[error.code] ?? { status: 422, message: error.message };
+    return { error: { status: known.status, code: error.code, message: known.message } };
+  };
+  const ended = (state: yatzyRules.YatzyState): Outcome | null =>
+    state.finished ? { result: 'scored', termination: state.endedBy === 'resignation' ? 'resignation' : 'scorecards-complete' } : null;
   return {
     type: 'yatzy',
-    schemaVersion: 1,
+    schemaVersion,
     family: 'table',
+    ...(withResignations ? { needs: READS_RESIGNED_TABLES } : {}),
     create(options) {
       const { mode, players } = options as { mode: yatzyRules.Mode; players: number };
       const { log } = yatzyRules.newRecord(mode, players);
@@ -286,12 +319,23 @@ export function yatzyAdapter(roll: (count: number) => yatzyRules.Die[] = rollDic
             bonus: yatzyRules.upperBonus(player),
             total: yatzyRules.total(player),
             tokens: player.tokens,
+            // Schema 2 only: this player left the table. Their scores are as recorded, no more.
+            ...(withResignations ? { resigned: player.resigned } : {}),
           })),
           // Ranked by total, then unused tokens; equal on both share a place. Only once finished.
+          // A resigned player has no standing and is never a winner.
           standings: state.finished
             ? yatzyRules.standings(state).map(({ seat, ...rest }) => ({ seat: seatOf(seat), ...rest }))
             : null,
           winners: state.finished ? yatzyRules.winners(state).map(seatOf) : null,
+          ...(withResignations
+            ? {
+                // The seats that resigned, in seat order: not ranked, among themselves or at all.
+                resigned: yatzyRules.resigned(state).map(seatOf),
+                // How it ended, once finished: 'resignation' when one player was left.
+                endedBy: state.endedBy,
+              }
+            : {}),
         },
       };
     },
@@ -321,24 +365,34 @@ export function yatzyAdapter(roll: (count: number) => yatzyRules.Die[] = rollDic
         action.type === 'throw'
           ? yatzyRules.applyThrow(record, action.keep, roll)
           : yatzyRules.applyScore(record, action.row as yatzyRules.Row);
-      if ('error' in applied) {
-        const known = YATZY_ERRORS[applied.error.code] ?? { status: 422, message: applied.error.message };
-        return { error: { status: known.status, code: applied.error.code, message: known.message } };
-      }
+      if ('error' in applied) return failure(applied.error);
       const { mode, players, log } = applied.record;
       return {
         payload: { mode, players, log } satisfies YatzyPayload,
-        outcome: applied.state.finished ? { result: 'scored', termination: 'scorecards-complete' } : null,
+        outcome: ended(applied.state),
         stored:
           action.type === 'throw'
             ? { kind: 'throw', move: keepNotation(action.keep as number[]) }
             : { kind: 'score', move: rowNotation(action.row as string) },
       };
     },
+    resign(payload, seat) {
+      const applied = yatzyRules.applyResign(yatzyRecord(payload), TABLE_SEATS.indexOf(seat as TableSeat));
+      if ('error' in applied) return failure(applied.error);
+      const { mode, players, log } = applied.record;
+      return {
+        payload: { mode, players, log } satisfies YatzyPayload,
+        outcome: ended(applied.state),
+        stored: { kind: 'resign', move: null },
+        schemaVersion: applied.record.schemaVersion,
+      };
+    },
   };
 }
 
 export const yatzy = yatzyAdapter();
+/** Tables with a resigned seat (#135). Never created as such: a resignation makes one. */
+export const yatzyResigned = yatzyAdapter(rollDice, yatzyRules.RESIGNATION_SCHEMA);
 
 /** A new table's options from a creation request, or null if they are not valid. */
 export function yatzyOptions(mode: unknown, players: number): { mode: yatzyRules.Mode; players: number } | null {
@@ -349,7 +403,8 @@ export function yatzyOptions(mode: unknown, players: number): { mode: yatzyRules
 
 // ---------- registry ----------
 
-const ADAPTERS: GameTypeAdapter[] = [chess, chess960, yatzy];
+// Order matters for `creatableAdapter`: the first adapter of a type is the one new games get.
+const ADAPTERS: GameTypeAdapter[] = [chess, chess960, yatzy, yatzyResigned];
 
 /** Types new games can be created as (by a client that reads them). */
 export const ENABLED_TYPES: readonly string[] = ['chess', 'chess960', 'yatzy'];
@@ -369,6 +424,10 @@ export function creatableAdapter(type: string): GameTypeAdapter | null {
  * Omitted means chess only, which is what every client before #53 expects (it reads `.chess`).
  * Unknown names are ignored, so a newer client can ask for types an older server lacks.
  */
+/** Whether a client that declared `types` (with any tokens its contract level adds) reads `adapter`'s games. */
+export const clientReads = (adapter: GameTypeAdapter, types: string[]): boolean =>
+  types.includes(adapter.type) && (adapter.needs === undefined || types.includes(adapter.needs));
+
 export function clientTypes(url: URL): string[] {
   const asked = url.searchParams.get('types');
   if (asked === null) return ['chess'];

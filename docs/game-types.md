@@ -153,6 +153,22 @@ row locks, revisions, request IDs and the `types` opt-in for both. See
 Rollback once tables exist: the function may go back to `1c0850a` (#72), never before the #53
 dispatcher above.
 
+### A second schema version of one type (#135)
+
+Resigning from a Yatzy table is the first change to how an existing type is saved. It uses
+the boundary as designed: the adapter is chosen by `(game_type, schema_version)`, so a table
+with a resignation is saved as `(yatzy, 2)` and a function without that adapter leaves it
+alone. Two additions to the adapter contract:
+
+- `needs`: a token a client must have, beyond asking for the type, to be served games stored
+  this way. The API adds it to the client's types from its contract level. Without it the
+  game is unreadable to that client in the same way as an unknown type.
+- `resign(payload, seat)`: a table type's own resignation rule. It may name another schema
+  version of the same type to save under. Chess-family resignation stays in the common service.
+
+New games of a type are created by its first registered adapter (schema 1 for Yatzy). See
+[decision 0003](decisions/0003-yatzy-resignation.md).
+
 ## First gate: engine and record proof (#52)
 
 **Proposed outcome:** [decision 0001](decisions/0001-chess960-engine.md). chessops 0.15.1 for
