@@ -897,6 +897,35 @@ describe('lobby', () => {
       expect(screen.getByRole('heading', { name: 'Yatzy results' })).toBeInTheDocument();
     });
 
+    it('lists a table you resigned from as such, in progress and finished, with no place made up for you (#136)', async () => {
+      const playing = table('free', 3, [{ resign: 0 }], { id: '99999999-0000-4000-8000-000000000002' });
+      vi.mocked(gameApi.listGames).mockResolvedValue({ games: [playing] });
+      const result = (seen: Parameters<typeof table>[2], id: string, yourSeat: 'p1' | 'p2') => {
+        const t = table('free', 2, seen, { yourSeat });
+        return { id, gameType: 'yatzy', finishedAt: '2026-11-12T11:00:00Z', yourSeat, players: t.players, result: { yatzy: t.yatzy } };
+      };
+      vi.spyOn(gameApi, 'history').mockResolvedValue({
+        history: [],
+        tables: [
+          // You resigned with the lead; Harald was left and wins.
+          result([{ throw: [1, 1, 1, 1, 1] }, { score: 'ones' }, { resign: 0 }], '99999999-0000-4000-8000-000000000003', 'p1'),
+          // Seen from Harald's seat at another table, where Arne resigned: Harald (you) won.
+          result([{ resign: 0 }], '99999999-0000-4000-8000-000000000004', 'p2'),
+        ],
+      });
+      render(<App />);
+      const inProgress = within(await screen.findByRole('list', { name: 'Games in progress' })).getAllByRole('link');
+      expect(inProgress.map((l) => l.textContent)).toEqual(['with Harald and WilliamYou resigned. Harald’s turnYatzy · Free · 3 players']);
+      const results = within(await screen.findByRole('list', { name: 'Finished Yatzy tables' })).getAllByRole('link');
+      expect(results[0]).toHaveTextContent('With Harald');
+      expect(results[0]).toHaveTextContent('Resigned');
+      expect(results[0]).toHaveTextContent('Harald wins by resignation · Free');
+      expect(results[0]).not.toHaveTextContent(/1st|2nd|You scored/);
+      expect(results[1]).toHaveTextContent('Won');
+      expect(results[1]).toHaveTextContent('You win by resignation · Free');
+      expect(results[1]).not.toHaveTextContent('You scored');
+    });
+
     it('shows no Yatzy results card from a backend that sends none', async () => {
       vi.spyOn(gameApi, 'history').mockResolvedValue({ history: [] });
       render(<App />);
@@ -914,7 +943,7 @@ describe('lobby', () => {
     });
 
     it('explains a table in a version this client cannot read', async () => {
-      vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: table('free', 2, [], { schemaVersion: 2 }) });
+      vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: table('free', 2, [], { schemaVersion: 3 }) });
       window.location.hash = `#/game/${TABLE_ID}`;
       render(<App />);
       expect(await screen.findByRole('heading', { name: 'Can’t show this game' })).toBeInTheDocument();

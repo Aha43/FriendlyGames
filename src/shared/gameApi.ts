@@ -61,6 +61,8 @@ export interface YatzyCard {
   total: number;
   /** Banked throws. */
   tokens: number;
+  /** Only on a table someone resigned from: this player left. Their scores are as recorded. */
+  resigned?: boolean;
 }
 
 export interface YatzyStanding {
@@ -77,8 +79,13 @@ export interface YatzyView {
   /** The turn in progress: the latest committed throw, the positions kept for it, its number. */
   turn: { throws: number; dice: number[] | null; kept: number[] };
   players: YatzyCard[];
+  /** Once finished: the players who did not resign, ranked. A resigned player has no standing. */
   standings: YatzyStanding[] | null;
   winners: TableSeat[] | null;
+  /** Only on a table someone resigned from (#135): those seats, in seat order (not ranked). */
+  resigned?: TableSeat[];
+  /** Only on such a table, once finished: one player was left, or the remaining cards were full. */
+  endedBy?: 'resignation' | 'scorecards' | null;
 }
 
 /** A Yatzy table (#85): two to four seated players, one ranking for the table. */
@@ -88,7 +95,7 @@ export interface TableGame {
   schemaVersion: number;
   status: 'active' | 'finished';
   result: 'scored' | null;
-  termination: 'scorecards-complete' | null;
+  termination: 'scorecards-complete' | 'resignation' | null;
   revision: number;
   createdAt: string;
   updatedAt: string;
@@ -119,7 +126,7 @@ export interface TableResult {
   result: { yatzy: YatzyView };
 }
 
-export type TableAction = { type: 'throw'; keep: number[] } | { type: 'score'; row: string };
+export type TableAction = { type: 'throw'; keep: number[] } | { type: 'score'; row: string } | { type: 'resign' };
 
 export interface HistoryEntry {
   gameType: string;
@@ -230,6 +237,8 @@ export interface Notice {
 export interface Contract {
   level: number;
   challenges: boolean;
+  /** A backend that lets a player resign from a Yatzy table (#135). */
+  yatzyResignation?: boolean;
   /** `refused` once the owner has cut over: games then start through challenges only. */
   legacyStarts: 'allowed' | 'refused';
 }
@@ -276,7 +285,7 @@ export class NetworkError extends Error {
 
 const TIMEOUT_MS = 10_000;
 /** The backend contract this client knows (docs/backend.md, "Client declaration"). */
-export const CONTRACT_LEVEL = 2;
+export const CONTRACT_LEVEL = 3;
 
 /** Configured URL, or the local Supabase stack on the host serving the page (works from a phone on the LAN). */
 export function apiBaseUrl(): string {

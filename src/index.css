@@ -1800,3 +1800,26 @@ button.topbar-player:focus-visible { outline: 3px solid #2f6fd6; outline-offset:
 /* Names in these lines can be 40 characters with nowhere to break. */
 .fine-print-inline,
 .banner { overflow-wrap: anywhere; }
+
+/* ---------- resigning from a Yatzy table (#136) ---------- */
+
+.scorecard-resigned { display: block; font-size: 0.8rem; line-height: 1; color: var(--ink-soft); }
+.resigned-legend { margin: 0.4rem 0 0; font-size: 0.85rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+.resigned-note,
+.won-by-resignation,
+.resigned-heading { margin: 0.5rem 0 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+.won-by-resignation { font-weight: 600; }
+.resigned-heading { color: var(--ink-soft); }
+
+/* No place column: a resigned player is listed, not ranked. */
+.standing-resigned {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'name' 'score';
+  color: var(--ink-soft);
+}
+.resigned-list { margin-top: 0.2rem; }
+
+.resign-table { margin: 0.9rem 0 0; }
+.resign-table.confirm { display: block; overflow-wrap: anywhere; }
+.resign-table.confirm p { margin: 0 0 0.4rem; }
