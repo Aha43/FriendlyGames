@@ -409,8 +409,11 @@ describe('other players’ invitations to the deleted address', () => {
     const { arne, harald, legacy, waiting, link, open } = await invitations();
     await deleteProfile(arne);
     const counts = async () =>
-      (await sql`select (select count(*)::int from games) as games, (select count(*)::int from challenges) as challenges,
-                        (select count(*)::int from game_invitations) as invitations, (select count(*)::int from challenge_links) as links`)[0];
+      // Harald's own only: other test files write to the same database at the same time.
+      (await sql`select (select count(*)::int from games where created_by = ${harald.id}) as games,
+                        (select count(*)::int from challenges where created_by = ${harald.id}) as challenges,
+                        (select count(*)::int from game_invitations i join games g on g.id = i.game_id where g.created_by = ${harald.id}) as invitations,
+                        (select count(*)::int from challenge_links l join challenges c on c.id = l.challenge_id where c.created_by = ${harald.id}) as links`)[0];
     const before = { counts: await counts(), legacy: await tokenHash('game_invitations', waiting.game.id), link: await tokenHash('challenge_links', open.challenge.id) };
 
     // With the original address, and with a different one: the same answer for both.
@@ -471,7 +474,7 @@ describe('other players’ invitations to the deleted address', () => {
     const friend = await newPlayer('William');
     expect((await post(friend, `/invitations/redeem${N}`, { token: waiting.invitation.token })).status).toBe(200);
     expect((await post(friend, `/challenges/link/accept${C}`, { token: open.link!.token })).status).toBe(200);
-    const games = async () => (await sql`select count(*)::int as n from games`)[0].n;
+    const games = async () => (await sql`select count(*)::int as n from games where created_by = ${harald.id}`)[0].n;
     const before = await games();
 
     const game = await post(harald, `/games${N}`, legacy);
