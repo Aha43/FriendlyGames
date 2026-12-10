@@ -378,8 +378,10 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
       return json(200, await deleteGame(sql, player, gameMatch[1], types, warnedPlayers(url)));
     }
     if (gameMatch && gameMatch[2] === '/deletion' && request.method === 'GET') {
+      // Waits for a profile deletion in progress, like a write, and is refused after it.
+      await sql.begin(async () => undefined);
       const deletion = await previewDeletion(sql, player, gameMatch[1], types);
-      // Not for a player whose profile was deleted while this was read.
+      // Nor for a player whose profile was deleted while this was read.
       await stillAPlayer(raw, player.id);
       return json(200, { deletion });
     }

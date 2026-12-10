@@ -310,6 +310,7 @@ describe('migration rehearsals', () => {
       'tests/backend/migrations/diagnostics.test.ts',
       'tests/backend/migrations/friend-connections.test.ts',
       'tests/backend/migrations/player-credentials.test.ts',
+      'tests/backend/migrations/profile-deletion.test.ts',
       'tests/backend/migrations/unique-email.test.ts',
       'tests/backend/migrations/unique-names.test.ts',
       'tests/backend/migrations/yatzy-format.test.ts',

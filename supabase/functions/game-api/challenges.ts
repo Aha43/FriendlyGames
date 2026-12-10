@@ -712,6 +712,9 @@ export async function listNotices(sql: Sql, player: Player) {
 /** Read and done: the notice and its reason are deleted. Repeating it changes nothing. */
 export async function acknowledgeNotice(sql: Sql, player: Player, id: string) {
   if (!UUID.test(id)) throw new ApiError(404, 'notice_not_found', 'Notice not found.');
-  await sql`delete from player_notices where id = ${id} and player_id = ${player.id}`;
+  // In a transaction, so that it begins with the caller guard like every other write (#137).
+  await sql.begin(async (tx) => {
+    await tx`delete from player_notices where id = ${id} and player_id = ${player.id}`;
+  });
   return { acknowledged: true };
 }
