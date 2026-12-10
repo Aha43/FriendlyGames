@@ -1,7 +1,7 @@
 # 0003 — Resigning from a Yatzy table
 
-Status: **built on the server in #135** (Sprint 10, step 4). The site offers it with #136,
-after the owner has deployed this backend. Extends [0002](0002-yatzy-format.md).
+Status: **built on the server in #135** (Sprint 10, step 4) and **offered by the site in #136**
+(step 5), which merges only after the owner has deployed that backend. Extends [0002](0002-yatzy-format.md).
 
 ## Owner decision
 

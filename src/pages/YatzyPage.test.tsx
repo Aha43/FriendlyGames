@@ -1,6 +1,6 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { completeGame, type Scripted } from '@shared/yatzy/fixtures.ts';
+import { completeGame, ONE_THROW, type Scripted } from '@shared/yatzy/fixtures.ts';
 import type { Row } from '@shared/yatzy/rules.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, gameApi, NetworkError, type TableGame } from '../shared/gameApi';
@@ -273,13 +273,18 @@ describe('when the server does not answer', () => {
   it('settles an unconfirmed action from a refresh that already holds it', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    vi.spyOn(gameApi, 'submitTableAction').mockRejectedValue(new NetworkError('lost'));
-    vi.mocked(gameApi.getGame).mockResolvedValue({ game: table('free', 2, [{ throw: [5, 5, 3, 1, 5] }]) });
+    const saved = table('free', 2, [{ throw: [5, 5, 3, 1, 5] }]);
+    const submit = vi.spyOn(gameApi, 'submitTableAction').mockRejectedValueOnce(new NetworkError('lost')).mockResolvedValue({ game: saved, duplicate: true });
+    vi.mocked(gameApi.getGame).mockResolvedValue({ game: saved });
     show(table('free', 2));
     await user.click(screen.getByRole('button', { name: 'Throw the dice' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t confirm');
     await act(() => vi.advanceTimersByTimeAsync(4_100));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // The newer table alone does not say whether the throw was saved (someone may have resigned),
+    // so the same request is repeated once by itself, and the server answers from what it saved.
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
     expect(die(1)).toHaveAccessibleName('Die 1: 5');
     expect(screen.getByRole('button', { name: 'Throw all five again' })).toBeEnabled();
   });
@@ -390,6 +395,234 @@ describe('a finished table', () => {
     show(table('free', 2, completeGame('free', 2)));
     await act(() => vi.advanceTimersByTimeAsync(9_000));
     expect(gameApi.getGame).not.toHaveBeenCalled();
+  });
+});
+
+// Resigning from a table (#136). The backend says whether it is offered (GET /contract).
+describe('resigning from the table', () => {
+  const offered = () => vi.mocked(gameApi.contract).mockResolvedValue({ contract: { level: 3, challenges: true, yatzyResignation: true, legacyStarts: 'refused' } });
+  const turn = (row: Row): Scripted[] => [{ throw: ONE_THROW[row] }, { score: row }];
+  const resignButton = () => screen.findByRole('button', { name: 'Resign from this table…' });
+  const confirmation = () => screen.getByRole('group', { name: 'Confirm resigning from the table' });
+  const header = (name: string) => screen.getByRole('columnheader', { name: new RegExp(`^${name}`) });
+
+  it('is not offered until the backend says it can be, nor by a backend from before it', async () => {
+    show(table('free', 3));
+    await act(async () => {});
+    expect(screen.queryByRole('button', { name: /Resign/ })).not.toBeInTheDocument();
+  });
+
+  it('on your turn: asks first, says what it means for you and the others, and sends one resignation', async () => {
+    offered();
+    const user = userEvent.setup();
+    const before = table('free', 3, [{ throw: [5, 5, 3, 1, 5] }]);
+    const after = table('free', 3, [{ throw: [5, 5, 3, 1, 5] }, { resign: 0 }]);
+    const submit = vi.spyOn(gameApi, 'submitTableAction').mockResolvedValue({ game: after, duplicate: false });
+    show(before);
+    await user.click(await resignButton());
+    expect(submit).not.toHaveBeenCalled();
+    expect(confirmation()).toHaveTextContent(
+      'Resign from this table? You take no more turns. The scores you have recorded stay on the card, marked Resigned, and you get no place in the result. The dice you have thrown this turn are not scored.',
+    );
+    expect(confirmation()).toHaveTextContent('Harald and William play on. The table ends when they have filled their cards, or when one player is left.');
+    // Changing your mind sends nothing.
+    await user.click(within(confirmation()).getByRole('button', { name: 'Keep playing' }));
+    expect(screen.queryByRole('group', { name: 'Confirm resigning from the table' })).not.toBeInTheDocument();
+    expect(submit).not.toHaveBeenCalled();
+
+    await user.click(await resignButton());
+    await user.dblClick(within(confirmation()).getByRole('button', { name: 'Resign' }));
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledWith(identity.credential, TABLE_ID, UUID, 1, { type: 'resign' });
+
+    // Read-only from here: the others' turn, no dice to throw or keep, no row to score, no Resign.
+    expect(await screen.findByText(/You resigned from this table\. Your scores stay on the card/)).toBeInTheDocument();
+    expect(status()).toHaveTextContent('You resigned. Harald’s turn');
+    expect(header('You')).toHaveTextContent('Resigned');
+    expect(header('Harald')).not.toHaveTextContent('Resigned');
+    expect(screen.queryByRole('button', { name: /Throw|Score|Resign/ })).not.toBeInTheDocument();
+    for (const n of [1, 2, 3, 4, 5]) expect(die(n)).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /would score/ })).not.toBeInTheDocument();
+  });
+
+  it('off your turn: is offered too, without talk of dice, and leaves the turn in progress as it is', async () => {
+    offered();
+    const user = userEvent.setup();
+    const before = table('free', 3, [...turn('ones'), { throw: [6, 6, 2, 3, 4] }]);
+    const after = table('free', 3, [...turn('ones'), { throw: [6, 6, 2, 3, 4] }, { resign: 0 }]);
+    const submit = vi.spyOn(gameApi, 'submitTableAction').mockResolvedValue({ game: after, duplicate: false });
+    show(before);
+    expect(status()).toHaveTextContent('Harald’s turn');
+    await user.click(await resignButton());
+    expect(confirmation()).not.toHaveTextContent('dice');
+    await user.keyboard('{Tab}');
+    await user.click(within(confirmation()).getByRole('button', { name: 'Resign' }));
+    expect(submit).toHaveBeenCalledWith(identity.credential, TABLE_ID, UUID, 3, { type: 'resign' });
+    expect(await screen.findByText(/You resigned from this table/)).toBeInTheDocument();
+    // Harald's dice are still his, as thrown.
+    expect(screen.getByRole('group', { name: 'Harald’s dice' })).toBeInTheDocument();
+    expect(die(1)).toHaveAccessibleName('Die 1: 6');
+    expect(cell('Ones', 0)).toHaveTextContent('3');
+  });
+
+  it('with two players says that the other then wins, and ends the table at once', async () => {
+    offered();
+    const user = userEvent.setup();
+    const after = table('forced', 2, [...turn('ones'), { resign: 0 }]);
+    vi.spyOn(gameApi, 'submitTableAction').mockResolvedValue({ game: after, duplicate: false });
+    show(table('forced', 2, turn('ones')));
+    await user.click(await resignButton());
+    expect(confirmation()).toHaveTextContent('Harald is then the last player left, so the table ends and Harald wins.');
+    await user.click(within(confirmation()).getByRole('button', { name: 'Resign' }));
+    expect(await screen.findByText('Harald wins by resignation: the last player left at the table. Points and banked throws were not compared.')).toBeInTheDocument();
+    expect(status()).toHaveTextContent('Finished. Harald wins by resignation');
+    // No ranking by points: the resigned player led 3–0 and is listed without a place.
+    expect(screen.queryByRole('list', { name: 'Final standings' })).not.toBeInTheDocument();
+    const left = within(screen.getByRole('list', { name: 'Resigned, without a place:' })).getAllByRole('listitem');
+    expect(left.map((li) => li.textContent)).toEqual(['You3 points recorded']);
+    expect(document.body).not.toHaveTextContent(/1st|2nd/);
+    expect(screen.queryByRole('button', { name: /Throw|Resign/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Final scorecard' })).toBeInTheDocument();
+  });
+
+  it('the others see who resigned, play on in the new order, and can still resign themselves', async () => {
+    offered();
+    // William (p3) resigned; it is Arne's turn, then Harald's, then Arne's again.
+    show(table('free', 3, [{ resign: 2 }]));
+    expect(header('William')).toHaveTextContent('Resigned');
+    expect(status()).toHaveTextContent('Your turn: throw the dice');
+    expect(screen.getByRole('button', { name: 'Throw the dice' })).toBeEnabled();
+    const user = userEvent.setup();
+    await user.click(await resignButton());
+    // Only Harald is still playing besides you.
+    expect(confirmation()).toHaveTextContent('Harald is then the last player left, so the table ends and Harald wins.');
+  });
+
+  it('a table someone already resigned from offers Resign even before the backend has answered', async () => {
+    vi.mocked(gameApi.contract).mockReturnValue(new Promise(() => {}));
+    show(table('free', 3, [{ resign: 2 }]));
+    expect(await resignButton()).toBeEnabled();
+  });
+
+  it('a finished table with a resigned player ranks the others as always and lists the resigned apart', () => {
+    const record = completeGame('free', 3, (seat, row) => (row === 'yatzy' && seat === 1 ? [{ resign: 1 }] : undefined));
+    show(table('free', 3, record));
+    expect(status()).toHaveTextContent('Finished. You and William share the win');
+    expect(within(screen.getByRole('list', { name: 'Final standings' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      '1stYou330 points · 30 banked throws',
+      '1stWilliam330 points · 30 banked throws',
+    ]);
+    expect(within(screen.getByRole('list', { name: 'Resigned, without a place:' })).getByRole('listitem')).toHaveTextContent('Harald280 points recorded');
+    expect(header('Harald')).toHaveTextContent('Resigned');
+    expect(screen.queryByText(/by resignation/)).not.toBeInTheDocument();
+    expect(cell('Yatzy', 1)).toHaveTextContent('');
+    expect(screen.queryByRole('button', { name: /Resign/ })).not.toBeInTheDocument();
+  });
+
+  it('a resignation of unknown outcome is retried as the same request, and never sent twice as two', async () => {
+    offered();
+    const user = userEvent.setup();
+    const after = table('free', 3, [{ resign: 0 }]);
+    const submit = vi
+      .spyOn(gameApi, 'submitTableAction')
+      .mockRejectedValueOnce(new NetworkError('lost'))
+      .mockResolvedValue({ game: after, duplicate: true });
+    show(table('free', 3));
+    await user.click(await resignButton());
+    await user.click(within(confirmation()).getByRole('button', { name: 'Resign' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Couldn’t confirm whether your resignation was saved: the game server didn’t answer. Retrying is safe; you can’t resign twice.',
+    );
+    // Nothing else can be done meanwhile: no throw, and no second resignation.
+    expect(screen.getByRole('button', { name: 'Throw the dice' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Resign from this table…' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(submit).toHaveBeenCalledTimes(2);
+    expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
+    expect(await screen.findByText(/You resigned from this table/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('an unconfirmed resignation is not taken as saved because the table moved on: the same request is asked again', async () => {
+    offered();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    // Off turn: Harald plays on while the answer to Arne's resignation is lost.
+    const before = table('free', 3, turn('ones'));
+    const movedOn = table('free', 3, [...turn('ones'), { throw: [6, 6, 2, 3, 4] }]);
+    const submit = vi
+      .spyOn(gameApi, 'submitTableAction')
+      .mockRejectedValueOnce(new NetworkError('lost'))
+      .mockRejectedValueOnce(new ApiError(409, 'stale_revision', 'The game has moved on.', movedOn));
+    vi.mocked(gameApi.getGame).mockResolvedValue({ game: movedOn });
+    show(before);
+    await user.click(await resignButton());
+    await user.click(within(confirmation()).getByRole('button', { name: 'Resign' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t confirm whether your resignation was saved');
+    await act(() => vi.advanceTimersByTimeAsync(4_100));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
+    // It had not been saved: the player is told, is still at the table, and may resign again.
+    expect(await screen.findByText('The table changed before that was saved. Here’s the latest.')).toBeInTheDocument();
+    expect(screen.queryByText(/You resigned from this table/)).not.toBeInTheDocument();
+    expect(await resignButton()).toBeEnabled();
+    expect(die(1)).toHaveAccessibleName('Die 1: 6');
+  });
+
+  it('a throw whose answer was lost is not dropped when someone else resigns meanwhile', async () => {
+    offered();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    // Arne throws (saved, answer lost); William resigns. The newer table holds both.
+    const both = table('free', 3, [{ throw: [5, 5, 3, 1, 5] }, { resign: 2 }]);
+    const submit = vi.spyOn(gameApi, 'submitTableAction').mockRejectedValueOnce(new NetworkError('lost')).mockResolvedValue({ game: both, duplicate: true });
+    vi.mocked(gameApi.getGame).mockResolvedValue({ game: both });
+    show(table('free', 3));
+    await user.click(screen.getByRole('button', { name: 'Throw the dice' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t confirm whether your throw was saved');
+    await act(() => vi.advanceTimersByTimeAsync(4_100));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(die(1)).toHaveAccessibleName('Die 1: 5');
+    expect(header('William')).toHaveTextContent('Resigned');
+  });
+
+  it('a second device that has not caught up cannot throw into the table: the refusal shows the latest table', async () => {
+    offered();
+    const user = userEvent.setup();
+    // This device still shows Arne's turn; on another device Arne has already resigned.
+    const resigned = table('free', 3, [{ resign: 0 }]);
+    const submit = vi.spyOn(gameApi, 'submitTableAction').mockRejectedValue(new ApiError(409, 'stale_revision', 'The game has moved on.', resigned));
+    show(table('free', 3));
+    await user.click(screen.getByRole('button', { name: 'Throw the dice' }));
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/You resigned from this table/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Throw|Resign/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the server’s words when resigning is refused, and the table as it now is', async () => {
+    offered();
+    const user = userEvent.setup();
+    vi.spyOn(gameApi, 'submitTableAction').mockRejectedValue(new ApiError(409, 'game_finished', 'This game is over.'));
+    const refreshed = vi.mocked(gameApi.getGame).mockResolvedValue({ game: table('free', 2, [{ resign: 1 }]) });
+    show(table('free', 2));
+    await user.click(await resignButton());
+    await user.click(within(confirmation()).getByRole('button', { name: 'Resign' }));
+    expect(await screen.findByText('This game is over.')).toBeInTheDocument();
+    await waitFor(() => expect(refreshed).toHaveBeenCalled());
+    expect(await screen.findByText(/^You win by resignation: the last player left at the table\./)).toBeInTheDocument();
+  });
+
+  it('a table this site cannot read after an update elsewhere is explained, not drawn', async () => {
+    offered();
+    const user = userEvent.setup();
+    vi.spyOn(gameApi, 'submitTableAction').mockRejectedValue(new ApiError(422, 'unsupported_game', 'This game needs a newer version of FriendlyGames. Reload the page to update.'));
+    vi.mocked(gameApi.getGame).mockRejectedValue(new ApiError(422, 'unsupported_game', 'This game needs a newer version of FriendlyGames. Reload the page to update.'));
+    show(table('free', 2));
+    await user.click(screen.getByRole('button', { name: 'Throw the dice' }));
+    expect(await screen.findByRole('heading', { name: 'Can’t show this game' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 });
 

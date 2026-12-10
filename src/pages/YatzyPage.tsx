@@ -7,6 +7,7 @@ import {
   decidedBy,
   describeTable,
   FREE_THROWS,
+  hasResigned,
   listNames,
   MODE_LABELS,
   MODE_SUMMARY,
@@ -16,17 +17,21 @@ import {
   ordinal,
   othersAt,
   preview,
+  remainingAt,
+  resignedSeats,
   ROW_LABELS,
   ROWS,
   seated,
   TOKENS_SUMMARY,
   UPPER_BONUS,
   UPPER_BONUS_THRESHOLD,
+  wonByResignation,
   type Row,
 } from '../games/yatzy';
 import DeleteGame from '../components/DeleteGame';
 import { tableView, UNSUPPORTED_GAME_TEXT } from '../games/registry';
 import { ApiError, gameApi, isTable, NetworkError, type TableAction, type TableGame, type TableSeat } from '../shared/gameApi';
+import { useYatzyResignation } from '../shared/contract';
 import type { Identity } from '../shared/identity';
 import { newRequestId } from '../shared/requestId';
 
@@ -67,6 +72,12 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
   const [held, setHeld] = useState<{ revision: number; positions: number[] } | null>(null);
   const [picked, setPicked] = useState<{ revision: number; row: Row } | null>(null);
   const sending = useRef(false);
+  // Asking to resign opens a confirmation; nothing is sent until it is confirmed.
+  const [confirmingResign, setConfirmingResign] = useState(false);
+  // The backend says whether tables can be resigned from; a table already resigned from shows it can.
+  const resignationOffered = useYatzyResignation();
+  // The newest revision an unconfirmed action was repeated against, so each is tried once.
+  const repeatedAt = useRef<number | null>(null);
 
   /** Accept a confirmed table from the server, never going back to an older revision. */
   const accept = useCallback((next: TableGame) => {
@@ -107,12 +118,10 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
     };
   }, [refresh, finished]);
 
-  // An unconfirmed action is settled once the server's table has moved past the revision it was
-  // based on: only the player to move can change the table, so that newer table is the answer.
-  const resolved = !!(pending?.failure && game.revision > pending.expectedRevision);
-  const active = resolved ? null : pending;
+  const active = pending;
 
-  async function send(next: Pending) {
+  const send = useCallback(async (next: Pending) => {
+    if (sending.current) return;
     sending.current = true;
     setPending({ ...next, failure: null });
     setNotice(null);
@@ -124,11 +133,13 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
     } catch (e) {
       if (e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
         // Unknown whether it arrived. Keep it for a retry with the same request ID and intent:
-        // the server then answers with the dice or score it already saved.
-        const what = next.action.type === 'throw' ? 'throw' : 'score';
+        // the server then answers with the dice, score or resignation it already saved.
+        const kind = next.action.type;
+        const what = kind === 'throw' ? 'throw' : kind === 'score' ? 'score' : 'resignation';
+        const twice = kind === 'throw' ? 'it won’t roll or cost a banked throw twice' : kind === 'score' ? 'it won’t be scored twice' : 'you can’t resign twice';
         setPending({
           ...next,
-          failure: `Couldn’t confirm whether your ${what} was saved: the game server didn’t answer. Retrying is safe; it won’t ${next.action.type === 'throw' ? 'roll or cost a banked throw' : 'be scored'} twice.`,
+          failure: `Couldn’t confirm whether your ${what} was saved: the game server didn’t answer. Retrying is safe; ${twice}.`,
         });
       } else if (e instanceof ApiError && e.status === 401) {
         onIdentityRejected();
@@ -145,17 +156,31 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
     } finally {
       sending.current = false;
     }
-  }
+  }, [identity.credential, gameId, accept, refresh, onIdentityRejected]);
+
+  // An unconfirmed action and a table that has moved past the revision it was based on. Since a
+  // player can resign at any time (#136), a newer table does not say whether this action was
+  // saved: someone else's resignation moves the table too. So the same request is sent once
+  // more by itself. The server answers it from what it saved, or says the table changed first;
+  // either way nothing is done twice and nothing is silently dropped.
+  useEffect(() => {
+    if (!pending?.failure || game.revision <= pending.expectedRevision || repeatedAt.current === game.revision) return;
+    repeatedAt.current = game.revision;
+    const again = setTimeout(() => void send(pending), 0);
+    return () => clearTimeout(again);
+  }, [pending, game.revision, send]);
 
   function act(action: TableAction) {
     if (active || sending.current) return;
+    repeatedAt.current = null;
     send({ requestId: newRequestId(), expectedRevision: game.revision, action, failure: null });
   }
 
   const view = game.yatzy;
   const me = game.yourSeat;
   const players = useMemo(() => seated(game.players), [game.players]);
-  const myTurn = !finished && view.current === me;
+  const iResigned = hasResigned(view, me);
+  const myTurn = !finished && view.current === me && !iResigned;
   const turn = view.turn;
   const thrown = turn.throws > 0 && turn.dice !== null;
 
@@ -202,7 +227,11 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
 
   let statusLine = describeTable(game);
   if (myTurn) statusLine = thrown ? 'Your turn: keep dice and throw again, or score' : 'Your turn: throw the dice';
-  if (active && !active.failure) statusLine = active.action.type === 'throw' ? 'Throwing…' : 'Saving your score…';
+  if (active && !active.failure) {
+    statusLine = active.action.type === 'throw' ? 'Throwing…' : active.action.type === 'score' ? 'Saving your score…' : 'Resigning…';
+  }
+  // Leaving is offered to anyone still playing, on or off their turn, where the backend has it.
+  const canResign = !finished && !iResigned && (resignationOffered || resignedSeats(view).length > 0);
 
   const rolling = 5 - heldNow.length;
   let throwLabel = 'Throw the dice';
@@ -293,7 +322,7 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
           </p>
         )}
         <p className="game-notice" aria-live="polite">
-          {notice ?? (resolved ? 'The table moved on. Here’s the latest.' : null)}
+          {notice}
         </p>
         {active?.failure && (
           <div className="banner banner-error" role="alert">
@@ -332,6 +361,13 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
                 >
                   <span className="scorecard-name">{seat === me ? 'You' : player.displayName}</span>
                   {seat === current && <span className="visually-hidden"> (to play)</span>}
+                  {/* Columns are too narrow for the word with four players: a mark here, the names below the card. */}
+                  {hasResigned(view, seat) && (
+                    <span className="scorecard-resigned">
+                      <span aria-hidden="true">⚑</span>
+                      <span className="visually-hidden"> Resigned</span>
+                    </span>
+                  )}
                 </th>
               ))}
             </tr>
@@ -352,6 +388,13 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
           </tfoot>
         </table>
 
+        {resignedSeats(view).length > 0 && (
+          <p className="resigned-legend">
+            <span aria-hidden="true">⚑</span> Resigned: {listNames(resignedSeats(view).map((seat) => nameAt(game, seat)))}. Scores stay as they were
+            recorded.
+          </p>
+        )}
+
         {myTurn && thrown && (
           <div className="score-bar">
             {row && rowPreview ? (
@@ -368,6 +411,26 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
               <p className="score-bar-note">Pick an empty row on your card to score these dice. Each shows what it would give.</p>
             )}
           </div>
+        )}
+
+        {iResigned && !finished && (
+          <p className="resigned-note">
+            You resigned from this table. Your scores stay on the card as they were, and you can watch the others finish.
+          </p>
+        )}
+        {canResign && (
+          <ResignTable
+            game={game}
+            open={confirmingResign}
+            busy={busy}
+            discardsDice={myTurn && thrown}
+            onAsk={() => setConfirmingResign(true)}
+            onKeep={() => setConfirmingResign(false)}
+            onConfirm={() => {
+              setConfirmingResign(false);
+              act({ type: 'resign' });
+            }}
+          />
         )}
 
         {finished && <p className="finished-date">Finished {finishedDate.format(new Date(game.updatedAt))}</p>}
@@ -474,35 +537,106 @@ function SumRow({ label, game, value, strong = false }: { label: string; game: T
   );
 }
 
-/** The finished table: places, and how a tie on points was settled. */
+/**
+ * Leaving the table (#136). Nothing is sent before the confirmation, which says what leaving
+ * means for this player and for the others.
+ */
+function ResignTable({
+  game,
+  open,
+  busy,
+  discardsDice,
+  onAsk,
+  onKeep,
+  onConfirm,
+}: {
+  game: TableGame;
+  open: boolean;
+  busy: boolean;
+  /** It is this player's turn and they have thrown: those dice will not be scored. */
+  discardsDice: boolean;
+  onAsk: () => void;
+  onKeep: () => void;
+  onConfirm: () => void;
+}) {
+  const others = remainingAt(game).filter((seat) => seat !== game.yourSeat);
+  const names = listNames(others.map((seat) => nameAt(game, seat)));
+  if (!open) {
+    return (
+      <p className="resign-table">
+        <button type="button" className="button button-quiet" disabled={busy} onClick={onAsk}>
+          Resign from this table…
+        </button>
+      </p>
+    );
+  }
+  return (
+    <div className="confirm resign-table" role="group" aria-label="Confirm resigning from the table">
+      <p>
+        Resign from this table? You take no more turns. The scores you have recorded stay on the card, marked Resigned,
+        and you get no place in the result.{discardsDice ? ' The dice you have thrown this turn are not scored.' : ''}
+      </p>
+      <p>
+        {others.length === 1
+          ? `${names} is then the last player left, so the table ends and ${names} wins.`
+          : `${names} play on. The table ends when they have filled their cards, or when one player is left.`}
+      </p>
+      <div className="button-row">
+        <button type="button" className="button button-danger" disabled={busy} onClick={onConfirm}>
+          Resign
+        </button>
+        <button type="button" className="button" onClick={onKeep}>
+          Keep playing
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The finished table: places, and how a tie on points was settled. A table that ended because
+ * one player was left says so instead: that win compares no points or banked throws. Players
+ * who resigned are listed apart, with what they had recorded and without a place.
+ */
 function Results({ game }: { game: TableGame }) {
   const standings = game.yatzy.standings!;
+  const byResignation = wonByResignation(game.yatzy);
   const how = decidedBy(standings);
   const top = standings[0];
   const youFirst = (seats: TableSeat[]) => listNames(seats.map((seat) => nameAt(game, seat)).sort((a, b) => Number(b === 'You') - Number(a === 'You')));
   // Everyone level on points with the leader, and of those, who actually won (first place).
-  const level = standings.filter((s) => s.total === top.total).map((s) => s.seat);
+  const level = top ? standings.filter((s) => s.total === top.total).map((s) => s.seat) : [];
   const winners = standings.filter((s) => s.place === 1).map((s) => s.seat);
+  const left = resignedSeats(game.yatzy);
   return (
     <div className="yatzy-results">
-      <ol className="standings" aria-label="Final standings">
-        {standings.map((s) => (
-          <li key={s.seat} className={s.place === 1 ? 'standing standing-winner' : 'standing'}>
-            <span className="standing-place">{ordinal(s.place)}</span>
-            <span className="standing-name">{nameAt(game, s.seat)}</span>
-            <span className="standing-score">
-              {plural(s.total, 'point', 'points')} · {bankedThrows(s.tokens)}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {how === 'tokens' && (
+      {byResignation ? (
+        <p className="won-by-resignation">
+          {top
+            ? `${nameAt(game, top.seat)} ${top.seat === game.yourSeat ? 'win' : 'wins'} by resignation: the last player left at the table. Points and banked throws were not compared.`
+            : 'Everyone resigned, so this table has no winner.'}
+        </p>
+      ) : (
+        <ol className="standings" aria-label="Final standings">
+          {standings.map((s) => (
+            <li key={s.seat} className={s.place === 1 ? 'standing standing-winner' : 'standing'}>
+              <span className="standing-place">{ordinal(s.place)}</span>
+              <span className="standing-name">{nameAt(game, s.seat)}</span>
+              <span className="standing-score">
+                {plural(s.total, 'point', 'points')} · {bankedThrows(s.tokens)}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {!byResignation && how === 'tokens' && (
         <p className="tiebreak">
           {youFirst(level)} tied on {top.total} points. The most banked throws left decides: {nameAt(game, top.seat)} had{' '}
           {top.tokens}.
         </p>
       )}
-      {how === 'shared' &&
+      {!byResignation &&
+        how === 'shared' &&
         (level.length > winners.length ? (
           // More players were level on points than share the win: banked throws separated them.
           <p className="tiebreak">
@@ -514,6 +648,21 @@ function Results({ game }: { game: TableGame }) {
             {youFirst(winners)} tied on both points ({top.total}) and banked throws ({top.tokens}), so they share the win.
           </p>
         ))}
+      {left.length > 0 && (
+        <>
+          <p className="resigned-heading" id="resigned-heading">
+            Resigned, without a place:
+          </p>
+          <ul className="standings resigned-list" aria-labelledby="resigned-heading">
+            {left.map((seat) => (
+              <li key={seat} className="standing standing-resigned">
+                <span className="standing-name">{nameAt(game, seat)}</span>
+                <span className="standing-score">{plural(cardOf(game.yatzy, seat).total, 'point', 'points')} recorded</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </div>
   );
 }

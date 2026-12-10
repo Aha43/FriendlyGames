@@ -37,7 +37,9 @@ have already played, in the order they will take their turns after you. Everyone
 once and finds the table in their lobby. The server throws the dice: tap dice to keep them
 between throws, then press the throw button; pick a row to see what it would score and press
 *Score*. Scoring on your first or second throw banks two or one extra throws for a later turn,
-and unused ones break a tie. Finished tables are kept under *Yatzy results*, apart from the
+and unused ones break a tie. You can leave with *Resign from this table…* at any time: your
+recorded scores stay on the card, the others play on, and the last player left wins by
+resignation. Finished tables are kept under *Yatzy results*, apart from the
 chess tallies. Having shared a table, any two of its players can start a chess game with each
 other.
 

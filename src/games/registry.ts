@@ -32,7 +32,8 @@ export const GAME_TYPES: Record<GameType, GameTypeEntry> = {
 
 /** Table games (#86): two to four seated players and one ranking; shown by their own page. */
 export const TABLE_TYPES = {
-  yatzy: { label: 'Yatzy', schemaVersions: [1] as readonly number[] },
+  // Schema 2 is a table someone resigned from (#135, #136).
+  yatzy: { label: 'Yatzy', schemaVersions: [1, 2] as readonly number[] },
 } as const;
 export type TableType = keyof typeof TABLE_TYPES;
 

@@ -24,6 +24,10 @@ versions live in `package.json`; actual deployments are recorded separately in
   cancelled, with the reason, kept until you dismiss them (#134).
 - *Cancel invitation…* on a game from before challenges that is still waiting for a friend:
   the game, its saved opening and its link are removed and nothing is recorded as a loss (#134).
+- **Resign from a Yatzy table**, on or off your turn. You take no more turns, your recorded
+  scores stay on the card marked as resigned, and the others play on. When one player is left
+  the table ends and that player wins by resignation; the result then says so, compares no
+  points, and gives resigned players no place. A finished table can be deleted as before (#136).
 - Backend for resigning from a Yatzy table: the player leaves the turn order and keeps their
   recorded scores, the others play on, and the last player left wins. Not in the site yet. A
   site that has not been reloaded never shows such a table with a wrong turn or ranking: it

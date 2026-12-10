@@ -1,6 +1,6 @@
 // Finished Yatzy tables (#86): each with its own ranking. Kept apart from the per-opponent chess
 // tallies: a table has one result for everyone at it.
-import { decidedBy, listNames, ordinal, resultLine, seated } from '../games/yatzy';
+import { decidedBy, hasResigned, wonByResignation, listNames, ordinal, resultLine, seated } from '../games/yatzy';
 import type { TableResult } from '../shared/gameApi';
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -23,11 +23,13 @@ export default function YatzyHistory({ tables }: { tables: TableResult[] }) {
                 <time dateTime={table.finishedAt}>{dateFormat.format(new Date(table.finishedAt))}</time>
                 <span className="game-players">With {others}</span>
                 <span className={`game-result${won ? '' : ' game-result-loss'}`}>
-                  {won ? (decidedBy(standings) === 'shared' ? 'Shared win' : 'Won') : mine ? ordinal(mine.place) : ''}
+                  {/* A player who resigned has no place: never one made up from their partial score. */}
+                  {won ? (decidedBy(standings) === 'shared' ? 'Shared win' : 'Won') : mine ? ordinal(mine.place) : hasResigned(table.result.yatzy, table.yourSeat) ? 'Resigned' : ''}
                 </span>
                 <span className="game-ending">
                   {resultLine(game)}
-                  {mine ? ` · You scored ${mine.total}` : ''} · {table.result.yatzy.mode === 'forced' ? 'Forced' : 'Free'}
+                  {/* A win by resignation compared no points, so none are quoted for it. */}
+                  {mine && !wonByResignation(table.result.yatzy) ? ` · You scored ${mine.total}` : ''} · {table.result.yatzy.mode === 'forced' ? 'Forced' : 'Free'}
                 </span>
               </a>
             </li>

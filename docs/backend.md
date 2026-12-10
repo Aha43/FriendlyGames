@@ -803,6 +803,22 @@ Errors are `{ "error": { "code", "message", … } }`:
   - A site from before #134 has no challenge route: it opens *Your games* for a challenge link
     (checked with the v0.6.0 build in `make e2e-legacy`), where a signed-in guest finds nothing
     for a link challenge until they reload into the new site.
+- **Resigning from a Yatzy table (#136).** The site declares contract level 3 and reads schema
+  1 and 2 tables. *Resign from this table…* is offered to a player still playing, on or off
+  their turn, once `GET /contract` has said `yatzyResignation: true` (or on a table someone
+  already resigned from). It opens a confirmation that says what leaving means; only *Resign*
+  there sends `{ type: "resign" }`.
+  - A resigned player's table is read-only: no dice to keep, no throw, no score, no Resign.
+    Resigned seats carry a mark in the scorecard header and are named under the card; the
+    lobby says "You resigned. …’s turn".
+  - A table that ended with one player left says "… wins by resignation" and that points and
+    banked throws were not compared, with no standings list. Resigned players are listed
+    apart with their recorded points and no place, also in *Yatzy results* ("Resigned").
+  - An action whose answer was lost is kept with its request ID, as before. Because anyone may
+    resign at any time, a newer table no longer shows whether that action was saved. So when
+    the table has moved past it, the same request is sent once more by itself: the server
+    answers from what it saved, or `stale_revision` with the current table.
+  - *Delete game…* stays as it was: finished games only, any seated player, same warnings.
 - Player details (#113) need no endpoint of their own. Another player's details are drawn
   from the caller's own `GET /opponents?friends=1` answer (name, `connectedAt`,
   `sharedGames`, `lastSharedGameUpdatedAt`), so a player outside that list cannot be looked
