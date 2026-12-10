@@ -465,6 +465,24 @@ describe('other players’ invitations to the deleted address', () => {
     expect(await everywhere(arne.email)).toEqual([]);
   });
 
+  it('after someone else has joined through the link, a retry still gets that answer, with the started game', async () => {
+    const { arne, harald, legacy, waiting, link, open } = await invitations();
+    await deleteProfile(arne);
+    const friend = await newPlayer('William');
+    expect((await post(friend, `/invitations/redeem${N}`, { token: waiting.invitation.token })).status).toBe(200);
+    expect((await post(friend, `/challenges/link/accept${C}`, { token: open.link!.token })).status).toBe(200);
+    const games = async () => (await sql`select count(*)::int as n from games`)[0].n;
+    const before = await games();
+
+    const game = await post(harald, `/games${N}`, legacy);
+    expect(game.status).toBe(409);
+    expect(game.body.error).toMatchObject({ code: 'invitation_recipient_removed', game: { id: waiting.game.id, status: 'active' } });
+    const made = await post(harald, `/challenges${C}`, { requestId: open.requestId, ...link });
+    expect(made.status).toBe(409);
+    expect(made.body.error).toMatchObject({ code: 'invitation_recipient_removed', challenge: { id: open.challenge.id, state: 'started' } });
+    expect(await games()).toBe(before);
+  });
+
   it('once such an invitation is closed or its game deleted, a retry answers as it always did for that state', async () => {
     const { arne, harald, closed } = await invitations();
     await deleteProfile(arne);
@@ -521,7 +539,7 @@ describe('recovery after a lost answer', () => {
     for (const path of ['/me', `/games${N}`, `/profile/deletion${N}`, '/opponents']) expect((await get(arne, path)).status, path).toBe(401);
     expect((await post(arne, `/profile/deletion${N}`, { ...request, requestId: randomUUID() })).status).toBe(401);
     expect((await post(tablet, `/profile/deletion${N}`, request)).status).toBe(401);
-    expect((await call('POST', `/profile/deletion${N}`, { credential: 'B'.repeat(43), body: request })).status).toBe(401);
+    expect((await call('POST', `/profile/deletion${N}`, { credential: randomUUID().replaceAll('-', '') + 'unknown-device', body: request })).status).toBe(401);
     // What is stored is a hash of both together: neither the credential nor the request ID.
     const [row] = await sql`select encode(deletion_proof, 'hex') as proof from players where id = ${arne.id}`;
     expect(row.proof).toMatch(/^[0-9a-f]{64}$/);

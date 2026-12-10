@@ -28,6 +28,11 @@ versions live in `package.json`; actual deployments are recorded separately in
   scores stay on the card marked as resigned, and the others play on. When one player is left
   the table ends and that player wins by resignation; the result then says so, compares no
   points, and gives resigned players no place. A finished table can be deleted as before (#136).
+- Backend for **deleting your profile** (the site does not offer it yet). Your email, devices,
+  friends and invitations are removed and your ongoing games are resigned; games other players
+  keep show "Deleted player" in your place. Other players' invitations to your address keep
+  working with the address removed, and a host can make a new link for a pending challenge
+  (#137).
 - Backend for resigning from a Yatzy table: the player leaves the turn order and keeps their
   recorded scores, the others play on, and the last player left wins. Not in the site yet. A
   site that has not been reloaded never shows such a table with a wrong turn or ranking: it

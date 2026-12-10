@@ -265,7 +265,7 @@ A client that knows challenges sends `contract=2` next to `types=` on every requ
 declaration means level 1: every client up to v0.6.0. All challenge, notice and
 waiting-game-cancellation routes answer a level-1 caller `422 unsupported_game` with a reload
 message. `GET /contract` (no sign-in) says what the backend offers:
-`{ contract: { level: 3, challenges: true, yatzyResignation: true, legacyStarts: "allowed" | "refused" } }`.
+`{ contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, legacyStarts: "allowed" | "refused" } }`.
 A site on a backend from before challenges gets `404` there and keeps the old immediate start.
 Level 3 (#135) is a client that reads Yatzy tables with a resigned seat and may resign from a
 table; see [Resigning from a table](#resigning-from-a-table-135).
@@ -485,6 +485,109 @@ Rollout and rollback:
   are ignored by that function, so a late retry for a deleted game could create it again.
 - **A rollback does not restore deleted games.** Only the backup taken before a deletion holds
   them.
+
+## Deleting a profile (#137)
+
+A player can delete their own profile. Everything that identifies them or lets them in is
+removed. The games other players keep are not: the player row stays as an **anonymous record**
+under the same ID, shown as `{ id, displayName: "Deleted player", deleted: true }` (at a Yatzy
+table "Deleted player (seat N)", so that two of them can be told apart). The contract, with its
+review history, is in [#137](https://github.com/Aha43/FriendlyGames/issues/137) (version 3).
+The site does not offer it until #138.
+
+**Preview and confirmation**
+
+- `GET /profile/deletion` changes nothing and returns
+  `{ deletion: { impact, impactToken, irreversible: true } }`. `impact` lists, by kind:
+  `resigns` (active chess and Fischer Random games; the opponent wins by resignation),
+  `leavesTables` (active Yatzy tables, each with `effect: "others_play_on" | "last_player_wins"`
+  and the `winner` if it ends), `cancelsWaitingGames` (own games from before challenges that
+  nobody joined: removed, no result), `cancelsChallenges` (pending challenges: cancelled as
+  host, declined as guest, with who is `told`), `keeps.finishedGames` and
+  `removes: { connections, friendInvitations, devices }`. A table the player has already
+  resigned from is not listed and not touched.
+- `POST /profile/deletion { requestId, email, impactToken }` deletes. Checks, in order: a
+  repeat of a completed request (below); `401`; `422 email_required` or `email_mismatch` (the
+  player's own address, typed; compared trimmed and case-insensitively; a profile with no
+  address cannot be confirmed); then, under the locks, what would happen now is worked out
+  again, and if it is not what `impactToken` stands for nothing is written:
+  `409 impact_changed` carries the current `deletion` to show before asking again.
+  Success is `200 { deleted: true }`.
+- The typed email is compared and dropped. It is not logged, never part of a request address
+  and never stored.
+
+**What one transaction does**
+
+- Active chess and Fischer Random games are resigned (an ordinary resignation action in the
+  log); Yatzy tables are left by the resignation rule of #135.
+- The player's own waiting games are removed with their links. Pending challenges are closed
+  the usual way, with the usual notices, under no name.
+- In **other players' invitations to this address**, in every state, the address is removed
+  and the row is flagged (`recipient_removed_at`); nothing else changes and their links keep
+  working. The host's view of such a challenge has `recipientRemoved: true`. Addresses the
+  deleted player typed into their own retained invitation rows are blanked too.
+- Email, every device credential, friend connections, friend links made or accepted, notices,
+  request aliases and deleted-game tombstones are deleted. The row gets `deleted_at`, the
+  stored name `Deleted player <12 hex>` (never shown) and a random credential hash.
+- Afterwards the email and the name are free: entering that email is an unknown address
+  (`404 player_not_found`, nobody is signed up automatically), and a new profile made with it
+  is a new player with no tie to the old record. No live player may take a name beginning
+  "Deleted player" (`409 name_taken`).
+- A deleted player is offered nowhere (*Play with*, rematch, challenge, friend) and their old
+  ID authorizes nothing: a surviving seat lets nobody in.
+
+**Invitations whose address was removed**
+
+- A creation retry (`POST /games` or `POST /challenges` with the same `requestId`) that meets
+  such a row answers `409 invitation_recipient_removed` with the creator's existing `game` or
+  `challenge`. It creates nothing, makes no new link and compares no address, whatever address
+  the retry carries; it also answers so once someone else has joined through the link. A retry
+  of a different type or kind is still `request_id_reused`, and one for a closed challenge or
+  deleted game still answers `410` as before.
+- `GET /games/:id/invitation` for such a waiting game answers the same code, with `gameId`,
+  instead of an address: the creator makes a new link with the existing
+  `POST /games/:id/invitation`.
+- **`POST /challenges/:id/link`** (new) makes a new link for a pending challenge sent by link:
+  host only (`403 not_host`), `409 no_link` for a challenge by name, `challenge_started`,
+  `challenge_closed`, and `409 invitation_used` once someone has taken the seat. It replaces
+  the token only: it stores no address and keeps the flag. Renewal and acceptance are
+  serialized on the link row; whichever waits rereads it, so an old token that lost the race
+  is `404` and a renewal that lost is `invitation_used`.
+
+**Recovery after a lost answer.** A completed deletion stores
+`SHA-256(credential ‖ 0x00 ‖ requestId)` on the anonymous record for 24 hours. Only
+`POST /profile/deletion` reads it, before authentication: the same credential and `requestId`
+get `200 { deleted: true, duplicate: true }`. It lets nobody in anywhere else, and after 24
+hours the answer is the ordinary `401`. Expired proofs are cleared at the start of every
+`POST /profile/deletion`.
+
+**Order and concurrency**
+
+- Locks are taken in one order everywhere: **email → player → games → challenges** (games and
+  challenges in ID order). The email lock is an advisory lock on the normalized address
+  (`email_lock_key`): the deletion takes it exclusively; email entry and every write of an
+  invited address take it shared (invitation writes through a trigger, so any function version
+  does). After waiting, the deletion rereads credential, player and address and starts over if
+  the address changed.
+- **Caller guard.** Every writing transaction of an authenticated request first reads the
+  caller's row `FOR KEY SHARE` and answers `401` if the profile is deleted. A request queued
+  behind a deletion is therefore refused when it wakes, and one that got in first is seen by
+  the deletion (which then answers `impact_changed` if the preview no longer holds). It is
+  `KEY SHARE`, not `SHARE`, because challenge and friend-link creation later take
+  `FOR NO KEY UPDATE` on the same row for their caps: two requests holding `SHARE` would
+  deadlock on that upgrade. The deletion's `FOR UPDATE` conflicts with both.
+- Deleting a finished game and its preview recheck the caller after any wait: a seat that
+  survives the deletion does not authorize the queued request.
+- Triggers refuse any new tie to a deleted player (credential, seat, challenge seat,
+  connection, friend link, game or challenge of their own), whatever function version asks.
+  The current function answers these `404 opponent_not_found`.
+- A deadlock is retried up to three times, then `503 try_again`. None is expected:
+  `tests/backend/profile-deletion-races.test.ts` runs each pair of requests in both orders on
+  two connections, and checks that concurrent creation at the caps deadlocks nowhere.
+
+**Deployment and rollback.** Order and limits are in
+[docs/deployment.md](deployment.md#profile-deletion-137-order-and-rollback). `GET /contract`
+adds `profileDeletion: true`; the level stays 3.
 
 ## Actions, revisions and retries
 
@@ -730,6 +833,9 @@ Challenge routes (#133; all need `contract=2`, see "Challenges"):
 | `GET /notices` | | `200 { notices: [{ id, kind, createdAt, challengeId, type, mode, actor, reason }] }` |
 | `POST /notices/:id/acknowledge` | | `200 { acknowledged: true }` |
 | `POST /games/:id/cancel` | | `200 { cancelled: true, gameId }` (creator of a waiting chess-family game) |
+| `POST /challenges/:id/link` (#137) | | `200 { challenge, link: { token } }` (host of a pending challenge by link that nobody has taken) |
+| `GET /profile/deletion` (#137) | | `200 { deletion: { impact, impactToken, irreversible: true } }` |
+| `POST /profile/deletion` (#137) | `{ requestId, email, impactToken }` | `200 { deleted: true }`; a repeat within 24 hours `200 { deleted: true, duplicate: true }` |
 
 
 Errors are `{ "error": { "code", "message", … } }`:
@@ -740,11 +846,12 @@ Errors are `{ "error": { "code", "message", … } }`:
 | 401 | `unauthenticated` (missing or unknown credential) |
 | 403 | `not_creator`, `not_host` |
 | 404 | `not_found`, `player_not_found`, `game_not_found`, `invitation_not_found`, `friend_invitation_unavailable`, `friend_invitation_not_found`, `challenge_not_found`, `notice_not_found` |
-| 409 | `stale_revision` (includes `game`), `not_your_turn`, `not_started`, `not_finished`, `deletion_changed` (includes `deletion`), `game_finished`, `invitation_used`, `already_participant`, `request_id_reused`, `friend_invitation_limit` (includes `limit`), `friend_invitation_accepted`, `own_friend_invitation`, `challenge_closed`, `challenge_started`, `challenge_limit`, `host_cancels`, `own_challenge`, `rematch_exists`, `already_joined` (all #133) |
+| 409 | `stale_revision` (includes `game`), `not_your_turn`, `not_started`, `not_finished`, `deletion_changed` (includes `deletion`), `game_finished`, `invitation_used`, `already_participant`, `request_id_reused`, `friend_invitation_limit` (includes `limit`), `friend_invitation_accepted`, `own_friend_invitation`, `challenge_closed`, `challenge_started`, `challenge_limit`, `host_cancels`, `own_challenge`, `rematch_exists`, `already_joined` (all #133), `impact_changed` (includes `deletion`), `invitation_recipient_removed` (includes the creator's `game` or `challenge`, or `gameId`), `no_link` (all #137) |
 | 410 | `game_deleted` (a creation retry for a game that has been deleted, #93), `friend_invitation_expired` (a creation retry for a friend link that has expired, #110), `challenge_closed` (a creation retry for a challenge that was declined or cancelled, #133) |
 | 413 | `too_large` |
 | 500 | `internal` (a failure the API did not expect; includes `errorId`, eight hex digits that match the function's log line for it, #120; nothing else about the error) |
-| 422 | `illegal_move`, `illegal_castle`, `use_castle_action` (Chess960), `unsupported_game` (a game this server or client cannot read; also what a client that must be reloaded is told: a level-1 client on a challenge route, or a legacy start after the cutover, #133) |
+| 503 | `try_again` (a deadlock that three retries did not clear, #137) |
+| 422 | `email_required`, `email_mismatch` (confirming a profile deletion, #137), `illegal_move`, `illegal_castle`, `use_castle_action` (Chess960), `unsupported_game` (a game this server or client cannot read; also what a client that must be reloaded is told: a level-1 client on a challenge route, or a legacy start after the cutover, #133) |
 
 ## Web client
 
@@ -855,12 +962,12 @@ Migrations live in `supabase/migrations/`.
 
 | Table | Holds |
 |---|---|
-| `players` | id, display name, `credential_hash` (the first browser's; kept for compatibility with the previous function version, not used for authentication) |
+| `players` | id, display name, `credential_hash` (the first browser's; kept for compatibility with the previous function version, not used for authentication); `deleted_at` and, for 24 hours, the deletion proof on the anonymous record of a deleted profile (#137) |
 | `player_credentials` | one SHA-256 credential hash per browser that entered the player's email |
 | `player_contacts` | private email per player |
 | `games` | envelope: type, schema version, status, result, termination, revision, timestamps, `payload` (chess family: `{ initialFen, moves }`; Yatzy: `{ mode, players, log }`), `create_request_id`, `rematch_of` |
 | `game_participants` | game, player, seat (`white`/`black`, or `p1`–`p4` at a table; unique per game and per player) |
-| `game_invitations` | token hash, seat, invited email, redemption |
+| `game_invitations` | token hash, seat, invited email, redemption; `recipient_removed_at` when the invited address was removed because its player deleted their profile (#137) |
 | `game_actions` | every accepted move, castle, resignation, throw and score with request ID and resulting revision |
 | `deleted_game_requests` | creator and creation request ID of each deleted game, with the deletion time (#93); nothing else about the game |
 | `friend_invitations` | a friend link: creator, creation request ID, token hash, created and expiry times, who accepted and when (#110); no recipient |
@@ -868,7 +975,7 @@ Migrations live in `supabase/migrations/`.
 | `challenges` | a challenge: creator and request ID, type, options, the rematch source as asked, state, the game once started, or the record that its game was deleted (#133) |
 | `challenge_request_aliases` | the request ID of a player whose rematch request joined the other player's challenge |
 | `challenge_seats` | its seats in turn order: the seat in the game to be, the player (none for an open link seat), when they accepted |
-| `challenge_links` | the link of a challenge by email: token hash, the invited email (host only), who took it |
+| `challenge_links` | the link of a challenge by email: token hash, the invited email (host only), who took it; `recipient_removed_at` as above |
 | `player_notices` | a decline or cancellation to tell a player about, with the optional reason; deleted when acknowledged |
 | `api_settings` | one row: whether legacy immediate starts are `allowed` or `refused` (the owner's cutover) |
 
