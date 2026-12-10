@@ -30,7 +30,12 @@ async function inOrder(lockedId: string, first: () => Promise<ApiResponse>, seco
   let locked!: (pid: number) => void;
   const isLocked = new Promise<number>((resolve) => (locked = resolve));
   const holder = sql.begin(async (tx) => {
-    const [{ pid }] = await tx`select pg_backend_pid() as pid from ${tx(table)} where id = ${lockedId} for update`;
+    // A player's row is held as creation holds it (FOR NO KEY UPDATE), so that the caller guard's
+    // FOR KEY SHARE (#137) passes and the requests queue where they did before: on the cap lock.
+    const [{ pid }] =
+      table === 'players'
+        ? await tx`select pg_backend_pid() as pid from players where id = ${lockedId} for no key update`
+        : await tx`select pg_backend_pid() as pid from ${tx(table)} where id = ${lockedId} for update`;
     locked(pid as number);
     await held;
   });
@@ -205,11 +210,16 @@ describe('identical requests at the limit (review of #144)', () => {
   it('with 19 waiting, the same request sent twice is one challenge and both get it', async () => {
     const { host, guests: [guest] } = await table(1);
     for (let i = 0; i < 19; i++) await challenge(host, { friendPlayerId: guest.id });
-    // Deterministic: both wait for the host's row, in order; the second must find the first's challenge.
+    // Deterministic: both are queued on the host's row before either may go on. Each already
+    // holds the caller guard's FOR KEY SHARE (#137) and waits for the cap's FOR NO KEY UPDATE:
+    // with FOR SHARE as the guard, two such requests would deadlock here. Which of them is let
+    // through first is the database's choice; the other must find the challenge it made.
     const requestId = randomUUID();
     const body = { requestId, type: 'chess960', friendPlayerId: guest.id };
-    const [first, second] = await inOrder(host.id, () => post(host, `/challenges${C}`, body), () => post(host, `/challenges${C}`, body), 'players');
-    expect([first.status, second.status]).toEqual([201, 200]);
+    const both = await inOrder(host.id, () => post(host, `/challenges${C}`, body), () => post(host, `/challenges${C}`, body), 'players');
+    expect(both.map((r) => r.status).sort()).toEqual([200, 201]);
+    const first = both.find((r) => r.status === 201)!;
+    const second = both.find((r) => r.status === 200)!;
     expect(second.body).toEqual({ ...first.body, duplicate: true });
     expect(await sql`select count(*)::int as n from challenges where created_by = ${host.id} and state = 'pending'`).toEqual([{ n: 20 }]);
     // The limit itself still holds, for a request that really is another one.

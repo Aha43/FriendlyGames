@@ -118,6 +118,39 @@ Rollback: the function can return to `8d4e13c`; leave the migration in place. Fr
 connected only by invitation then leave *Play with* until rolled forward. Their connections,
 pending links and any games they started are kept.
 
+### Profile deletion (#137): order and rollback
+
+Backend first. The site that offers profile deletion (#138) must not merge before this backend
+is live. The current site is unaffected: nothing it calls changes.
+
+1. Merge the #137 PR: the site rebuilds unchanged (no site code in it).
+2. Run `make deploy-backend` from `main`: backup, migration
+   `20261210120000_profile_deletion.sql` (new columns, an advisory-lock function and triggers;
+   no row changes), then the function. The function needs the migration, so never deploy it
+   alone.
+   - The migration stops, changing nothing, if a player's name begins with "Deleted player"
+     (any case): it says how many. Rename them and run the deploy again.
+3. Verify: `/health` reports the new commit; `GET /contract` says `profileDeletion: true`; your
+   games and *Play with* look as before. Nothing can be tried by hand until #138 without
+   deleting a profile, so do not.
+
+Rollback: the function can return to the previous one; leave the migration in place.
+
+- **A deleted profile is not restored by any rollback**, and stays deleted under the previous
+  function: the triggers refuse every new tie to it whatever version asks.
+- The previous function shows such a record under its stored name, "Deleted player" followed
+  by twelve hex digits, never under the old name. It may still list the record as someone to
+  play with; choosing it fails with a `500` and creates nothing.
+- Its retry of an invitation whose address was removed answers `409 request_id_reused`
+  instead of `invitation_recipient_removed`; nothing is created.
+- It does not refuse new names beginning "Deleted player", and its email entry does not take
+  the email lock. Roll forward again rather than stay there.
+
+Backups: the dumps the deploy script wrote to `backups/` (`<timestamp>-schema.sql` and
+`-data.sql`) before a deletion still hold that profile. Deleting a profile does not erase it
+from them, and nothing in the app claims so. Whether to delete old dumps is the owner's
+decision; restoring one brings back whatever it holds.
+
 ### Deleting finished games (#93): order and rollback
 
 The site can go out first: it shows *Delete game* only when the backend marks a game

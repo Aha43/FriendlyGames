@@ -8,6 +8,7 @@ import {
   acknowledgeNotice,
   cancelChallenge,
   createChallenge,
+  renewChallengeLink,
   declineChallenge,
   declineChallengeLink,
   getChallenge,
@@ -16,6 +17,7 @@ import {
   previewChallengeLink,
 } from './challenges.ts';
 import { newErrorId, unexpectedErrorLine } from './diagnostics.ts';
+import { deleteProfile, previewProfileDeletion } from './profile.ts';
 import {
   adapterFor,
   clientReads,
@@ -36,7 +38,14 @@ export type Db = Sql | TransactionSql;
 export interface Player {
   id: string;
   displayName: string;
+  /** Present and true for a player who deleted their profile (#137): shown as "Deleted player". */
+  deleted?: true;
 }
+
+/** What a deleted player is called. Never their old name; their stored name is never shown. */
+export const DELETED_PLAYER = 'Deleted player';
+/** At a table two deleted players are told apart by where they sat, e.g. "Deleted player (seat 2)". */
+const deletedAt = (seat: Seat, table: boolean) => (table ? `${DELETED_PLAYER} (seat ${TABLE_SEATS.indexOf(seat as never) + 1})` : DELETED_PLAYER);
 
 export interface GameView {
   id: string;
@@ -152,12 +161,75 @@ function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
+// ---------- deleted players and lock order (#137) ----------
+//
+// One order for every transaction that takes more than one of these: the email lock, then the
+// caller's player row, then games, then challenges. A profile deletion takes the first two
+// exclusively (FOR UPDATE on the row); everything else takes them shared.
+
+export const UNAUTHENTICATED = () => new ApiError(401, 'unauthenticated', 'A valid device credential is required.');
+
+/** The lock that orders writes of an address against the deletion of the profile it belongs to. */
+export async function lockEmail(tx: TransactionSql, email: string, how: 'shared' | 'exclusive') {
+  if (how === 'exclusive') await tx`select pg_advisory_xact_lock(public.email_lock_key(${email}))`;
+  else await tx`select pg_advisory_xact_lock_shared(public.email_lock_key(${email}))`;
+}
+
+/**
+ * First thing in a writing transaction: the caller is still a player. FOR KEY SHARE waits for a
+ * profile deletion in progress (it holds FOR UPDATE) and then finds the player deleted; it does
+ * not conflict with the FOR NO KEY UPDATE that challenge and friend-invitation creation take on
+ * the same row afterwards. A request that was authenticated before a deletion and then waited is
+ * refused here: being a seat in a game is never enough, since a deleted player's seat survives.
+ */
+export async function guardCaller(tx: TransactionSql, playerId: string) {
+  const [row] = await tx`select deleted_at from players where id = ${playerId} for key share`;
+  if (!row || row.deleted_at !== null) throw UNAUTHENTICATED();
+}
+
+/**
+ * The database as one signed-in caller uses it: every transaction begins with the email lock
+ * (when the request names an address) and the caller guard, in that order.
+ */
+function guarded(sql: Sql, playerId: string, email: string | null = null): Sql {
+  return new Proxy(sql, {
+    get(target, prop, receiver) {
+      if (prop !== 'begin') return Reflect.get(target, prop, receiver);
+      return (...args: unknown[]) => {
+        const run = args[args.length - 1] as (tx: TransactionSql) => unknown;
+        const first = async (tx: TransactionSql) => {
+          if (email) await lockEmail(tx, email, 'shared');
+          await guardCaller(tx, playerId);
+          return run(tx);
+        };
+        return (target.begin as (...a: unknown[]) => unknown)(...args.slice(0, -1), first);
+      };
+    },
+  }) as Sql;
+}
+
+/** A read on a deleted player's behalf that was already under way is refused as well. */
+async function stillAPlayer(sql: Db, playerId: string) {
+  const [row] = await sql`select deleted_at from players where id = ${playerId}`;
+  if (!row || row.deleted_at !== null) throw UNAUTHENTICATED();
+}
+
+/** The database refused a new tie to a deleted player (the triggers of the #137 migration). */
+export const refusedDeletedPlayer = (error: unknown) => (error as { code?: string } | null)?.code === 'P0D01';
+const DEADLOCK = '40P01';
+const DEADLOCK_RETRIES = 3;
+
 export async function handleRequest(request: Request, sql: Sql, config: ApiConfig): Promise<Response> {
   const cors = corsHeaders(request, config);
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
-  const response = await route(request, sql, config);
-  for (const [name, value] of Object.entries(cors)) response.headers.set(name, value);
-  return response;
+  // A transaction the database ended as a deadlock victim wrote nothing: the request is run
+  // again from its start, a bounded number of times, and then sees what the other one committed.
+  let response: Response | null = null;
+  for (let attempt = 0; attempt <= DEADLOCK_RETRIES && !response; attempt++) {
+    response = await route(attempt < DEADLOCK_RETRIES ? request.clone() : request, sql, config, attempt === DEADLOCK_RETRIES);
+  }
+  for (const [name, value] of Object.entries(cors)) response!.headers.set(name, value);
+  return response!;
 }
 
 /** The request's path below the function, for routing and for the error log. Never throws. */
@@ -169,7 +241,8 @@ function pathOf(request: Request): string {
   }
 }
 
-async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Response> {
+async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt: boolean): Promise<Response | null> {
+  let sql = raw;
 
   try {
     const url = new URL(request.url);
@@ -180,7 +253,7 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
     const types = [...clientTypes(url), ...(level >= RESIGNATION_LEVEL ? [READS_RESIGNED_TABLES] : [])];
     const route = `${request.method} ${path.replace(/\/+$/, '') || '/'}`;
     const gameMatch = path.match(/^\/games\/([^/]+)(\/actions|\/invitation|\/rematch|\/deletion|\/cancel)?\/?$/);
-    const challengeMatch = path.match(/^\/challenges\/([0-9a-fA-F-]{36})(\/accept|\/decline|\/cancel)?\/?$/);
+    const challengeMatch = path.match(/^\/challenges\/([0-9a-fA-F-]{36})(\/accept|\/decline|\/cancel|\/link)?\/?$/);
     const noticeMatch = path.match(/^\/notices\/([^/]+)\/acknowledge\/?$/);
     // Everything about challenges is for clients that declared they know them.
     const challengesOnly = () => {
@@ -199,7 +272,9 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
     if (route === 'GET /contract') {
       // What this backend offers and whether the owner has cut over (#133). No sign-in: the site
       // reads it to choose how it starts games.
-      return json(200, { contract: { level: CONTRACT_LEVEL, challenges: true, yatzyResignation: true, legacyStarts: await legacyStarts(sql) } });
+      return json(200, {
+        contract: { level: CONTRACT_LEVEL, challenges: true, yatzyResignation: true, profileDeletion: true, legacyStarts: await legacyStarts(sql) },
+      });
     }
     if (route === 'POST /challenges/link/preview') {
       challengesOnly();
@@ -214,7 +289,16 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
       return json(200, { invitation: await previewFriendInvitation(sql, viewer, await readBody(request)) });
     }
 
+    if (route === 'POST /profile/deletion') {
+      // Authenticates itself: a repeat of the request that deleted the profile is recognised
+      // before its credential, which no longer works, is refused (#137).
+      return json(200, await deleteProfile(raw, request.headers.get('x-device-credential') ?? '', await readBody(request)));
+    }
+
     const player = await authenticate(sql, request);
+    // From here on every transaction begins by checking that the caller is still a player.
+    sql = guarded(raw, player.id);
+    if (route === 'GET /profile/deletion') return json(200, { deletion: await previewProfileDeletion(raw, player) });
     if (route === 'GET /me') return json(200, { player: await loadMe(sql, player.id) });
     if (route === 'GET /games') {
       const games = await loadViews(sql, player.id, types);
@@ -222,7 +306,8 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
     }
     if (route === 'POST /challenges') {
       challengesOnly();
-      const { status, body } = await createChallenge(sql, player, await readBody(request), types);
+      const asked = await readBody(request);
+      const { status, body } = await createChallenge(guarded(raw, player.id, namedEmail(asked)), player, asked, types);
       return json(status, body);
     }
     if (route === 'GET /challenges') {
@@ -246,6 +331,7 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
         return json(200, await declineChallenge(sql, player, id, await readBody(request), types));
       }
       if (step === '/cancel' && request.method === 'POST') return json(200, await cancelChallenge(sql, player, id, types));
+      if (step === '/link' && request.method === 'POST') return json(200, await renewChallengeLink(sql, player, id, types));
     }
     if (route === 'GET /notices') {
       challengesOnly();
@@ -275,7 +361,8 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
     const friendMatch = path.match(/^\/friend-invitations\/([^/]+)\/replacement\/?$/);
     if (friendMatch && request.method === 'POST') return json(200, await replaceFriendInvitation(sql, player, friendMatch[1]));
     if (route === 'POST /games') {
-      const { status, body } = await createGame(sql, player, await readBody(request), types);
+      const asked = await readBody(request);
+      const { status, body } = await createGame(guarded(raw, player.id, namedEmail(asked)), player, asked, types);
       return json(status, body);
     }
     if (route === 'POST /invitations/redeem') return json(200, await redeemInvitation(sql, player, await readBody(request), types));
@@ -291,7 +378,12 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
       return json(200, await deleteGame(sql, player, gameMatch[1], types, warnedPlayers(url)));
     }
     if (gameMatch && gameMatch[2] === '/deletion' && request.method === 'GET') {
-      return json(200, { deletion: await previewDeletion(sql, player, gameMatch[1], types) });
+      // Waits for a profile deletion in progress, like a write, and is refused after it.
+      await sql.begin(async () => undefined);
+      const deletion = await previewDeletion(sql, player, gameMatch[1], types);
+      // Nor for a player whose profile was deleted while this was read.
+      await stillAPlayer(raw, player.id);
+      return json(200, { deletion });
     }
     if (gameMatch && gameMatch[2] === '/rematch' && request.method === 'POST') {
       const { status, body } = await startRematch(sql, player, gameMatch[1], types);
@@ -311,6 +403,15 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
     if (error instanceof ApiError) {
       return json(error.status, { error: { code: error.code, message: error.message, ...error.details } });
     }
+    if ((error as { code?: string } | null)?.code === DEADLOCK) {
+      if (!lastAttempt) return null; // run again from the start
+      return json(503, { error: { code: 'try_again', message: 'Please try again.' } });
+    }
+    // The caller's own profile was deleted while this request waited, or it named a player whose
+    // profile was: the database refused the write. Answered as for any player that is not there.
+    if (refusedDeletedPlayer(error)) {
+      return json(404, { error: { code: 'opponent_not_found', message: NOT_AN_OPPONENT().message } });
+    }
     // Never log request bodies or headers: they carry device credentials and invitation tokens.
     // One line with the request's route pattern and the error's safe parts (#116); `errorId` in the
     // answer ties the two together, and shows that this handler, not the runtime, answered.
@@ -321,6 +422,11 @@ async function route(request: Request, sql: Sql, config: ApiConfig): Promise<Res
 }
 
 // ---------- input ----------
+
+/** The address a creation request names, for the email lock. Validated later, by the handler. */
+function namedEmail(body: Record<string, unknown>): string | null {
+  return typeof body.friendEmail === 'string' && body.friendEmail.trim() ? body.friendEmail : null;
+}
 
 async function readBody(request: Request): Promise<Record<string, unknown>> {
   const text = await request.text();
@@ -378,8 +484,17 @@ async function enterPlayer(sql: Sql, body: Record<string, unknown>) {
   // A name collision is only reported once this email is known not to have a player of its
   // own: a simultaneous sign-up with the same email and name may be what took the name (#76).
   let nameTaken = false;
+  // A live player is never called what a deleted one is shown as (#137).
+  if (displayName !== null && displayName.normalize('NFC').toLowerCase().startsWith(DELETED_PLAYER.toLowerCase())) {
+    throw new ApiError(409, 'name_taken', 'That name is already in use. Choose another.');
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
-    const existing = await addCredentialFor(sql, email, credentialHash);
+    // Ordered against a deletion of the profile this address belongs to: before it, this browser
+    // is signed in (and then signed out with the others); after it, the address is nobody's.
+    const existing = await sql.begin(async (tx) => {
+      await lockEmail(tx, email, 'shared');
+      return await addCredentialFor(tx, email, credentialHash);
+    });
     // An existing player keeps their own name, whatever this browser typed.
     if (existing) return { status: 200, body: { player: existing, deviceCredential, created: false } };
     if (displayName === null) {
@@ -391,6 +506,7 @@ async function enterPlayer(sql: Sql, body: Record<string, unknown>) {
     }
     try {
       const player = await sql.begin(async (tx) => {
+        await lockEmail(tx, email, 'shared');
         const [row] = await tx`
           insert into players (display_name, credential_hash)
           values (${displayName}, decode(${credentialHash}, 'hex'))
@@ -418,12 +534,13 @@ async function enterPlayer(sql: Sql, body: Record<string, unknown>) {
 }
 
 /** Gives the player with this email one more device credential; null if no player has the email. */
-async function addCredentialFor(sql: Sql, email: string, credentialHash: string) {
+async function addCredentialFor(sql: Db, email: string, credentialHash: string) {
   const [row] = await sql`
     with target as (
       select p.id, p.display_name, c.email
         from player_contacts c join players p on p.id = c.player_id
-       where lower(btrim(c.email)) = ${email}
+       where lower(btrim(c.email)) = ${email} and p.deleted_at is null
+         for key share of p
     ), issued as (
       insert into player_credentials (credential_hash, player_id)
       select decode(${credentialHash}, 'hex'), id from target
@@ -433,14 +550,14 @@ async function addCredentialFor(sql: Sql, email: string, credentialHash: string)
   return row ? { id: row.id as string, displayName: row.display_name as string, email: row.email as string } : null;
 }
 
-async function authenticate(sql: Sql, request: Request): Promise<Player> {
+export async function authenticate(sql: Db, request: Request): Promise<Player> {
   const credential = request.headers.get('x-device-credential') ?? '';
   if (!SECRET.test(credential)) throw new ApiError(401, 'unauthenticated', 'A valid device credential is required.');
   const [row] = await sql`
     select p.id, p.display_name
       from player_credentials c join players p on p.id = c.player_id
-     where c.credential_hash = decode(${await hashHex(credential)}, 'hex')`;
-  if (!row) throw new ApiError(401, 'unauthenticated', 'A valid device credential is required.');
+     where c.credential_hash = decode(${await hashHex(credential)}, 'hex') and p.deleted_at is null`;
+  if (!row) throw UNAUTHENTICATED();
   return { id: row.id, displayName: row.display_name };
 }
 
@@ -468,7 +585,7 @@ interface GameRow {
   updated_at: Date;
   created_by: string;
   your_seat: Seat;
-  participants: { seat: Seat; id: string; displayName: string }[];
+  participants: { seat: Seat; id: string; displayName: string; deleted: boolean }[];
   rematch_id: string | null;
 }
 
@@ -494,7 +611,10 @@ function playable(row: Record<string, unknown>, types: string[]): GameTypeAdapte
 function toView(row: GameRow, adapter: GameTypeAdapter): GameView {
   const players: GameView['players'] = adapter.family === 'chess' ? { white: null, black: null } : {};
   for (const p of [...row.participants].sort((a, b) => a.seat.localeCompare(b.seat))) {
-    players[p.seat] = { id: p.id, displayName: p.displayName };
+    // A deleted player keeps the seat as an anonymous record: never their old name (#137).
+    players[p.seat] = p.deleted
+      ? { id: p.id, displayName: deletedAt(p.seat, adapter.family === 'table'), deleted: true }
+      : { id: p.id, displayName: p.displayName };
   }
   return {
     id: row.id,
@@ -528,7 +648,8 @@ async function loadRows(
   return await sql<GameRow[]>`
     select g.id, g.game_type, g.schema_version, g.status, g.result, g.termination, g.revision, g.payload,
            g.created_at, g.updated_at, g.created_by, me.seat as your_seat,
-           (select json_agg(json_build_object('seat', p.seat, 'id', p.player_id, 'displayName', pl.display_name))
+           (select json_agg(json_build_object('seat', p.seat, 'id', p.player_id, 'displayName', pl.display_name,
+                                              'deleted', pl.deleted_at is not null))
               from game_participants p join players pl on pl.id = p.player_id
              where p.game_id = g.id) as participants,
            (select r.id from games r where r.rematch_of = g.id) as rematch_id
@@ -593,7 +714,7 @@ async function loadOpponents(sql: Db, playerId: string, withFriends: boolean) {
       join game_participants o on o.game_id = me.game_id and o.player_id <> me.player_id
       join players pl on pl.id = o.player_id
       join games g on g.id = me.game_id
-     where me.player_id = ${playerId}
+     where me.player_id = ${playerId} and pl.deleted_at is null -- nobody can play with a deleted player (#137)
      group by o.player_id, pl.display_name
      order by max(g.updated_at) desc, pl.display_name, o.player_id
      limit 500`;
@@ -644,7 +765,10 @@ export async function eligibleOpponents(tx: Db, playerId: string, others: string
       from player_connections c
      where (c.player_low = ${playerId} and c.player_high = any(${others}::uuid[]))
         or (c.player_high = ${playerId} and c.player_low = any(${others}::uuid[]))`;
-  return new Set(rows.map((r) => r.id));
+  // A player who deleted their profile still has seats in old games, and is nobody's opponent (#137).
+  const gone = await tx<{ id: string }[]>`select id from players where id = any(${others}::uuid[]) and deleted_at is not null`;
+  const deleted = new Set(gone.map((r) => r.id));
+  return new Set(rows.map((r) => r.id).filter((id) => !deleted.has(id)));
 }
 
 /** Who a new game is for: an email to invite (the original path) or a previous opponent (#72). */
@@ -719,7 +843,7 @@ async function createGame(sql: Sql, player: Player, body: Record<string, unknown
       // anything is modified, rather than answered with the wrong game.
       const [earlier] = await tx`
         select g.id, g.game_type, g.schema_version, lower(i.invited_email) as invited_email,
-               (i.game_id is not null) as has_invitation,
+               (i.game_id is not null) as has_invitation, i.recipient_removed_at,
                (select b.player_id from game_participants b where b.game_id = g.id and b.seat = 'black') as black_id
           from games g
           left join game_invitations i on i.game_id = g.id
@@ -728,10 +852,15 @@ async function createGame(sql: Sql, player: Player, body: Record<string, unknown
       const sameTarget = direct
         ? !earlier.has_invitation && earlier.black_id === target.playerId
         : earlier.has_invitation && earlier.invited_email === target.email;
-      if (earlier.game_type !== adapter.type || !sameTarget) throw REQUEST_ID_REUSED();
+      // The address this game was made for is no longer stored (#137), so this request cannot be
+      // told from one for another address. It is answered as neither: the creator is shown the
+      // game they have, nothing is created, and its link is left as it is.
+      const removed = !direct && earlier.has_invitation && earlier.recipient_removed_at !== null && earlier.game_type === adapter.type;
+      if (earlier.game_type !== adapter.type || (!sameTarget && !removed)) throw REQUEST_ID_REUSED();
       // Same type, but possibly a stored version this server or client cannot read: refuse before
       // touching its invitation, as POST /games/:id/invitation does.
       readable(earlier, types);
+      if (removed) return { gameId: earlier.id as string, token: null, duplicate: true, recipientRemoved: true };
       // The first response (and its token) may have been lost: issue a fresh link if still unused.
       // A direct game has no invitation to renew.
       return { gameId: earlier.id as string, token: direct ? null : await reissueInvitation(tx, earlier.id), duplicate: true };
@@ -750,6 +879,9 @@ async function createGame(sql: Sql, player: Player, body: Record<string, unknown
     return { gameId: game.id as string, token, duplicate: false };
   });
 
+  if ('recipientRemoved' in created) {
+    throw RECIPIENT_REMOVED('game', { game: await loadCreated(sql, player.id, created.gameId, types) });
+  }
   // Invitation tokens are only ever returned to the creator, for sharing by hand.
   return {
     status: created.duplicate ? 200 : 201,
@@ -760,6 +892,19 @@ async function createGame(sql: Sql, player: Player, body: Record<string, unknown
     },
   };
 }
+
+/**
+ * A creation request repeated after the address it named was removed from the stored invitation
+ * (#137). Neither "the same request" nor "a different one": the address cannot be compared any
+ * more. The creator is shown what they have and how to get a link for it, by asking.
+ */
+export const RECIPIENT_REMOVED = (what: 'game' | 'challenge', details: Record<string, unknown>) =>
+  new ApiError(
+    409,
+    'invitation_recipient_removed',
+    `The address for this invitation is no longer stored. The ${what} is still there: open it to copy its link or to make a new one.`,
+    details,
+  );
 
 export const REQUEST_ID_REUSED = () =>
   new ApiError(409, 'request_id_reused', 'This request ID was already used to create a different game.');
@@ -862,7 +1007,7 @@ async function reissueInvitation(tx: TransactionSql, gameId: string): Promise<st
 async function pendingInvitation(sql: Sql, player: Player, gameId: string, types: string[]) {
   if (!UUID.test(gameId)) throw new ApiError(404, 'game_not_found', 'Game not found.');
   const [game] = await sql`
-    select g.created_by, g.game_type, g.schema_version, i.invited_email, i.created_at, i.redeemed_by
+    select g.created_by, g.game_type, g.schema_version, i.invited_email, i.created_at, i.redeemed_by, i.recipient_removed_at
       from games g
       join game_participants me on me.game_id = g.id and me.player_id = ${player.id}
       left join game_invitations i on i.game_id = g.id
@@ -871,6 +1016,14 @@ async function pendingInvitation(sql: Sql, player: Player, gameId: string, types
   readable(game, types);
   if (game.created_by !== player.id) {
     throw new ApiError(403, 'not_creator', 'Only the player who created the game can see who was invited.');
+  }
+  if (game.invited_email !== null && !game.redeemed_by && game.recipient_removed_at !== null) {
+    // The link works as before; only the address is gone (#137). An error, so that a site from
+    // before this shows no address at all, as it does for any other refusal here.
+    throw new ApiError(409, 'invitation_recipient_removed', 'The address for this invitation is no longer stored. Its link works as before.', {
+      gameId,
+      recipientRemoved: true,
+    });
   }
   if (!game.invited_email || game.redeemed_by) {
     throw new ApiError(409, 'invitation_used', 'This game has no pending invitation.');
@@ -1122,7 +1275,7 @@ async function loadHistory(sql: Sql, playerId: string, asked: string[]): Promise
   const rows = await sql`
     select g.id, g.game_type, g.schema_version, g.payload, g.result, g.termination,
            g.updated_at as finished_at, me.seat as your_seat, g.created_by, ${ROSTER(sql)} as roster,
-           opp.player_id as opponent_id, pl.display_name as opponent_name
+           opp.player_id as opponent_id, pl.display_name as opponent_name, pl.deleted_at is not null as opponent_deleted
       from games g
       join game_participants me on me.game_id = g.id and me.player_id = ${playerId}
       join game_participants opp on opp.game_id = g.id and opp.player_id <> ${playerId}
@@ -1142,7 +1295,10 @@ async function loadHistory(sql: Sql, playerId: string, asked: string[]): Promise
     if (!entry) {
       entry = {
         gameType: row.game_type,
-        opponent: { id: row.opponent_id, displayName: row.opponent_name },
+        // Results against a player who deleted their profile stay, under no name of theirs (#137).
+        opponent: row.opponent_deleted
+          ? { id: row.opponent_id, displayName: DELETED_PLAYER, deleted: true }
+          : { id: row.opponent_id, displayName: row.opponent_name },
         wins: 0,
         draws: 0,
         losses: 0,
@@ -1390,6 +1546,7 @@ async function lastSharedWith(tx: Db, playerId: string, gameId: string): Promise
       from game_participants o
       join players p on p.id = o.player_id
      where o.game_id = ${gameId} and o.player_id <> ${playerId}
+       and p.deleted_at is null -- a deleted player is on nobody's list to begin with (#137)
        and not exists (
              select 1 from game_participants mine
                join game_participants theirs on theirs.game_id = mine.game_id and theirs.player_id = o.player_id

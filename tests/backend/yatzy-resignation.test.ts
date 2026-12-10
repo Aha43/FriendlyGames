@@ -255,6 +255,44 @@ describe('finishing the cards with a resigned seat', () => {
     expect(end).toMatchObject({ status: 'finished', termination: 'scorecards-complete' });
     expect(end.yatzy).toMatchObject({ winners: ['p1', 'p2'], resigned: ['p3'], endedBy: 'scorecards' });
   });
+
+  it('a profile deletion from that seat is previewed as what it is: the table ends on the cards, with those winners (#137, review of 603344f)', async () => {
+    const players = await friends(2);
+    const [p1, p2, p3] = players;
+    const saved = await storedTable(players, play(untilLastRound(3), [...turn('yatzy'), ...turn('yatzy')]));
+    const previewed = (await call('GET', `/profile/deletion${NEW}`, { credential: p3.credential })).body.deletion;
+    const named = (p: TestPlayer) => ({ displayName: p.name });
+    expect(previewed.impact.leavesTables).toEqual([
+      { gameId: saved.id, type: 'yatzy', mode: 'free', others: [named(p1), named(p2)], effect: 'ends_by_scorecards', winner: null, winners: [named(p1), named(p2)] },
+    ]);
+    const deleted = await call('POST', `/profile/deletion${NEW}`, {
+      credential: p3.credential,
+      body: { requestId: randomUUID(), email: p3.email, impactToken: previewed.impactToken },
+    });
+    expect(deleted).toMatchObject({ status: 200, body: { deleted: true } });
+    const end = (await read(p1, saved.id)).body.game;
+    expect(end).toMatchObject({ status: 'finished', result: 'scored', termination: 'scorecards-complete' });
+    expect(end.yatzy).toMatchObject({ winners: ['p1', 'p2'], resigned: ['p3'], endedBy: 'scorecards' });
+  });
+
+  it('a score that fills the last other card changes what a deletion would do: the earlier confirmation is refused (#137)', async () => {
+    const players = await friends(2);
+    const [, p2, p3] = players;
+    // p1's card is full; p2 and p3 each have their last row to score.
+    const saved = await storedTable(players, play(untilLastRound(3), turn('yatzy')));
+    const before = (await call('GET', `/profile/deletion${NEW}`, { credential: p3.credential })).body.deletion;
+    expect(before.impact.leavesTables).toMatchObject([{ gameId: saved.id, effect: 'others_play_on', winner: null, winners: null }]);
+    const thrown = await throwDice(p2, saved.id, saved.revision);
+    expect((await score(p2, saved.id, thrown.body.game.revision, 'yatzy')).status).toBe(200);
+    const refused = await call('POST', `/profile/deletion${NEW}`, {
+      credential: p3.credential,
+      body: { requestId: randomUUID(), email: p3.email, impactToken: before.impactToken },
+    });
+    expect(refused.status).toBe(409);
+    expect(refused.body.error.code).toBe('impact_changed');
+    expect(refused.body.error.deletion.impact.leavesTables).toMatchObject([{ gameId: saved.id, effect: 'ends_by_scorecards', winner: null }]);
+    expect((await read(p3, saved.id)).body.game).toMatchObject({ status: 'active', turn: 'p3' });
+  });
 });
 
 describe('a table saved before resignations existed', () => {
