@@ -12,6 +12,7 @@ import {
   loadView,
   newSecret,
   NOT_AN_OPPONENT,
+  RECIPIENT_REMOVED,
   REQUEST_ID_REUSED,
   requireEmail,
   SECRET,
@@ -35,6 +36,8 @@ interface SeatRow {
   seat: string;
   playerId: string | null;
   displayName: string | null;
+  /** This seat's player has deleted their profile (#137): shown as "Deleted player". */
+  deleted?: boolean;
   accepted: boolean;
 }
 
@@ -57,6 +60,8 @@ interface ChallengeRow {
   has_link: boolean;
   invited_email: string | null;
   claimed_by: string | null;
+  /** Set when the invited address was removed because its player deleted their profile (#137). */
+  recipient_removed_at: Date | null;
 }
 
 export interface ChallengeView {
@@ -80,6 +85,11 @@ export interface ChallengeView {
   gameId: string | null;
   /** Host only, while the link's seat is open: the address typed when inviting. */
   invitedEmail?: string;
+  /**
+   * Host only (#137): the address typed when inviting is no longer stored, because the player it
+   * belonged to deleted their profile. The link itself works as before.
+   */
+  recipientRemoved?: true;
 }
 
 const NOT_FOUND = () => new ApiError(404, 'challenge_not_found', 'Challenge not found.');
@@ -89,18 +99,19 @@ const STARTED = (challenge: ChallengeView, game: GameView) =>
   new ApiError(409, 'challenge_started', 'Everyone accepted: the game has started.', { challenge, game });
 
 /** One challenge with its seats and link; `lock` holds the row until the transaction ends. */
-async function readChallenge(tx: Sql | TransactionSql, id: string, lock: boolean): Promise<ChallengeRow | null> {
+export async function readChallenge(tx: Sql | TransactionSql, id: string, lock: boolean): Promise<ChallengeRow | null> {
   if (!UUID.test(id)) return null;
   // The lock is taken first, on the row alone, so every transition of one challenge is ordered.
   if (lock) await tx`select 1 from challenges where id = ${id} for update`;
   const [row] = await tx<ChallengeRow[]>`
     select c.*,
            (select json_agg(json_build_object('position', s.position, 'seat', s.seat, 'playerId', s.player_id,
-                                              'displayName', p.display_name, 'accepted', s.accepted_at is not null)
+                                              'displayName', case when p.deleted_at is null then p.display_name else 'Deleted player' end,
+                                              'deleted', p.deleted_at is not null, 'accepted', s.accepted_at is not null)
                             order by s.position)
               from challenge_seats s left join players p on p.id = s.player_id
              where s.challenge_id = c.id) as seats,
-           (l.challenge_id is not null) as has_link, l.invited_email, l.claimed_by
+           (l.challenge_id is not null) as has_link, l.invited_email, l.claimed_by, l.recipient_removed_at
       from challenges c left join challenge_links l on l.challenge_id = c.id
      where c.id = ${id}`;
   return row ?? null;
@@ -108,7 +119,9 @@ async function readChallenge(tx: Sql | TransactionSql, id: string, lock: boolean
 
 const seatOf = (row: ChallengeRow, playerId: string) => (row.seats ?? []).find((s) => s.playerId === playerId) ?? null;
 
-function toView(row: ChallengeRow, viewerId: string): ChallengeView {
+const shownPlayer = (s: SeatRow): Player => ({ id: s.playerId!, displayName: s.displayName!, ...(s.deleted ? { deleted: true as const } : {}) });
+
+export function toView(row: ChallengeRow, viewerId: string): ChallengeView {
   const seats = row.seats ?? [];
   const response = (s: SeatRow) => (s.position === 0 ? ('host' as const) : s.accepted ? ('accepted' as const) : ('pending' as const));
   const host = seats.find((s) => s.position === 0)!;
@@ -123,17 +136,18 @@ function toView(row: ChallengeRow, viewerId: string): ChallengeView {
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
     rematchOf: row.rematch_of,
-    host: { id: host.playerId!, displayName: host.displayName! },
+    host: shownPlayer(host),
     seats: seats.map((s) => ({
       position: s.position,
       seat: s.seat,
-      player: s.playerId ? { id: s.playerId, displayName: s.displayName! } : null,
+      player: s.playerId ? shownPlayer(s) : null,
       response: response(s),
     })),
     yourResponse: response(mine),
     awaiting: seats.filter((s) => s.position !== 0 && !s.accepted).length,
     gameId: row.game_id,
     ...(viewerId === row.created_by && openLink && row.invited_email ? { invitedEmail: row.invited_email } : {}),
+    ...(viewerId === row.created_by && row.has_link && row.recipient_removed_at ? { recipientRemoved: true as const } : {}),
   };
 }
 
@@ -223,7 +237,8 @@ function sameRequest(earlier: ChallengeRow, asked: Target | { via: 'rematch'; re
   if (earlier.created_by !== playerId) return false;
   const target = asked as Target;
   if (earlier.game_type !== target.adapter.type || (earlier.options?.mode ?? null) !== target.mode) return false;
-  if (target.via === 'email') return earlier.has_link && earlier.invited_email?.toLowerCase() === target.email;
+  // An address that was removed (#137) cannot be compared: `recover` answers that case itself.
+  if (target.via === 'email') return earlier.has_link && (earlier.recipient_removed_at !== null || earlier.invited_email?.toLowerCase() === target.email);
   const roster = (earlier.seats ?? []).map((s) => s.playerId).join();
   return roster === [playerId, ...target.guests].join();
 }
@@ -269,6 +284,12 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
         throw new ApiError(410, 'challenge_closed', 'This challenge was declined or cancelled. Start a new one if you still want to play.', {
           challenge: toView(earlier, player.id),
         });
+      }
+      // The address this challenge was made for is no longer stored (#137), so this request
+      // cannot be told from one for another address. It is answered as neither: the host is
+      // shown the challenge they have, nothing is created, and its link is left as it is.
+      if (earlier.recipient_removed_at !== null && earlier.options?.via === 'email') {
+        throw RECIPIENT_REMOVED('challenge', { challenge: toView(earlier, player.id) });
       }
       // The first answer (and its link) may have been lost: a fresh link while nobody has taken it.
       let token: string | null = null;
@@ -509,7 +530,7 @@ export function reasonOf(body: Record<string, unknown>): { preset: string | null
 }
 
 /** End a pending challenge without a game. `how` says who may and what it is called. */
-async function close(
+export async function close(
   tx: TransactionSql,
   row: ChallengeRow,
   player: Player,
@@ -636,12 +657,38 @@ export async function declineChallengeLink(sql: Sql, player: Player, body: Recor
   return await getChallenge(sql, player, id, types);
 }
 
+/**
+ * A new link for the host's pending challenge (#137): the explicit way to get one again, on any
+ * of the host's devices. The link it replaces stops working. Only while the link's seat is open,
+ * and ordered against an acceptance by the challenge's lock: an answer that was waiting with the
+ * old link finds it replaced (`claimable` reads the link again once it holds the lock), and a
+ * renewal that waited behind an acceptance finds the seat taken. An address that was removed
+ * stays removed: only the token changes.
+ */
+export async function renewChallengeLink(sql: Sql, player: Player, id: string, types: string[]) {
+  const token = await sql.begin(async (tx) => {
+    const row = forParticipant(await readChallenge(tx, id, true), player, types);
+    if (row.created_by !== player.id) throw new ApiError(403, 'not_host', 'Only the player who sent the challenge can make a new link for it.');
+    if (!row.has_link) throw new ApiError(409, 'no_link', 'This challenge was sent to players by name: it has no link.');
+    if (row.state === 'started') throw STARTED(toView(row, player.id), await loadView(tx, player.id, row.game_id!, types));
+    if (row.state !== 'pending') throw CLOSED(toView(row, player.id));
+    // Read under the lock: whether someone has answered through the link while this waited.
+    const [link] = await tx`select claimed_by from challenge_links where challenge_id = ${row.id} for update`;
+    if (!link || link.claimed_by !== null) throw new ApiError(409, 'invitation_used', 'Your friend has already answered through the link.');
+    const fresh = newSecret();
+    await tx`update challenge_links set token_hash = decode(${await hashHex(fresh)}, 'hex') where challenge_id = ${row.id}`;
+    return fresh;
+  });
+  const row = forParticipant(await readChallenge(sql, id, false), player, types);
+  return { challenge: toView(row, player.id), link: { token } };
+}
+
 // ---------- notices ----------
 
 export async function listNotices(sql: Sql, player: Player) {
   const rows = await sql`
     select n.id, n.kind, n.created_at, n.challenge_id, n.reason_preset, n.reason_text, c.game_type, c.options->>'mode' as mode,
-           a.display_name as actor_name
+           case when a.deleted_at is null then a.display_name else 'Deleted player' end as actor_name
       from player_notices n
       join challenges c on c.id = n.challenge_id
       left join players a on a.id = n.actor_id

@@ -116,7 +116,7 @@ describe('the challenge migration', () => {
         expect(await tx`select key, value from api_settings`).toEqual([{ key: 'legacy_starts', value: 'allowed' }]);
         expect((await tx`select (select count(*) from challenges)::int as c, (select count(*) from challenge_seats)::int as s,
                                 (select count(*) from challenge_links)::int as l, (select count(*) from player_notices)::int as n`)[0]).toEqual({ c: 0, s: 0, l: 0, n: 0 });
-        expect((await now('GET', '/contract')).body).toEqual({ contract: { level: 3, challenges: true, yatzyResignation: true, legacyStarts: 'allowed' } });
+        expect((await now('GET', '/contract')).body).toEqual({ contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, legacyStarts: 'allowed' } });
 
         // Old site on the new backend: every answer about the existing records is what it was.
         expect(await now('GET', `/games?${OLD}`, { credential: arne.credential })).toEqual(gamesBefore);
