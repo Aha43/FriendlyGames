@@ -10,7 +10,12 @@ import { adapterFor, type Seat } from './gameTypes.ts';
 const PROOF_HOURS = 24;
 const ATTEMPTS = 3;
 
-type TableEffect = 'others_play_on' | 'last_player_wins';
+/**
+ * What leaving a Yatzy table does, by the resignation rules: the others play on; the one player
+ * left wins by resignation; or, when every remaining card is already full, the table ends on the
+ * scorecards and those with the best one win.
+ */
+type TableEffect = 'others_play_on' | 'last_player_wins' | 'ends_by_scorecards';
 interface Named {
   displayName: string;
 }
@@ -19,7 +24,17 @@ export interface DeletionImpact {
   /** Active chess and Fischer Random games: the opponent wins each by resignation. */
   resigns: { gameId: string; type: string; opponent: Named | null }[];
   /** Active Yatzy tables the player has not already resigned from. */
-  leavesTables: { gameId: string; type: string; mode: string | null; others: Named[]; effect: TableEffect; winner: Named | null }[];
+  leavesTables: {
+    gameId: string;
+    type: string;
+    mode: string | null;
+    others: Named[];
+    effect: TableEffect;
+    /** The one player left, when `effect` is `last_player_wins`. */
+    winner: Named | null;
+    /** Everyone who wins when the table ends either way (several on equal cards); null while it goes on. */
+    winners: Named[] | null;
+  }[];
   /** The player's own games from before challenges that nobody joined: removed, no result. */
   cancelsWaitingGames: { gameId: string; type: string }[];
   /** Pending challenges: cancelled as host, declined as guest; `told` get the usual notice. */
@@ -71,6 +86,11 @@ async function plan(tx: Db, playerId: string): Promise<Plan> {
     removes: { connections: 0, friendInvitations: 0, devices: 0 },
   };
   const acted: ActiveGame[] = [];
+  // The material part, by player ID: which games and challenges are affected, how, and for whom.
+  // A move that changes none of that changes nothing here; a new game, an ended one, a table that
+  // would now end, another winner, or someone else to be told, does.
+  const material: string[] = [];
+  const ids = (players: { playerId: string | null }[]) => players.map((p) => p.playerId).sort().join(',');
   for (const game of games) {
     const adapter = adapterFor(game.game_type, game.schema_version);
     // A game no adapter reads cannot be resigned by rule, and is never guessed at.
@@ -79,23 +99,39 @@ async function plan(tx: Db, playerId: string): Promise<Plan> {
     if (game.status === 'waiting') {
       // Only its creator is seated. (Joined, it is active.)
       impact.cancelsWaitingGames.push({ gameId: game.id, type: game.game_type });
+      material.push(`waiting:${game.id}`);
     } else if (adapter.family === 'chess') {
       impact.resigns.push({ gameId: game.id, type: game.game_type, opponent: others[0] ? shown(others[0]) : null });
+      material.push(`resign:${game.id}:${ids(others)}`);
     } else {
       const view = adapter.view(game.payload).yatzy as { mode?: string; resigned?: Seat[] };
       const resigned = view.resigned ?? [];
       // Already out of this table: nothing more happens to it, and it is not part of the impact.
       if (resigned.includes(game.seat)) continue;
       const remaining = others.filter((p) => !resigned.includes(p.seat));
-      const last = remaining.length === 1;
+      // Not guessed from who is left: the rules are asked what this resignation does. It ends the
+      // table when one player remains, and also when every remaining card is already full.
+      const left = adapter.resign!(game.payload, game.seat);
+      if ('error' in left) throw new ApiError(left.error.status, left.error.code, left.error.message);
+      let effect: TableEffect = 'others_play_on';
+      let winners: typeof remaining | null = null;
+      if (left.outcome) {
+        const after = adapterFor(game.game_type, left.schemaVersion ?? game.schema_version);
+        if (!after) throw UNSUPPORTED();
+        const seats = (after.view(left.payload).yatzy as { winners?: Seat[] | null }).winners ?? [];
+        winners = remaining.filter((p) => seats.includes(p.seat));
+        effect = left.outcome.termination === 'resignation' ? 'last_player_wins' : 'ends_by_scorecards';
+      }
       impact.leavesTables.push({
         gameId: game.id,
         type: game.game_type,
         mode: view.mode ?? null,
         others: remaining.map(shown),
-        effect: last ? 'last_player_wins' : 'others_play_on',
-        winner: last ? shown(remaining[0]) : null,
+        effect,
+        winner: effect === 'last_player_wins' && winners?.[0] ? shown(winners[0]) : null,
+        winners: winners ? winners.map(shown) : null,
       });
+      material.push(`table:${game.id}:${effect}:${ids(remaining)}:${winners ? ids(winners) : '-'}`);
     }
     acted.push(game);
   }
@@ -118,6 +154,7 @@ async function plan(tx: Db, playerId: string): Promise<Plan> {
       role: host ? 'host' : 'guest',
       told: told.map((s) => ({ displayName: s.displayName! })),
     });
+    material.push(`challenge:${id}:${host ? 'host' : 'guest'}:${ids(told)}`);
   }
 
   const [counts] = await tx`
@@ -129,15 +166,7 @@ async function plan(tx: Db, playerId: string): Promise<Plan> {
   impact.keeps.finishedGames = counts.finished;
   impact.removes = { connections: counts.connections, friendInvitations: counts.invitations, devices: counts.devices };
 
-  // The material part: which games and challenges are affected, and how. A move in one of them
-  // changes nothing here; a new game, an ended one, or a table that would now end, does.
-  const material = [
-    ...impact.resigns.map((r) => `resign:${r.gameId}`),
-    ...impact.leavesTables.map((t) => `table:${t.gameId}:${t.effect}`),
-    ...impact.cancelsWaitingGames.map((w) => `waiting:${w.gameId}`),
-    ...impact.cancelsChallenges.map((c) => `challenge:${c.challengeId}:${c.role}`),
-  ].sort();
-  return { impact, token: await hashHex(`profile-deletion:${playerId}:${material.join('|')}`), games: acted, challengeIds: pending.map((p) => p.id) };
+  return { impact, token: await hashHex(`profile-deletion:${playerId}:${material.sort().join('|')}`), games: acted, challengeIds: pending.map((p) => p.id) };
 }
 
 const preview = (p: Plan) => ({ impact: p.impact, impactToken: p.token, irreversible: true as const });

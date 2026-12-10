@@ -59,8 +59,8 @@ describe('the contract and the preview', () => {
     // The table already resigned from is not there at all.
     expect(byId(impact.leavesTables)).toEqual(
       byId([
-        { gameId: three.id, type: 'yatzy', mode: 'free', others: [{ displayName: harald.name }, { displayName: ingrid.name }], effect: 'others_play_on', winner: null },
-        { gameId: two.id, type: 'yatzy', mode: 'forced', others: [{ displayName: william.name }], effect: 'last_player_wins', winner: { displayName: william.name } },
+        { gameId: three.id, type: 'yatzy', mode: 'free', others: [{ displayName: harald.name }, { displayName: ingrid.name }], effect: 'others_play_on', winner: null, winners: null },
+        { gameId: two.id, type: 'yatzy', mode: 'forced', others: [{ displayName: william.name }], effect: 'last_player_wins', winner: { displayName: william.name }, winners: [{ displayName: william.name }] },
       ]),
     );
     expect(impact.cancelsWaitingGames).toEqual([{ gameId: waiting.body.game.id, type: 'chess' }]);
@@ -125,6 +125,27 @@ describe('the confirmation', () => {
     const again = { ...confirmed, requestId: randomUUID(), impactToken: refused.body.error.deletion.impactToken };
     await post(harald, `/challenges/${arrived.challenge.id}/cancel${C}`);
     expect((await post(arne, `/profile/deletion${N}`, again)).body.error.code).toBe('impact_changed');
+    // Someone else to be told is a change too (review of 603344f): as a guest at a table for
+    // three, the player looked while only the host would get a notice; then the other guest accepted.
+    const ingrid = await newPlayer('Ingrid');
+    for (const friend of [arne, ingrid]) await connect(harald, friend);
+    const forThree = await challenge(harald, { type: 'yatzy', mode: 'free', friendPlayerIds: [arne.id, ingrid.id] });
+    const looked = await deletion(arne);
+    expect((await preview(arne)).impact.cancelsChallenges).toEqual([
+      { challengeId: forThree.challenge.id, type: 'yatzy', role: 'guest', told: [{ displayName: harald.name }] },
+    ]);
+    expect((await post(ingrid, `/challenges/${forThree.challenge.id}/accept${C}`)).body).toMatchObject({ challenge: { state: 'pending' }, game: null });
+    const untold = await fingerprint([arne.id, harald.id, ingrid.id]);
+    const changed = await post(arne, `/profile/deletion${N}`, looked);
+    expect(changed.status).toBe(409);
+    expect(changed.body.error.code).toBe('impact_changed');
+    expect(changed.body.error.deletion.impactToken).not.toBe(looked.impactToken);
+    expect(changed.body.error.deletion.impact.cancelsChallenges).toEqual([
+      { challengeId: forThree.challenge.id, type: 'yatzy', role: 'guest', told: [{ displayName: harald.name }, { displayName: ingrid.name }] },
+    ]);
+    expect(await fingerprint([arne.id, harald.id, ingrid.id])).toEqual(untold);
+    expect((await get(ingrid, `/notices${C}`)).body.notices).toEqual([]);
+    await post(harald, `/challenges/${forThree.challenge.id}/cancel${C}`);
     // A move in a game is not a change of impact.
     const game = await legacyGame(arne, harald);
     const withGame = await deletion(arne);

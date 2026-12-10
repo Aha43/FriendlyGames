@@ -500,8 +500,9 @@ The site does not offer it until #138.
 - `GET /profile/deletion` changes nothing and returns
   `{ deletion: { impact, impactToken, irreversible: true } }`. `impact` lists, by kind:
   `resigns` (active chess and Fischer Random games; the opponent wins by resignation),
-  `leavesTables` (active Yatzy tables, each with `effect: "others_play_on" | "last_player_wins"`
-  and the `winner` if it ends), `cancelsWaitingGames` (own games from before challenges that
+  `leavesTables` (active Yatzy tables, each with the `effect` the resignation rules give:
+  `"others_play_on"`, `"last_player_wins"` with that `winner`, or `"ends_by_scorecards"` when
+  every remaining card is already full; `winners` names everyone who wins when the table ends), `cancelsWaitingGames` (own games from before challenges that
   nobody joined: removed, no result), `cancelsChallenges` (pending challenges: cancelled as
   host, declined as guest, with who is `told`), `keeps.finishedGames` and
   `removes: { connections, friendInvitations, devices }`. A table the player has already
@@ -512,6 +513,9 @@ The site does not offer it until #138.
   address cannot be confirmed); then, under the locks, what would happen now is worked out
   again, and if it is not what `impactToken` stands for nothing is written:
   `409 impact_changed` carries the current `deletion` to show before asking again.
+  The token stands for which games, tables and challenges are affected, how each table ends
+  and for whom, and, by player ID, who the opponents, remaining players, winners and notice
+  recipients are. A move that changes none of that does not invalidate it.
   Success is `200 { deleted: true }`.
 - The typed email is compared and dropped. It is not logged, never part of a request address
   and never stored.
