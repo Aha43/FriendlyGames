@@ -277,7 +277,7 @@ describe('finishing the cards with a resigned seat', () => {
 
   it('a score that fills the last other card changes what a deletion would do: the earlier confirmation is refused (#137)', async () => {
     const players = await friends(2);
-    const [p1, p2, p3] = players;
+    const [, p2, p3] = players;
     // p1's card is full; p2 and p3 each have their last row to score.
     const saved = await storedTable(players, play(untilLastRound(3), turn('yatzy')));
     const before = (await call('GET', `/profile/deletion${NEW}`, { credential: p3.credential })).body.deletion;
