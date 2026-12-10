@@ -535,7 +535,7 @@ describe('resigning from the table', () => {
     );
     // Nothing else can be done meanwhile: no throw, and no second resignation.
     expect(screen.getByRole('button', { name: 'Throw the dice' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Resign from this table…' })).toBeDisabled();
+    expect(within(confirmation()).getByRole('button', { name: 'Resign' })).toBeDisabled();
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(submit).toHaveBeenCalledTimes(2);
     expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
@@ -565,7 +565,7 @@ describe('resigning from the table', () => {
     // It had not been saved: the player is told, is still at the table, and may resign again.
     expect(await screen.findByText('The table changed before that was saved. Here’s the latest.')).toBeInTheDocument();
     expect(screen.queryByText(/You resigned from this table/)).not.toBeInTheDocument();
-    expect(await resignButton()).toBeEnabled();
+    await waitFor(() => expect(within(confirmation()).getByRole('button', { name: 'Resign' })).toBeEnabled());
     expect(die(1)).toHaveAccessibleName('Die 1: 6');
   });
 

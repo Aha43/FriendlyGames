@@ -426,10 +426,9 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
             discardsDice={myTurn && thrown}
             onAsk={() => setConfirmingResign(true)}
             onKeep={() => setConfirmingResign(false)}
-            onConfirm={() => {
-              setConfirmingResign(false);
-              act({ type: 'resign' });
-            }}
+            // The confirmation stays where it is until the answer has come: a second press in a
+            // hurry then lands on its disabled button, not on whatever would move up into its place.
+            onConfirm={() => act({ type: 'resign' })}
           />
         )}
 
@@ -585,7 +584,7 @@ function ResignTable({
         <button type="button" className="button button-danger" disabled={busy} onClick={onConfirm}>
           Resign
         </button>
-        <button type="button" className="button" onClick={onKeep}>
+        <button type="button" className="button" disabled={busy} onClick={onKeep}>
           Keep playing
         </button>
       </div>
