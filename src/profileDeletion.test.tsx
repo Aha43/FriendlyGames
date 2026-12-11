@@ -395,16 +395,18 @@ describe('opening the site with a deletion request still unanswered', () => {
     signedOut();
   });
 
-  it('answers to requests sent before it was known, arriving after, do not turn the farewell into "we don’t recognise this browser"', async () => {
-    vi.mocked(gameApi.profileDeletionOutcome).mockResolvedValue({ deleted: true, duplicate: true });
-    let refuse!: (reason: unknown) => void;
-    vi.mocked(gameApi.listGames).mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+  it('the lobby’s own requests are refused first: the outcome still decides, and it is the farewell', async () => {
+    let done!: (answer: { deleted: true; duplicate: boolean }) => void;
+    vi.mocked(gameApi.profileDeletionOutcome).mockReturnValue(new Promise((resolve) => (done = resolve)));
+    vi.mocked(gameApi.listGames).mockRejectedValue(refusal(401, 'unauthenticated'));
     render(<App />);
-    await screen.findByRole('heading', { name: 'Welcome to the park' });
-    await act(async () => refuse(refusal(401, 'unauthenticated')));
-    expect(screen.getByRole('heading', { name: 'Welcome to the park' })).toBeInTheDocument();
+    // Signed out, and nothing known yet about the request.
+    expect(await screen.findByRole('heading', { name: 'We couldn’t confirm that your profile was deleted' })).toBeInTheDocument();
+    await act(async () => done({ deleted: true, duplicate: true }));
+    expect(await screen.findByRole('heading', { name: 'Welcome to the park' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: /recognise|confirm/ })).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Your profile is deleted');
+    signedOut();
   });
 
   it('it did not: the profile is there, the player is told nothing changed, and nothing is sent again', async () => {
