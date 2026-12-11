@@ -493,7 +493,7 @@ removed. The games other players keep are not: the player row stays as an **anon
 under the same ID, shown as `{ id, displayName: "Deleted player", deleted: true }` (at a Yatzy
 table "Deleted player (seat N)", so that two of them can be told apart). The contract, with its
 review history, is in [#137](https://github.com/Aha43/FriendlyGames/issues/137) (version 3).
-The site does not offer it until #138.
+The site offers it from the player's own details (#138, below).
 
 **Preview and confirmation**
 
@@ -588,6 +588,34 @@ hours the answer is the ordinary `401`. Expired proofs are cleared at the start 
 - A deadlock is retried up to three times, then `503 try_again`. None is expected:
   `tests/backend/profile-deletion-races.test.ts` runs each pair of requests in both orders on
   two connections, and checks that concurrent creation at the caps deadlocks nowhere.
+
+**The site (#138)**
+
+- *Delete profile…* is in the player's own details only, and only while `GET /contract` says
+  `profileDeletion: true`: against a backend from before #137 the site offers nothing.
+- The page shows the preview in words, by name. The red button is off until the typed email
+  equals the player's own (trimmed, case-insensitive); the server checks it again. Focus
+  starts on the question, Enter in the field is not the button, and *Keep my profile*,
+  Escape or a click outside leave with nothing sent.
+- The typed email exists in the page's memory and in the request body only: never in an
+  address, a log or the browser's storage.
+- On `impact_changed` the page shows the new preview, empties the field and asks again; the
+  next confirmation is a new `requestId`.
+- **Lost answer.** Before sending, the browser stores `{ playerId, requestId }` under
+  `friendlygames.profileDeletion`, and nothing else. No answer (network failure or `5xx`):
+  the page says the deletion could not be confirmed, and *Try again* repeats the same
+  request. If the page was closed or reloaded, the site asks when it opens or returns to
+  the foreground: `POST /profile/deletion { requestId }` with no email, which cannot delete.
+  `200` means it was done (signed out, told so); `422` means the profile is there and nothing
+  changed (told so, marker removed); `401` shows "We couldn't confirm that your profile was
+  deleted", saying that signed out is what a completed deletion looks like. The site never
+  enters the email for the player and never signs anyone up: a new player is made only by
+  the ordinary start page, where a new email asks for a name.
+- After a confirmed deletion the browser forgets the credential, its remembered invitation
+  links and the marker. Games saved under *Play on one device* are the browser's, not the
+  account's, and stay.
+- Another signed-in device gets `401` on its next request and shows the usual "We don't
+  recognise this browser any more".
 
 **Deployment and rollback.** Order and limits are in
 [docs/deployment.md](deployment.md#profile-deletion-137-order-and-rollback). `GET /contract`

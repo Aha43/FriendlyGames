@@ -57,7 +57,7 @@ export default function App() {
     let open = true;
     const ask = async () => {
       const pending = pendingProfileDeletion(identity.playerId);
-      if (!pending || showMe || rejected) return;
+      if (!pending || showMe) return;
       try {
         await gameApi.profileDeletionOutcome(identity.credential, pending.requestId);
         if (open) onProfileDeleted();
@@ -78,7 +78,7 @@ export default function App() {
       open = false;
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [identity, showMe, rejected, onProfileDeleted]);
+  }, [identity, showMe, onProfileDeleted]);
 
   // Signed out while a deletion request was unanswered: it could not be confirmed, and being
   // signed out is what a completed deletion looks like.
@@ -86,13 +86,16 @@ export default function App() {
 
   const enter = (entered: Identity) => {
     setFarewell(null);
+    setRejected(false);
     setIdentity(entered);
   };
 
   let content;
   if (route.page === 'local') {
     content = <LocalPage key={route.type} type={route.type} />;
-  } else if (rejected) {
+  } else if (rejected && identity) {
+    // Only a signed-in browser can be turned away: answers that arrive after the profile was
+    // deleted here, for requests sent before, say nothing new.
     content = (
       <div className="page">
         <section className="card" aria-labelledby="lost-title">

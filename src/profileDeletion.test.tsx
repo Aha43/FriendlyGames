@@ -350,6 +350,7 @@ describe('a lost answer', () => {
 
   it('then signed out: could not be confirmed, signed out is what a deletion looks like, and nobody is signed up', async () => {
     vi.mocked(gameApi.deleteProfile).mockRejectedValueOnce(new NetworkError('gone')).mockRejectedValueOnce(refusal(401, 'unauthenticated'));
+    vi.mocked(gameApi.profileDeletionOutcome).mockRejectedValue(refusal(401, 'unauthenticated')); // signed out is signed out, whoever asks
     const user = await lobby();
     const dialog = await asking(user);
     await user.type(field(dialog), MY_EMAIL);
@@ -392,6 +393,18 @@ describe('opening the site with a deletion request still unanswered', () => {
     expect(gameApi.profileDeletionOutcome).toHaveBeenCalledWith(CREDENTIAL, REQUEST);
     expect(screen.getByRole('status')).toHaveTextContent('Your profile is deleted and this browser is signed out.');
     signedOut();
+  });
+
+  it('answers to requests sent before it was known, arriving after, do not turn the farewell into "we don’t recognise this browser"', async () => {
+    vi.mocked(gameApi.profileDeletionOutcome).mockResolvedValue({ deleted: true, duplicate: true });
+    let refuse!: (reason: unknown) => void;
+    vi.mocked(gameApi.listGames).mockReturnValue(new Promise((_, reject) => (refuse = reject)));
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Welcome to the park' });
+    await act(async () => refuse(refusal(401, 'unauthenticated')));
+    expect(screen.getByRole('heading', { name: 'Welcome to the park' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: /recognise|confirm/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Your profile is deleted');
   });
 
   it('it did not: the profile is there, the player is told nothing changed, and nothing is sent again', async () => {
