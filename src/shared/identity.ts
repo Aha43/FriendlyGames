@@ -9,6 +9,7 @@ export interface Identity {
 
 const IDENTITY_KEY = 'friendlygames.identity';
 const INVITES_KEY = 'friendlygames.invitations';
+const DELETION_KEY = 'friendlygames.profileDeletion';
 
 function read<T>(key: string): T | null {
   try {
@@ -44,6 +45,29 @@ export function saveIdentity(identity: Identity): boolean {
 export function forgetIdentity(): void {
   write(IDENTITY_KEY, null);
   write(INVITES_KEY, null);
+  write(DELETION_KEY, null);
+}
+
+// A profile deletion that was sent and not yet answered (#138). Only the request's ID is kept,
+// and whose it was: never the typed email. With it the browser can ask, after a lost answer or a
+// reload, whether that request went through; the question itself cannot delete anything.
+export interface PendingProfileDeletion {
+  playerId: string;
+  requestId: string;
+}
+
+export function rememberProfileDeletion(pending: PendingProfileDeletion): void {
+  write(DELETION_KEY, pending);
+}
+
+/** The unanswered deletion request of this player, if any. */
+export function pendingProfileDeletion(playerId: string): PendingProfileDeletion | null {
+  const pending = read<PendingProfileDeletion>(DELETION_KEY);
+  return pending && pending.playerId === playerId && typeof pending.requestId === 'string' ? pending : null;
+}
+
+export function forgetProfileDeletion(): void {
+  write(DELETION_KEY, null);
 }
 
 // Invitation tokens are returned once, to the creator. Keep them on the creator's device
