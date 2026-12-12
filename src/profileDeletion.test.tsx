@@ -376,7 +376,16 @@ describe('a lost answer', () => {
     await user.type(field(dialog), MY_EMAIL);
     await user.click(destroy(dialog));
     await user.click(await within(dialog).findByRole('button', { name: 'Try again' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Nothing was deleted: what deleting your profile would do changed');
+    const alert = await within(dialog).findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent('This try was refused: what deleting your profile would do changed while you were deciding. Your earlier request is still unconfirmed and may yet go through.'));
+    // Nothing here may read as if the first request had been called off.
+    expect(dialog).not.toHaveTextContent('Nothing was deleted');
+    expect(dialog).toHaveTextContent('An earlier request to delete this profile was never answered. It could not be confirmed, and it may still go through.');
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(within(dialog).queryByRole('button', { name: 'Keep my profile' })).not.toBeInTheDocument();
+    expect(dialog).toHaveTextContent('You have no ongoing games and no open challenges.');
+    expect(field(dialog)).toHaveValue('');
+    expect(within(dialog).getByRole('button', { name: 'Delete my profile' })).toBeDisabled();
     const { requestId } = JSON.parse(localStorage.getItem(PENDING_KEY)!);
     expect(requestId).toBe(vi.mocked(gameApi.deleteProfile).mock.calls[0][1]);
     // Confirming again is still that request: if the first one arrived meanwhile, the server says so.
@@ -387,6 +396,25 @@ describe('a lost answer', () => {
     expect(vi.mocked(gameApi.deleteProfile).mock.calls[2][3]).toBe('token-2');
     expect(screen.getByRole('status')).toHaveTextContent('Your profile is deleted');
     signedOut();
+  });
+
+  it.each([
+    ['the email', refusal(422, 'email_mismatch'), 'This try was refused: that is not the email of this profile. Your earlier request is still unconfirmed and may yet go through.'],
+    ['anything else', refusal(400, 'bad_request'), 'This try was refused by the game server. Your earlier request is still unconfirmed and may yet go through.'],
+  ])('then the repeat refused over %s: refused, the first request still unconfirmed, and Close', async (_what, answer, message) => {
+    vi.mocked(gameApi.deleteProfile).mockRejectedValueOnce(new NetworkError('gone')).mockRejectedValueOnce(answer);
+    const user = await lobby();
+    const dialog = await asking(user);
+    await user.type(field(dialog), MY_EMAIL);
+    await user.click(destroy(dialog));
+    await user.click(await within(dialog).findByRole('button', { name: 'Try again' }));
+    const alert = await within(dialog).findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent(message));
+    expect(dialog).not.toHaveTextContent('Nothing was deleted');
+    expect(dialog).toHaveTextContent('An earlier request to delete this profile was never answered.');
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(within(dialog).queryByRole('button', { name: 'Keep my profile' })).not.toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(PENDING_KEY)!).requestId).toBe(vi.mocked(gameApi.deleteProfile).mock.calls[0][1]);
   });
 
   it('closed, and any other request finds this browser signed out: forgotten at once, could not be confirmed', async () => {
@@ -504,10 +532,28 @@ describe('opening the site with a deletion request still unanswered', () => {
     const user = await lobby();
     await screen.findByRole('status');
     const dialog = await asking(user);
+    // Opened with that request still unanswered: said here too, and leaving is Close.
+    expect(dialog).toHaveTextContent('An earlier request to delete this profile was never answered.');
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(within(dialog).queryByRole('button', { name: 'Keep my profile' })).not.toBeInTheDocument();
     await user.type(field(dialog), MY_EMAIL);
     await user.click(destroy(dialog));
     await screen.findByRole('heading', { name: 'Welcome to the park' });
     expect(vi.mocked(gameApi.deleteProfile).mock.calls[0][1]).toBe(REQUEST);
+  });
+
+  it('confirming again is refused while it is unanswered: refused, still unconfirmed, nothing worded as cancelled', async () => {
+    vi.mocked(gameApi.deleteProfile).mockRejectedValueOnce(refusal(409, 'impact_changed', preview(NOTHING, 'token-2')));
+    const user = await lobby();
+    await screen.findByRole('status');
+    const dialog = await asking(user);
+    await user.type(field(dialog), MY_EMAIL);
+    await user.click(destroy(dialog));
+    const alert = await within(dialog).findByRole('alert');
+    await waitFor(() => expect(alert).toHaveTextContent('This try was refused: what deleting your profile would do changed'));
+    expect(dialog).not.toHaveTextContent('Nothing was deleted');
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(JSON.parse(localStorage.getItem(PENDING_KEY)!).requestId).toBe(REQUEST);
   });
 
   it('a note older than the server’s own memory of requests, with the profile still there, is dropped without a word', async () => {

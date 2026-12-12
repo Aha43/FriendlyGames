@@ -613,7 +613,11 @@ hours the answer is the ordinary `401`. Expired proofs are cleared at the start 
     site says it could not confirm and that the profile has not been deleted so far, and it
     keeps asking. While the marker is there, every confirmation in the dialog uses the
     marker's `requestId`, also after a refusal such as `impact_changed`: whichever copy
-    arrives, it is the one request the browser can ask about. The marker is dropped only
+    arrives, it is the one request the browser can ask about. While it is there the dialog
+    says that an earlier request was never answered and may still go through, its safe
+    button is *Close* and not *Keep my profile*, and a refused try reads "This try was
+    refused … Your earlier request is still unconfirmed" instead of "Nothing was deleted":
+    a refusal answers that try only. The marker is dropped only
     after 24 hours with the profile still there, which is as long as the server itself
     remembers a request.
   - `401`, from this question or from any other request while the marker is there: the

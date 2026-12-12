@@ -36,7 +36,8 @@ versions live in `package.json`; actual deployments are recorded separately in
   new player. If what would happen changes while you decide, nothing is deleted and you are
   asked again; if the answer is lost, the site says it could not be confirmed and asks the
   server about the same request instead of sending a new one. It stays undecided until the
-  server confirms the deletion, and if it finds itself signed out first it forgets the
+  server confirms the deletion: a later try that is refused is called refused, with the
+  earlier request still unconfirmed. If it finds itself signed out first it forgets the
   account at once and says the deletion could not be confirmed. Other players' invitations to
   your address keep working with the address removed, and a host can make a new link for a
   pending challenge (#137, #138).

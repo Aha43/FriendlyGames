@@ -44,6 +44,9 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
   // A request of this player may be unanswered: one sent here, or one noted before this opened.
   // While that is so, no later answer settles what became of it, and its note is kept.
   const uncertain = useRef(false);
+  // The same, for the page: while it is so, the dialog says so and never words anything as if
+  // that request had been called off. A refusal of a later try does not end it.
+  const [unanswered, setUnanswered] = useState(() => pendingProfileDeletion(identity.playerId) !== null);
   const open = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const handlers = useRef({ onDeleted, onIdentityRejected, onBusy });
@@ -88,7 +91,10 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
     // it. So does a confirmation made while an earlier request is still unanswered: whichever
     // arrives, it is the one request this browser remembers.
     const earlier = pendingProfileDeletion(identity.playerId);
-    if (earlier) uncertain.current = true;
+    if (earlier) {
+      uncertain.current = true;
+      setUnanswered(true);
+    }
     requestId.current ??= earlier?.requestId ?? newRequestId();
     rememberProfileDeletion({ playerId: identity.playerId, requestId: requestId.current, sentAt: Date.now() });
     try {
@@ -104,6 +110,7 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
       if (e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
         uncertain.current = true;
         if (open.current) {
+          setUnanswered(true);
           setUnconfirmed(true);
           setError(
             'Couldn’t confirm whether your profile was deleted: the game server didn’t answer. Trying again is safe: it asks about the same request and can’t delete anything else.',
@@ -121,16 +128,31 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
       }
       if (!open.current) return;
       setUnconfirmed(false);
+      // With an earlier request unanswered, "nothing was deleted" would be more than anyone knows.
+      const earlierOpen = uncertain.current;
+      const still = ' Your earlier request is still unconfirmed and may yet go through.';
       if (e instanceof ApiError && e.code === 'impact_changed' && e.profileDeletion) {
         setCheck({ state: 'ready', deletion: e.profileDeletion });
         setTyped('');
-        setError('Nothing was deleted: what deleting your profile would do changed while you were deciding. Read it again below, then type your email to confirm.');
+        setError(
+          earlierOpen
+            ? `This try was refused: what deleting your profile would do changed while you were deciding.${still} Read what it would do now below; typing your email confirms it again.`
+            : 'Nothing was deleted: what deleting your profile would do changed while you were deciding. Read it again below, then type your email to confirm.',
+        );
         heading.current?.focus();
       } else if (e instanceof ApiError && (e.code === 'email_mismatch' || e.code === 'email_required')) {
         setTyped('');
-        setError('Nothing was deleted: that is not the email of this profile.');
+        setError(
+          earlierOpen
+            ? `This try was refused: that is not the email of this profile.${still}`
+            : 'Nothing was deleted: that is not the email of this profile.',
+        );
       } else {
-        setError('Nothing was deleted: the game server refused the request. Close this and try again.');
+        setError(
+          earlierOpen
+            ? `This try was refused by the game server.${still} Close this and try again.`
+            : 'Nothing was deleted: the game server refused the request. Close this and try again.',
+        );
       }
     } finally {
       sending.current = false;
@@ -152,6 +174,13 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
         <strong>This can’t be undone.</strong> Your email, your name and your friends list are removed, and you are
         signed out on every device.
       </p>
+
+      {unanswered && (
+        <p className="banner banner-warning">
+          An earlier request to delete this profile was never answered. It could not be confirmed, and it may still go
+          through.
+        </p>
+      )}
 
       {check.state === 'loading' && <p className="muted">Checking what this would do…</p>}
       {check.state === 'failed' && (
@@ -231,13 +260,13 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
       </p>
       <div className="button-row">
         <button type="button" className="button button-primary" disabled={busy} onClick={onKeep}>
-          {unconfirmed ? 'Close' : 'Keep my profile'}
+          {unanswered ? 'Close' : 'Keep my profile'}
         </button>
         <button type="button" className="button button-danger" disabled={busy || check.state !== 'ready' || !matches} onClick={confirm}>
           {busy ? 'Deleting…' : unconfirmed ? 'Try again' : 'Delete my profile'}
         </button>
       </div>
-      {unconfirmed && <p className="details-note">If you close this, FriendlyGames asks again the next time it opens.</p>}
+      {unanswered && <p className="details-note">If you close this, FriendlyGames asks again the next time it opens.</p>}
     </div>
   );
 }
