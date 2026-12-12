@@ -134,6 +134,11 @@ is live. The current site is unaffected: nothing it calls changes.
    games and *Play with* look as before. Nothing can be tried by hand until #138 without
    deleting a profile, so do not.
 
+The site part (#138) publishes on merge and needs this backend, which is live. Against a
+backend that does not say `profileDeletion: true` it offers no *Delete profile…*, so a
+function rollback hides the feature instead of breaking it. Do not try it on production
+with a profile you want to keep.
+
 Rollback: the function can return to the previous one; leave the migration in place.
 
 - **A deleted profile is not restored by any rollback**, and stays deleted under the previous

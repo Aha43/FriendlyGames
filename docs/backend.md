@@ -493,7 +493,7 @@ removed. The games other players keep are not: the player row stays as an **anon
 under the same ID, shown as `{ id, displayName: "Deleted player", deleted: true }` (at a Yatzy
 table "Deleted player (seat N)", so that two of them can be told apart). The contract, with its
 review history, is in [#137](https://github.com/Aha43/FriendlyGames/issues/137) (version 3).
-The site does not offer it until #138.
+The site offers it from the player's own details (#138, below).
 
 **Preview and confirmation**
 
@@ -588,6 +588,50 @@ hours the answer is the ordinary `401`. Expired proofs are cleared at the start 
 - A deadlock is retried up to three times, then `503 try_again`. None is expected:
   `tests/backend/profile-deletion-races.test.ts` runs each pair of requests in both orders on
   two connections, and checks that concurrent creation at the caps deadlocks nowhere.
+
+**The site (#138)**
+
+- *Delete profile…* is in the player's own details only, and only while `GET /contract` says
+  `profileDeletion: true`: against a backend from before #137 the site offers nothing.
+- The page shows the preview in words, by name. The red button is off until the typed email
+  equals the player's own (trimmed, case-insensitive); the server checks it again. Focus
+  starts on the question, Enter in the field is not the button, and *Keep my profile*,
+  Escape or a click outside leave with nothing sent.
+- The typed email exists in the page's memory and in the request body only: never in an
+  address, a log or the browser's storage.
+- On `impact_changed` the page shows the new preview, empties the field and asks again; the
+  next confirmation is a new `requestId`, unless an earlier request is still unanswered
+  (below).
+- **Lost answer.** Before sending, the browser stores `{ playerId, requestId, sentAt }` under
+  `friendlygames.profileDeletion`, and nothing else. No answer (network failure or `5xx`):
+  the page says the deletion could not be confirmed, and *Try again* repeats the same
+  request. If the page was closed or reloaded, the site asks when it opens or returns to
+  the foreground: `POST /profile/deletion { requestId }` with no email, which cannot delete.
+  - `200`: it was done. Signed out and told so.
+  - `422` (or any other refusal below `500`): the profile is there *so far*. This does not
+    prove that the request never will arrive; it may only be late. The marker stays, the
+    site says it could not confirm and that the profile has not been deleted so far, and it
+    keeps asking. While the marker is there, every confirmation in the dialog uses the
+    marker's `requestId`, also after a refusal such as `impact_changed`: whichever copy
+    arrives, it is the one request the browser can ask about. The marker is dropped only
+    after 24 hours with the profile still there, which is as long as the server itself
+    remembers a request.
+  - `401`, from this question or from any other request while the marker is there: the
+    browser forgets the credential, its invitation links and the marker at once, without
+    waiting for the player, returns to the start page and says "We couldn't confirm that
+    your profile was deleted": signed out is what a completed deletion looks like, and
+    proves nothing. Only that fact is kept (`friendlygames.profileDeletionUnconfirmed`,
+    naming nobody), so the message survives a reload until the player enters an email or
+    dismisses it. When the `401` came from another request, the server is asked once more
+    about the request by its ID, with the credential the browser has just forgotten; a
+    `200` turns the message into the confirmed one.
+  The site never enters the email for the player and never signs anyone up: a new player is
+  made only by the ordinary start page, where a new email asks for a name.
+- After a confirmed deletion the browser forgets the credential, its remembered invitation
+  links and the marker. Games saved under *Play on one device* are the browser's, not the
+  account's, and stay.
+- Another signed-in device gets `401` on its next request and shows the usual "We don't
+  recognise this browser any more".
 
 **Deployment and rollback.** Order and limits are in
 [docs/deployment.md](deployment.md#profile-deletion-137-order-and-rollback). `GET /contract`
