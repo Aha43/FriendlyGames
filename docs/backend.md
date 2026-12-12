@@ -600,17 +600,33 @@ hours the answer is the ordinary `401`. Expired proofs are cleared at the start 
 - The typed email exists in the page's memory and in the request body only: never in an
   address, a log or the browser's storage.
 - On `impact_changed` the page shows the new preview, empties the field and asks again; the
-  next confirmation is a new `requestId`.
-- **Lost answer.** Before sending, the browser stores `{ playerId, requestId }` under
+  next confirmation is a new `requestId`, unless an earlier request is still unanswered
+  (below).
+- **Lost answer.** Before sending, the browser stores `{ playerId, requestId, sentAt }` under
   `friendlygames.profileDeletion`, and nothing else. No answer (network failure or `5xx`):
   the page says the deletion could not be confirmed, and *Try again* repeats the same
   request. If the page was closed or reloaded, the site asks when it opens or returns to
   the foreground: `POST /profile/deletion { requestId }` with no email, which cannot delete.
-  `200` means it was done (signed out, told so); `422` means the profile is there and nothing
-  changed (told so, marker removed); `401` shows "We couldn't confirm that your profile was
-  deleted", saying that signed out is what a completed deletion looks like. The site never
-  enters the email for the player and never signs anyone up: a new player is made only by
-  the ordinary start page, where a new email asks for a name.
+  - `200`: it was done. Signed out and told so.
+  - `422` (or any other refusal below `500`): the profile is there *so far*. This does not
+    prove that the request never will arrive; it may only be late. The marker stays, the
+    site says it could not confirm and that the profile has not been deleted so far, and it
+    keeps asking. While the marker is there, every confirmation in the dialog uses the
+    marker's `requestId`, also after a refusal such as `impact_changed`: whichever copy
+    arrives, it is the one request the browser can ask about. The marker is dropped only
+    after 24 hours with the profile still there, which is as long as the server itself
+    remembers a request.
+  - `401`, from this question or from any other request while the marker is there: the
+    browser forgets the credential, its invitation links and the marker at once, without
+    waiting for the player, returns to the start page and says "We couldn't confirm that
+    your profile was deleted": signed out is what a completed deletion looks like, and
+    proves nothing. Only that fact is kept (`friendlygames.profileDeletionUnconfirmed`,
+    naming nobody), so the message survives a reload until the player enters an email or
+    dismisses it. When the `401` came from another request, the server is asked once more
+    about the request by its ID, with the credential the browser has just forgotten; a
+    `200` turns the message into the confirmed one.
+  The site never enters the email for the player and never signs anyone up: a new player is
+  made only by the ordinary start page, where a new email asks for a name.
 - After a confirmed deletion the browser forgets the credential, its remembered invitation
   links and the marker. Games saved under *Play on one device* are the browser's, not the
   account's, and stay.

@@ -7,7 +7,7 @@
 // is the request's ID alone (src/shared/identity.ts), so the outcome can be asked for later.
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, gameApi, NetworkError, type ProfileDeletion } from '../shared/gameApi';
-import { forgetProfileDeletion, rememberProfileDeletion, type Identity } from '../shared/identity';
+import { forgetProfileDeletion, pendingProfileDeletion, rememberProfileDeletion, type Identity } from '../shared/identity';
 import { impactLines } from '../shared/profileDeletion';
 import { newRequestId } from '../shared/requestId';
 
@@ -41,6 +41,9 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestId = useRef<string | null>(null);
+  // A request of this player may be unanswered: one sent here, or one noted before this opened.
+  // While that is so, no later answer settles what became of it, and its note is kept.
+  const uncertain = useRef(false);
   const open = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const handlers = useRef({ onDeleted, onIdentityRejected, onBusy });
@@ -81,20 +84,25 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
     setBusy(true);
     handlers.current.onBusy(true);
     setError(null);
-    // One ID per confirmation; a repeat after a lost answer reuses it, so the server recognises it.
-    requestId.current ??= newRequestId();
-    rememberProfileDeletion({ playerId: identity.playerId, requestId: requestId.current });
+    // One ID per confirmation; a repeat after a lost answer reuses it, so the server recognises
+    // it. So does a confirmation made while an earlier request is still unanswered: whichever
+    // arrives, it is the one request this browser remembers.
+    const earlier = pendingProfileDeletion(identity.playerId);
+    if (earlier) uncertain.current = true;
+    requestId.current ??= earlier?.requestId ?? newRequestId();
+    rememberProfileDeletion({ playerId: identity.playerId, requestId: requestId.current, sentAt: Date.now() });
     try {
       await gameApi.deleteProfile(identity.credential, requestId.current, typed.trim(), check.deletion.impactToken);
       handlers.current.onDeleted();
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         // Signed out. After an unanswered request that is what a completed deletion looks like;
-        // the pending request stays remembered so the next page can say so.
-        if (!unconfirmed) forgetProfileDeletion();
+        // the pending request stays noted so the app can say so as it forgets this account.
+        if (!uncertain.current) forgetProfileDeletion();
         return handlers.current.onIdentityRejected();
       }
       if (e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
+        uncertain.current = true;
         if (open.current) {
           setUnconfirmed(true);
           setError(
@@ -103,9 +111,14 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
         }
         return;
       }
-      // A clear answer, and it is no: nothing was deleted. The next confirmation is a new request.
-      forgetProfileDeletion();
-      requestId.current = null;
+      // A clear answer, and it is no: nothing was deleted by this. If every request sent so far
+      // is thereby answered, the next confirmation is a new request. If one went unanswered, this
+      // answer is to its repeat and says nothing about the first, which may only be late: its
+      // note and its ID stay.
+      if (!uncertain.current) {
+        forgetProfileDeletion();
+        requestId.current = null;
+      }
       if (!open.current) return;
       setUnconfirmed(false);
       if (e instanceof ApiError && e.code === 'impact_changed' && e.profileDeletion) {

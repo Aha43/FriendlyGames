@@ -15,6 +15,9 @@ const MY_EMAIL = 'arne@example.test';
 const HARALD = { id: '00000000-0000-4000-8000-00000000000a', displayName: 'Harald', sharedGames: 3, lastSharedGameUpdatedAt: '2026-11-09T18:00:00Z', connectedAt: null };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const PENDING_KEY = 'friendlygames.profileDeletion';
+const UNCONFIRMED_KEY = 'friendlygames.profileDeletionUnconfirmed';
+const UNCONFIRMED = /We couldn’t confirm that your profile was deleted\..*This browser is now signed out and has forgotten the account, which is what a completed deletion looks like.*You are not signed up again unless you choose a name\./;
+const UNANSWERED = /We couldn’t confirm whether your profile was deleted\..*So far it has not been deleted, but the request may only be late\./;
 const LOCAL_SAVE = '{"a local game":"kept"}';
 
 const NOTHING: ProfileDeletion['impact'] = {
@@ -324,7 +327,7 @@ describe('a lost answer', () => {
     await user.click(destroy(dialog));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('Couldn’t confirm whether your profile was deleted: the game server didn’t answer. Trying again is safe');
     const pending = JSON.parse(localStorage.getItem(PENDING_KEY)!);
-    expect(pending).toEqual({ playerId: 'p-arne', requestId: expect.stringMatching(UUID) });
+    expect(pending).toEqual({ playerId: 'p-arne', requestId: expect.stringMatching(UUID), sentAt: expect.any(Number) });
     expect(localStorage.getItem('friendlygames.identity')).not.toBeNull(); // still signed in here: nothing is known
     expect(field(dialog)).toBeDisabled(); // the same confirmation is what gets repeated
 
@@ -348,7 +351,7 @@ describe('a lost answer', () => {
     expect(localStorage.getItem(PENDING_KEY)).not.toBeNull();
   });
 
-  it('then signed out: could not be confirmed, signed out is what a deletion looks like, and nobody is signed up', async () => {
+  it('then signed out: the credential and invitation links are forgotten at once, it still says it could not be confirmed, and nobody is signed up', async () => {
     vi.mocked(gameApi.deleteProfile).mockRejectedValueOnce(new NetworkError('gone')).mockRejectedValueOnce(refusal(401, 'unauthenticated'));
     vi.mocked(gameApi.profileDeletionOutcome).mockRejectedValue(refusal(401, 'unauthenticated')); // signed out is signed out, whoever asks
     const user = await lobby();
@@ -356,12 +359,66 @@ describe('a lost answer', () => {
     await user.type(field(dialog), MY_EMAIL);
     await user.click(destroy(dialog));
     await user.click(await within(dialog).findByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('heading', { name: 'We couldn’t confirm that your profile was deleted' })).toBeInTheDocument();
-    expect(screen.getByText(/This browser is now signed out, which is what a completed deletion looks like/)).toBeInTheDocument();
-    expect(screen.getByText(/You are not signed up again unless you choose a name/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Welcome to the park' })).toBeInTheDocument();
+    signedOut(); // without anybody pressing anything
+    expect(screen.getByRole('status')).toHaveTextContent(UNCONFIRMED);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Enter my email' }));
-    expect(await screen.findByLabelText('Your email')).toHaveValue('');
+    expect(screen.getByLabelText('Your email')).toHaveValue('');
+  });
+
+  it('then a clear no to the repeat: that answers the repeat, not the first request, which stays noted under the same ID', async () => {
+    vi.mocked(gameApi.deleteProfile)
+      .mockRejectedValueOnce(new NetworkError('gone'))
+      .mockRejectedValueOnce(refusal(409, 'impact_changed', preview(NOTHING, 'token-2')))
+      .mockResolvedValueOnce({ deleted: true, duplicate: true });
+    const user = await lobby();
+    const dialog = await asking(user);
+    await user.type(field(dialog), MY_EMAIL);
+    await user.click(destroy(dialog));
+    await user.click(await within(dialog).findByRole('button', { name: 'Try again' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Nothing was deleted: what deleting your profile would do changed');
+    const { requestId } = JSON.parse(localStorage.getItem(PENDING_KEY)!);
+    expect(requestId).toBe(vi.mocked(gameApi.deleteProfile).mock.calls[0][1]);
+    // Confirming again is still that request: if the first one arrived meanwhile, the server says so.
+    await user.type(field(dialog), MY_EMAIL);
+    await user.click(destroy(dialog));
+    await screen.findByRole('heading', { name: 'Welcome to the park' });
+    expect(vi.mocked(gameApi.deleteProfile).mock.calls[2][1]).toBe(requestId);
+    expect(vi.mocked(gameApi.deleteProfile).mock.calls[2][3]).toBe('token-2');
+    expect(screen.getByRole('status')).toHaveTextContent('Your profile is deleted');
+    signedOut();
+  });
+
+  it('closed, and any other request finds this browser signed out: forgotten at once, could not be confirmed', async () => {
+    vi.mocked(gameApi.deleteProfile).mockRejectedValueOnce(new NetworkError('gone'));
+    vi.mocked(gameApi.profileDeletionOutcome).mockRejectedValue(new NetworkError('down'));
+    const user = await lobby();
+    const dialog = await asking(user);
+    await user.type(field(dialog), MY_EMAIL);
+    await user.click(destroy(dialog));
+    await user.click(await within(dialog).findByRole('button', { name: 'Close' }));
+    vi.mocked(gameApi.me).mockRejectedValue(refusal(401, 'unauthenticated'));
+    await user.click(screen.getByRole('button', { name: 'Your details, Arne' }));
+    expect(await screen.findByRole('heading', { name: 'Welcome to the park' })).toBeInTheDocument();
+    signedOut();
+    expect(screen.getByRole('status')).toHaveTextContent(UNCONFIRMED);
+    expect(screen.queryByRole('heading', { name: /recognise/ })).not.toBeInTheDocument();
+  });
+
+  it('closed, another request finds this browser signed out, and the server, asked once more by the request’s ID, confirms: deleted', async () => {
+    vi.mocked(gameApi.deleteProfile).mockRejectedValueOnce(new NetworkError('gone'));
+    vi.mocked(gameApi.profileDeletionOutcome).mockRejectedValueOnce(new NetworkError('down')).mockResolvedValue({ deleted: true, duplicate: true });
+    const user = await lobby();
+    const dialog = await asking(user);
+    await user.type(field(dialog), MY_EMAIL);
+    await user.click(destroy(dialog));
+    const { requestId } = JSON.parse(localStorage.getItem(PENDING_KEY)!);
+    await user.click(await within(dialog).findByRole('button', { name: 'Close' }));
+    vi.mocked(gameApi.me).mockRejectedValue(refusal(401, 'unauthenticated'));
+    await user.click(screen.getByRole('button', { name: 'Your details, Arne' }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Your profile is deleted'));
+    expect(gameApi.profileDeletionOutcome).toHaveBeenLastCalledWith(CREDENTIAL, requestId);
+    expect(localStorage.getItem(UNCONFIRMED_KEY)).toBeNull();
     signedOut();
   });
 
@@ -395,36 +452,91 @@ describe('opening the site with a deletion request still unanswered', () => {
     signedOut();
   });
 
-  it('the lobby’s own requests are refused first: the outcome still decides, and it is the farewell', async () => {
+  it('the lobby’s own requests are refused first: forgotten at once as unconfirmed; the outcome, when it comes, still decides', async () => {
     let done!: (answer: { deleted: true; duplicate: boolean }) => void;
     vi.mocked(gameApi.profileDeletionOutcome).mockReturnValue(new Promise((resolve) => (done = resolve)));
     vi.mocked(gameApi.listGames).mockRejectedValue(refusal(401, 'unauthenticated'));
     render(<App />);
     // Signed out, and nothing known yet about the request.
-    expect(await screen.findByRole('heading', { name: 'We couldn’t confirm that your profile was deleted' })).toBeInTheDocument();
+    expect(await screen.findByRole('status')).toHaveTextContent(UNCONFIRMED);
+    signedOut();
     await act(async () => done({ deleted: true, duplicate: true }));
-    expect(await screen.findByRole('heading', { name: 'Welcome to the park' })).toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: /recognise|confirm/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Your profile is deleted');
+    expect(await screen.findByRole('status')).toHaveTextContent('Your profile is deleted');
+    expect(screen.getByRole('heading', { name: 'Welcome to the park' })).toBeInTheDocument();
+    expect(localStorage.getItem(UNCONFIRMED_KEY)).toBeNull();
     signedOut();
   });
 
-  it('it did not: the profile is there, the player is told nothing changed, and nothing is sent again', async () => {
+  it('“not deleted” is no proof: the request may only be late. It stays noted, nothing is sent again, and the late deletion is then found', async () => {
     const user = await lobby();
-    expect(await screen.findByText('Your profile was not deleted: the request never went through, and nothing changed.')).toBeInTheDocument();
-    expect(localStorage.getItem(PENDING_KEY)).toBeNull();
+    expect(await screen.findByRole('status')).toHaveTextContent(UNANSWERED);
+    expect(JSON.parse(localStorage.getItem(PENDING_KEY)!).requestId).toBe(REQUEST);
     expect(localStorage.getItem('friendlygames.identity')).not.toBeNull();
-    expect(gameApi.deleteProfile).not.toHaveBeenCalled();
+    expect(screen.queryByText(/was not deleted/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'OK' }));
-    expect(screen.queryByText(/Your profile was not deleted/)).not.toBeInTheDocument();
-    expect(gameApi.profileDeletionOutcome).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    // Still not: asked again, said once.
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    await waitFor(() => expect(gameApi.profileDeletionOutcome).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(localStorage.getItem(PENDING_KEY)).not.toBeNull();
+    // The delayed request reaches the server and deletes the profile.
+    vi.mocked(gameApi.profileDeletionOutcome).mockResolvedValue({ deleted: true, duplicate: true });
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByRole('heading', { name: 'Welcome to the park' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Your profile is deleted');
+    expect(gameApi.profileDeletionOutcome).toHaveBeenLastCalledWith(CREDENTIAL, REQUEST);
+    expect(gameApi.deleteProfile).not.toHaveBeenCalled();
+    signedOut();
   });
 
-  it('signed out: could not be confirmed', async () => {
+  it('“not deleted”, then the late deletion after a day, when the server has forgotten the request: signed out, forgotten at once, could not be confirmed', async () => {
+    await lobby();
+    expect(await screen.findByRole('status')).toHaveTextContent(UNANSWERED);
     vi.mocked(gameApi.profileDeletionOutcome).mockRejectedValue(refusal(401, 'unauthenticated'));
-    vi.mocked(gameApi.listGames).mockRejectedValue(refusal(401, 'unauthenticated'));
+    await act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(await screen.findByRole('heading', { name: 'Welcome to the park' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(UNCONFIRMED);
+    signedOut();
+  });
+
+  it('confirming again while it is unanswered repeats that request, by its ID', async () => {
+    const user = await lobby();
+    await screen.findByRole('status');
+    const dialog = await asking(user);
+    await user.type(field(dialog), MY_EMAIL);
+    await user.click(destroy(dialog));
+    await screen.findByRole('heading', { name: 'Welcome to the park' });
+    expect(vi.mocked(gameApi.deleteProfile).mock.calls[0][1]).toBe(REQUEST);
+  });
+
+  it('a note older than the server’s own memory of requests, with the profile still there, is dropped without a word', async () => {
+    localStorage.setItem(PENDING_KEY, JSON.stringify({ playerId: 'p-arne', requestId: REQUEST, sentAt: Date.now() - 25 * 60 * 60 * 1000 }));
+    await lobby();
+    await waitFor(() => expect(localStorage.getItem(PENDING_KEY)).toBeNull());
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(localStorage.getItem('friendlygames.identity')).not.toBeNull();
+  });
+
+  it('a note a day minus an hour old is kept', async () => {
+    localStorage.setItem(PENDING_KEY, JSON.stringify({ playerId: 'p-arne', requestId: REQUEST, sentAt: Date.now() - 23 * 60 * 60 * 1000 }));
+    await lobby();
+    expect(await screen.findByRole('status')).toHaveTextContent(UNANSWERED);
+    expect(localStorage.getItem(PENDING_KEY)).not.toBeNull();
+  });
+
+  it('signed out: forgotten at once and could not be confirmed, also after a reload, until the player enters or says OK', async () => {
+    vi.mocked(gameApi.profileDeletionOutcome).mockRejectedValue(refusal(401, 'unauthenticated'));
+    const first = render(<App />);
+    expect(await screen.findByRole('status')).toHaveTextContent(UNCONFIRMED);
+    signedOut();
+    first.unmount();
     render(<App />);
-    expect(await screen.findByRole('heading', { name: 'We couldn’t confirm that your profile was deleted' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(UNCONFIRMED);
+    expect(localStorage.getItem(UNCONFIRMED_KEY)).toBe('true'); // names nobody
+    await userEvent.setup().click(screen.getByRole('button', { name: 'OK' }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(localStorage.getItem(UNCONFIRMED_KEY)).toBeNull();
   });
 
   it('no answer again: nothing is concluded; asked again when the site comes back to the foreground', async () => {

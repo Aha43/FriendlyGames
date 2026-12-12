@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ParkBackdrop from './components/ParkBackdrop';
 import { PIECE_SET_CREDIT, PIECE_SET_LICENSE_URL } from './components/pieceSet';
 import PlayerDetails from './components/PlayerDetails';
@@ -11,7 +11,17 @@ import Onboarding from './pages/Onboarding';
 import SharedGamePage from './pages/SharedGamePage';
 import YatzyPage from './pages/YatzyPage';
 import { ApiError, gameApi, type TableGame } from './shared/gameApi';
-import { forgetIdentity, forgetProfileDeletion, loadIdentity, pendingProfileDeletion, type Identity } from './shared/identity';
+import {
+  forgetIdentity,
+  forgetProfileDeletion,
+  forgetUnconfirmedSignOut,
+  loadIdentity,
+  pendingProfileDeletion,
+  PROFILE_DELETION_MEMORY_MS,
+  rememberUnconfirmedSignOut,
+  signedOutUnconfirmed,
+  type Identity,
+} from './shared/identity';
 import { navigate, useRoute } from './shared/route';
 
 /**
@@ -30,24 +40,55 @@ export default function App() {
   const route = useRoute();
   const [identity, setIdentity] = useState<Identity | null>(loadIdentity);
   const [rejected, setRejected] = useState(false);
-  const onIdentityRejected = useCallback(() => setRejected(true), []);
   // The player's own details, opened from their name in the top bar (#113).
   const [showMe, setShowMe] = useState(false);
-  // After a profile deletion (#138): `deleted` once the server confirmed it, `kept` when an
-  // unanswered request turned out not to have gone through.
-  const [farewell, setFarewell] = useState<'deleted' | 'kept' | null>(null);
+  // About a profile deletion (#138). `deleted`: the server confirmed it. `unconfirmed`: signed
+  // out while a request was unanswered, which is what a completed deletion looks like and proves
+  // nothing. `unanswered`: a request is still unanswered and the profile is there so far.
+  const [farewell, setFarewell] = useState<'deleted' | 'unconfirmed' | 'unanswered' | null>(() =>
+    signedOutUnconfirmed() ? 'unconfirmed' : null,
+  );
+  const toldUnanswered = useRef(false);
 
   // The profile is gone: forget this browser's account data (credential, invitation links, the
   // pending request) and go back to the start. Games saved under "Play on one device" belong to
   // the browser, not the account, and stay.
   const onProfileDeleted = useCallback(() => {
     forgetIdentity();
+    forgetUnconfirmedSignOut();
     setIdentity(null);
     setShowMe(false);
     setRejected(false);
     setFarewell('deleted');
     navigate('#/');
   }, []);
+
+  // The server no longer knows this browser. With a deletion request unanswered, that is most
+  // likely the deletion: forget the account data at once (credential, invitation links), as after
+  // a confirmed one, and keep saying that it could not be confirmed. Otherwise the ordinary page.
+  // The server still answers for a finished request it remembers, signed out or not, so it is
+  // asked one last time, by the request's ID alone; a yes turns "unconfirmed" into "deleted".
+  const signedOut = useCallback(
+    (askOnceMore: boolean) => {
+      const saved = loadIdentity();
+      const pending = saved && pendingProfileDeletion(saved.playerId);
+      if (!saved || !pending) return setRejected(true);
+      forgetIdentity();
+      rememberUnconfirmedSignOut();
+      setIdentity(null);
+      setShowMe(false);
+      setRejected(false);
+      setFarewell('unconfirmed');
+      navigate('#/');
+      if (!askOnceMore) return;
+      gameApi.profileDeletionOutcome(saved.credential, pending.requestId).then(
+        () => signedOutUnconfirmed() && onProfileDeleted(),
+        () => undefined, // still unconfirmed
+      );
+    },
+    [onProfileDeleted],
+  );
+  const onIdentityRejected = useCallback(() => signedOut(true), [signedOut]);
 
   // A deletion request whose answer never arrived (a dropped connection, a closed tab). Ask what
   // became of it, when the app opens and when it comes back to the foreground. The question
@@ -60,14 +101,23 @@ export default function App() {
       if (!pending || showMe) return;
       try {
         await gameApi.profileDeletionOutcome(identity.credential, pending.requestId);
-        if (open) onProfileDeleted();
+        // Confirmed. Also when this browser was signed out as unconfirmed while the question was
+        // on its way, as long as nobody has entered since: now it is known.
+        if (open || signedOutUnconfirmed()) onProfileDeleted();
       } catch (e) {
         if (!open || !(e instanceof ApiError)) return; // no answer: ask again later
-        if (e.status === 401) setRejected(true); // signed out; the page below explains
+        if (e.status === 401) signedOut(false); // this was the question
         else if (e.status < 500) {
-          // The profile is there and the request is not known as done: nothing was deleted.
-          forgetProfileDeletion();
-          setFarewell('kept');
+          // The profile is there and the request is not known as done. That is no proof that it
+          // never will be: it may only be late. Keep its note and keep asking, until the server
+          // itself would no longer remember a request that old.
+          if (pending.sentAt !== undefined && Date.now() - pending.sentAt > PROFILE_DELETION_MEMORY_MS) {
+            forgetProfileDeletion();
+            setFarewell((shown) => (shown === 'unanswered' ? null : shown));
+          } else if (!toldUnanswered.current) {
+            toldUnanswered.current = true;
+            setFarewell('unanswered');
+          }
         }
       }
     };
@@ -78,14 +128,15 @@ export default function App() {
       open = false;
       document.removeEventListener('visibilitychange', onVisible);
     };
-  }, [identity, showMe, onProfileDeleted]);
+  }, [identity, showMe, onProfileDeleted, signedOut]);
 
-  // Signed out while a deletion request was unanswered: it could not be confirmed, and being
-  // signed out is what a completed deletion looks like.
-  const unconfirmedDeletion = rejected && identity ? pendingProfileDeletion(identity.playerId) !== null : false;
+  const dismissFarewell = () => {
+    forgetUnconfirmedSignOut();
+    setFarewell(null);
+  };
 
   const enter = (entered: Identity) => {
-    setFarewell(null);
+    dismissFarewell();
     setRejected(false);
     setIdentity(entered);
   };
@@ -99,19 +150,11 @@ export default function App() {
     content = (
       <div className="page">
         <section className="card" aria-labelledby="lost-title">
-          <h2 id="lost-title">{unconfirmedDeletion ? 'We couldn’t confirm that your profile was deleted' : 'We don’t recognise this browser any more'}</h2>
-          {unconfirmedDeletion ? (
-            <p>
-              You asked to delete your profile and the answer never arrived. This browser is now signed out, which is
-              what a completed deletion looks like, but FriendlyGames can’t tell you for certain. Enter your email to
-              find out: if it is new here, your profile is gone. You are not signed up again unless you choose a name.
-            </p>
-          ) : (
-            <p>
-              The game server no longer knows the player saved in this browser: you were signed out, or the profile
-              was deleted. Enter your email again to open your games.
-            </p>
-          )}
+          <h2 id="lost-title">We don’t recognise this browser any more</h2>
+          <p>
+            The game server no longer knows the player saved in this browser: you were signed out, or the profile was
+            deleted. Enter your email again to open your games.
+          </p>
           <button
             type="button"
             className="button button-primary"
@@ -175,8 +218,10 @@ export default function App() {
         <p className="banner flash farewell" role="status">
           {farewell === 'deleted'
             ? 'Your profile is deleted and this browser is signed out. Games you shared stay with the other players, under “Deleted player”.'
-            : 'Your profile was not deleted: the request never went through, and nothing changed.'}{' '}
-          <button type="button" className="text-button" onClick={() => setFarewell(null)}>
+            : farewell === 'unconfirmed'
+              ? 'We couldn’t confirm that your profile was deleted. You asked to delete it and the answer never arrived. This browser is now signed out and has forgotten the account, which is what a completed deletion looks like, but FriendlyGames can’t tell you for certain. Enter your email to find out: if it is new here, your profile is gone. You are not signed up again unless you choose a name.'
+              : 'We couldn’t confirm whether your profile was deleted. You asked to delete it and the answer never arrived. So far it has not been deleted, but the request may only be late. FriendlyGames keeps checking; you can also open Delete profile again from your name.'}{' '}
+          <button type="button" className="text-button" onClick={dismissFarewell}>
             OK
           </button>
         </p>

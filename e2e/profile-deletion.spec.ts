@@ -254,11 +254,13 @@ test('a lost answer: could not be confirmed; the same request is asked about aga
   test.slow();
   const run = `${Date.now()}-${testInfo.project.name}`;
   const posts: string[] = [];
+  const bodies: unknown[] = [];
   /** Deletion requests from this page get no answer: `reach` says whether the server ever saw them. */
   const loseAnswers = (page: Page, reach: boolean) =>
     page.route('**/profile/deletion*', async (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
       posts.push(route.request().postDataJSON().requestId);
+      bodies.push(route.request().postDataJSON());
       if (reach) await route.fetch().catch(() => null);
       await route.abort('connectionreset');
     });
@@ -271,7 +273,7 @@ test('a lost answer: could not be confirmed; the same request is asked about aga
     await expect(dialog.getByRole('alert')).toContainText('Trying again is safe');
     // Only the request's ID is kept, never the email.
     const kept = await stored(who.page, 'friendlygames.profileDeletion');
-    expect(JSON.parse(kept!)).toEqual({ playerId: who.identity.playerId, requestId: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(JSON.parse(kept!)).toEqual({ playerId: who.identity.playerId, requestId: expect.stringMatching(/^[0-9a-f-]{36}$/), sentAt: expect.any(Number) });
     expect(JSON.stringify(await who.page.evaluate(() => ({ ...localStorage, ...sessionStorage, href: location.href })))).not.toContain(who.email);
     return dialog;
   };
@@ -307,14 +309,69 @@ test('a lost answer: could not be confirmed; the same request is asked about aga
   await expect(ingrid.page.getByRole('status')).toContainText('Your profile is deleted and this browser is signed out.');
   await expect(ingrid.page.getByLabel('Your email')).toHaveValue('');
 
-  // 3. The request never arrived: on opening, the site learns the profile is there and says nothing changed.
+  // 3. The request is late: it has not reached the server when the site asks. "Not deleted" proves
+  // nothing, so the site stays undecided and keeps the request's ID.
+  const UNANSWERED = 'We couldn’t confirm whether your profile was deleted.';
+  const late = async (who: Player, first: () => Promise<unknown> = async () => undefined) => {
+    posts.length = 0;
+    bodies.length = 0;
+    await loseAnswers(who.page, false);
+    await send(who);
+    await who.page.unroute('**/profile/deletion*');
+    await who.page.reload();
+    await expect(who.page.getByRole('status')).toContainText(UNANSWERED);
+    await expect(who.page.getByRole('status')).toContainText('So far it has not been deleted, but the request may only be late.');
+    await expect(who.page.getByText(/was not deleted/)).toHaveCount(0);
+    await expect(who.page.getByRole('button', { name: `Your details, ${who.name}` })).toBeVisible();
+    expect(JSON.parse((await stored(who.page, 'friendlygames.profileDeletion'))!).requestId).toBe(posts[0]);
+    expect((await api('GET', '/me', { credential: who.identity.credential, expect: 200 })).player.email).toBe(who.email);
+    // Now the delayed request arrives, exactly as it was sent, and deletes the profile.
+    for (const body of bodies) expect(body).toEqual(bodies[0]); // the site's own repeats: one request
+    await first();
+    await api('POST', `/profile/deletion${NEW}`, { credential: who.identity.credential, data: bodies[0], expect: 200 });
+    await api('GET', '/me', { credential: who.identity.credential, expect: 401 });
+  };
+  const foreground = (page: Page) => page.evaluate(() => void document.dispatchEvent(new Event('visibilitychange')));
+
+  // 3a. The site asks again when it comes back to the foreground, and learns it.
   const william = await player(api, openContext, 'william', 'William', run);
-  await loseAnswers(william.page, false);
-  await send(william);
-  await william.page.unroute('**/profile/deletion*');
-  await william.page.reload();
-  await expect(william.page.getByText('Your profile was not deleted: the request never went through, and nothing changed.')).toBeVisible();
-  await expect(william.page.getByRole('button', { name: `Your details, ${william.name}` })).toBeVisible();
+  await late(william);
+  await foreground(william.page);
+  await expect(william.page.getByRole('heading', { name: 'Welcome to the park' })).toBeVisible();
+  await expect(william.page.getByRole('status')).toContainText('Your profile is deleted and this browser is signed out.');
+  expect(await stored(william.page, 'friendlygames.identity')).toBeNull();
   expect(await stored(william.page, 'friendlygames.profileDeletion')).toBeNull();
-  expect((await api('GET', '/me', { credential: william.identity.credential, expect: 200 })).player.email).toBe(william.email);
+
+  // 3b. Something else is refused first (the player opens their details): the account data goes at
+  // once, and the server, asked about the request one last time, confirms the deletion.
+  const kari = await player(api, openContext, 'kari', 'Kari', run);
+  await late(kari);
+  await kari.page.getByRole('button', { name: `Your details, ${kari.name}` }).click();
+  await expect(kari.page.getByRole('heading', { name: 'Welcome to the park' })).toBeVisible();
+  await expect(kari.page.getByRole('status')).toContainText('Your profile is deleted and this browser is signed out.');
+  expect(await stored(kari.page, 'friendlygames.identity')).toBeNull();
+
+  // 3c. The same when the server can no longer say what became of the request (as after a day):
+  // signed out is all the site learns. The credential and invitation links go at once, and it
+  // still says the deletion could not be confirmed. Nobody is signed up.
+  const nora = await player(api, openContext, 'nora', 'Nora', run);
+  const entered: string[] = [];
+  await late(nora, async () => {
+    await nora.page.evaluate(() => localStorage.setItem('friendlygames.invitations', JSON.stringify({ 'a-game': 'kept-link' })));
+    await nora.page.route('**/players*', (route) => (entered.push(route.request().method()), route.fallback()));
+    await nora.page.route('**/profile/deletion*', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({ status: 401, contentType: 'application/json', body: JSON.stringify({ error: { code: 'unauthenticated', message: 'Unknown device' } }) })
+        : route.fallback(),
+    );
+  });
+  await foreground(nora.page);
+  await expect(nora.page.getByRole('status')).toContainText('We couldn’t confirm that your profile was deleted.');
+  await expect(nora.page.getByRole('status')).toContainText('This browser is now signed out and has forgotten the account');
+  await expect(nora.page.getByRole('heading', { name: 'Welcome to the park' })).toBeVisible();
+  expect(await stored(nora.page, 'friendlygames.identity')).toBeNull();
+  expect(await stored(nora.page, 'friendlygames.invitations')).toBeNull();
+  expect(await stored(nora.page, 'friendlygames.profileDeletion')).toBeNull();
+  await expect(nora.page.getByLabel('Your email')).toHaveValue('');
+  expect(entered.filter((method) => method === 'POST')).toEqual([]);
 });

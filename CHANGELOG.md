@@ -35,7 +35,9 @@ versions live in `package.json`; actual deployments are recorded separately in
   nothing. Afterwards you are signed out on every device, and the same email later makes a
   new player. If what would happen changes while you decide, nothing is deleted and you are
   asked again; if the answer is lost, the site says it could not be confirmed and asks the
-  server about the same request instead of sending a new one. Other players' invitations to
+  server about the same request instead of sending a new one. It stays undecided until the
+  server confirms the deletion, and if it finds itself signed out first it forgets the
+  account at once and says the deletion could not be confirmed. Other players' invitations to
   your address keep working with the address removed, and a host can make a new link for a
   pending challenge (#137, #138).
 - Backend for resigning from a Yatzy table: the player leaves the turn order and keeps their
