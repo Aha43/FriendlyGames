@@ -296,6 +296,13 @@ and the two public backend answers above, in a browser on the owner's computer.
 - Not checked on a device: Android, and the seasons on a real phone other than what the
   owner saw.
 
+**Found while preparing:** the first CI run of the release PR failed in the browser job. The
+check that builds the real v0.6.0 site compared whole lockfiles, and the version bump itself
+made them differ, so it refused to build; the 108 journeys before it had passed. The
+comparison now leaves this project's own version number out and still stops on any other
+difference, with tests. The mixed-version checks still use v0.6.0 as the previous release;
+moving them to v0.7.0 belongs to the next sprint's planning.
+
 **Next, the owner's:** the live checks above, acceptance and the merge decision, then
 `make release`, the cutover when he chooses, and closing the milestone after the
 publication is recorded. #11 stays open.

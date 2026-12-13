@@ -73,6 +73,9 @@ accepted commit, published with `make release`.
   (#137).
 - Mixed versions are tested with the real v0.6.0 function and site, before and after the
   cutover, and not with an imitation (#133).
+- Building the previous release's site for that check compares the dependencies it was
+  released with against the installed ones without counting this project's own version
+  number, which a release changes (#141).
 
 ### Known limitations
 
