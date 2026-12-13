@@ -286,9 +286,10 @@ and the two public backend answers above, in a browser on the owner's computer.
 **Limits of this evidence:**
 
 - The deployment rows for this sprint were written on 2026-12-13 from GitHub and from backup
-  file names and sizes on the owner's computer. The health readings after the #133 and #135
-  deploys were not recorded, and two backups exist around the #135 merge without a record
-  of what each run deployed.
+  file names and sizes on the owner's computer. The health reading after the #133 deploy
+  was not recorded. For #135 the owner's output of 2026-12-06 confirms backend `9e0e39a`,
+  contract level 3 and backup `20261206T165653Z`; an earlier backup from three minutes
+  before that merge exists, and what that run was is not known.
 - Local runs in the implementation workspace used a stand-in database; CI on real Supabase
   is the authoritative result.
 - #116 stays open: its two earlier failures are unexplained. No run on `main` in this sprint
@@ -308,8 +309,7 @@ and the two public backend answers above, in a browser on the owner's computer.
 check that builds the real v0.6.0 site compared whole lockfiles, and the version bump itself
 made them differ, so it refused to build; the 108 journeys before it had passed. The
 comparison now leaves this project's own version number out and still stops on any other
-difference, with tests. The mixed-version checks still use v0.6.0 as the previous release;
-moving them to v0.7.0 belongs to the next sprint's planning.
+difference, with tests. The mixed-version checks keep v0.6.0 as their baseline (Codex's review of #141).
 
 **Next, the owner's:** the live checks above, acceptance and the merge decision, then
 `make release`, the cutover when he chooses, and closing the milestone after the

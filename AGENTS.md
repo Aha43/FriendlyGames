@@ -7,9 +7,9 @@
 - The owner decides product tradeoffs and approves shipping.
 
 Read README.md, docs/product-brief.md, docs/roadmap.md, docs/development.md and
-the active issue/sprint before implementation. The proposed next route is
-Sprint 10 in docs/sprint-10.md (v0.7.0) after its planning PR is reviewed
-and merged. Sprint 9 records the released v0.6.0. docs/game-types.md
+the active issue/sprint before implementation. The active route is
+Sprint 10 in docs/sprint-10.md (v0.7.0), delivered and prepared for release in
+#141. Sprint 9 records the released v0.6.0. docs/game-types.md
 records the deployed chess-family boundary. Sprint 7 records the Yatzy rules and
 save-format proof.
 
