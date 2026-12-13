@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, gameApi, type PreviousOpponent } from '../shared/gameApi';
+import { useProfileDeletion } from '../shared/contract';
 import type { Identity } from '../shared/identity';
+import DeleteProfile from './DeleteProfile';
 
 /** Whose details: the signed-in player's own, or someone they can play with (from their own Play with list). */
 export type DetailsSubject = { kind: 'self' } | { kind: 'other'; player: PreviousOpponent };
@@ -10,6 +12,13 @@ interface PlayerDetailsProps {
   subject: DetailsSubject;
   onClose: () => void;
   onIdentityRejected: () => void;
+  /** The player's own profile was deleted (#138). Only their own details can lead there. */
+  onProfileDeleted?: () => void;
+}
+
+/** What Tab moves between inside the dialog, in order. */
+function focusable(root: HTMLElement | null): HTMLElement[] {
+  return root ? [...root.querySelectorAll<HTMLElement>('button, input, a[href]')].filter((el) => !el.hasAttribute('disabled')) : [];
 }
 
 const day = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -22,16 +31,26 @@ let serial = 0;
  * and another player's email is never fetched or shown. For the player themselves it shows the
  * email they entered with, read from the server for them alone.
  *
+ * The player's own details also lead to deleting their profile (#138), when the backend can;
+ * another player's details never do.
+ *
  * A modal dialog: everything behind it is inert, focus starts on Close and returns to whatever
- * opened it, Escape closes.
+ * opened it, Tab stays inside, Escape closes (which, while deleting, is "keep my profile").
  */
-export default function PlayerDetails({ identity, subject, onClose, onIdentityRejected }: PlayerDetailsProps) {
+export default function PlayerDetails({ identity, subject, onClose, onIdentityRejected, onProfileDeleted }: PlayerDetailsProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const [titleId] = useState(() => `player-details-${++serial}`);
   // The player's own email: null while loading, false when it could not be read.
   const [email, setEmail] = useState<string | null | false>(null);
   const self = subject.kind === 'self';
+  const canDelete = useProfileDeletion();
+  const [deleting, setDeleting] = useState(false);
+  // A deletion request is on its way: the dialog stays until it is answered.
+  const busy = useRef(false);
+  const leave = () => {
+    if (!busy.current) onClose();
+  };
 
   useEffect(() => {
     const opener = document.activeElement as HTMLElement | null;
@@ -46,7 +65,7 @@ export default function PlayerDetails({ identity, subject, onClose, onIdentityRe
       }
     }
     function keepFocusInside(event: FocusEvent) {
-      if (!dialog.current?.contains(event.target as Node)) close.current?.focus();
+      if (!dialog.current?.contains(event.target as Node)) (close.current ?? focusable(dialog.current)[0])?.focus();
     }
     document.addEventListener('focusin', keepFocusInside);
     return () => {
@@ -89,18 +108,44 @@ export default function PlayerDetails({ identity, subject, onClose, onIdentityRe
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
-      onClick={(event) => event.target === event.currentTarget && onClose()}
+      onClick={(event) => event.target === event.currentTarget && leave()}
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
           event.preventDefault();
-          onClose();
+          leave();
         } else if (event.key === 'Tab') {
-          // One control: keep focus on it.
+          // Tab goes round the dialog's own controls and never out of it.
+          const stops = focusable(dialog.current);
+          const at = stops.indexOf(document.activeElement as HTMLElement);
+          const next = event.shiftKey ? (at <= 0 ? stops.length - 1 : at - 1) : at === stops.length - 1 ? 0 : at + 1;
           event.preventDefault();
-          close.current?.focus();
+          stops[next]?.focus();
         }
       }}
     >
+      {self && deleting && typeof email === 'string' ? (
+        <div className="details-card details-card-wide">
+          <DeleteProfile
+            identity={identity}
+            email={email}
+            titleId={titleId}
+            onKeep={leave}
+            onDeleted={() => {
+              busy.current = false;
+              onClose();
+              onProfileDeleted?.();
+            }}
+            onIdentityRejected={() => {
+              busy.current = false;
+              onClose();
+              onIdentityRejected();
+            }}
+            onBusy={(now) => {
+              busy.current = now;
+            }}
+          />
+        </div>
+      ) : (
       <div className="details-card">
         <p className="details-kicker">{self ? 'You' : 'Player'}</p>
         <h2 id={titleId}>{name}</h2>
@@ -139,7 +184,15 @@ export default function PlayerDetails({ identity, subject, onClose, onIdentityRe
             Close
           </button>
         </div>
+        {self && canDelete && onProfileDeleted && typeof email === 'string' && (
+          <p className="details-delete">
+            <button type="button" className="text-button" onClick={() => setDeleting(true)}>
+              Delete profile…
+            </button>
+          </p>
+        )}
       </div>
+      )}
     </div>
   );
 }

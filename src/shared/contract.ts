@@ -15,17 +15,21 @@ export type Starts = 'challenges' | 'legacy' | 'unknown';
 let lastKnown: Starts = 'unknown';
 // Whether the backend lets a player resign from a Yatzy table (#136). False until it says so.
 let resignation = false;
+// Whether the backend can delete a player's profile (#138). False until it says so.
+let profileDeletion = false;
 
 export async function askStarts(): Promise<Starts> {
   try {
     const { contract } = await gameApi.contract();
     lastKnown = contract?.challenges === true ? 'challenges' : 'legacy';
     resignation = contract?.yatzyResignation === true;
+    profileDeletion = contract?.profileDeletion === true;
   } catch (e) {
     // "No such route" is an answer: a backend from before challenges. Anything else is no answer.
     if (e instanceof ApiError && e.status === 404) {
       lastKnown = 'legacy';
       resignation = false;
+      profileDeletion = false;
     } else return lastKnown;
   }
   return lastKnown;
@@ -35,6 +39,7 @@ export async function askStarts(): Promise<Starts> {
 export function forgetStarts(): void {
   lastKnown = 'unknown';
   resignation = false;
+  profileDeletion = false;
 }
 
 /**
@@ -43,12 +48,24 @@ export function forgetStarts(): void {
  * offers no Resign.
  */
 export function useYatzyResignation(): boolean {
-  const [offered, setOffered] = useState(resignation);
+  return useOffered(() => resignation);
+}
+
+/**
+ * Whether the deployed backend can delete a profile (#138), asked the same way. Until it has
+ * said yes, the player's details offer no Delete profile.
+ */
+export function useProfileDeletion(): boolean {
+  return useOffered(() => profileDeletion);
+}
+
+function useOffered(read: () => boolean): boolean {
+  const [offered, setOffered] = useState(read);
   useEffect(() => {
     let open = true;
     const ask = async () => {
       await askStarts();
-      if (open) setOffered(resignation);
+      if (open) setOffered(read());
     };
     const first = setTimeout(ask, 0);
     const onVisible = () => document.visibilityState === 'visible' && ask();
@@ -58,6 +75,8 @@ export function useYatzyResignation(): boolean {
       clearTimeout(first);
       document.removeEventListener('visibilitychange', onVisible);
     };
+    // `read` only reads a module variable: the same question whatever function object asks it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return offered;
 }

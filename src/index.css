@@ -763,6 +763,22 @@ h2 {
 .details-list dd { margin: 0; font-weight: 600; }
 .details-note { margin: 0; font-size: 0.85rem; color: var(--ink-soft); }
 
+/* Deleting the profile (#138): away from Close, and quiet until opened. */
+.details-delete { margin: 1.1rem 0 0; padding-top: 0.7rem; border-top: 1px solid rgba(43, 29, 16, 0.15); font-size: 0.85rem; }
+.details-delete .text-button { padding: 0; font-size: inherit; color: #8a1f15; }
+.details-card-wide { width: min(100%, 34rem); border: 2px solid #a3261a; }
+.delete-profile { display: grid; gap: 0.55rem; font-size: 0.92rem; min-width: 0; }
+.delete-profile p, .delete-profile ul { margin: 0; }
+.delete-profile ul { padding-left: 1.15rem; display: grid; gap: 0.3rem; }
+.delete-profile h2:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 2px; }
+.delete-profile h3 { margin: 0.35rem 0 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-soft); }
+.delete-profile-impact { font-weight: 600; }
+.delete-profile-confirm { display: grid; gap: 0.3rem; font-weight: 600; margin-top: 0.4rem; }
+.delete-profile-confirm input { font: inherit; font-size: 1rem; color: var(--ink); background: #fff; padding: 0.55rem 0.7rem; border: 1.5px solid var(--paper-edge); border-radius: 8px; min-width: 0; width: 100%; box-sizing: border-box; }
+.delete-profile-confirm input:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 1px; }
+.delete-profile .button-row { flex-wrap: wrap; margin-top: 0.2rem; }
+.delete-profile .text-button { padding: 0; font-size: inherit; }
+
 /* The top-bar name opens the player's own details: a button that reads as the name it was. */
 button.topbar-player {
   font: inherit;
@@ -869,6 +885,9 @@ button.topbar-player:focus-visible { outline: 3px solid #2f6fd6; outline-offset:
 .delete-game-which { font-weight: 600; }
 .delete-game .button-row { margin-top: 0.25rem; flex-wrap: wrap; }
 .delete-game .text-button { padding: 0; font-size: inherit; }
+
+.banner.farewell { width: min(calc(100% - 2rem), 34rem); margin: 0.5rem auto 0; box-sizing: border-box; }
+.farewell .text-button { padding: 0 0.25rem; font-size: inherit; }
 
 .flash {
   background: #e3f1dc;

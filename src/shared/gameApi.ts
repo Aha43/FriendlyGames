@@ -239,6 +239,8 @@ export interface Contract {
   challenges: boolean;
   /** A backend that lets a player resign from a Yatzy table (#135). */
   yatzyResignation?: boolean;
+  /** A backend that can delete a player's profile (#137). */
+  profileDeletion?: boolean;
   /** `refused` once the owner has cut over: games then start through challenges only. */
   legacyStarts: 'allowed' | 'refused';
 }
@@ -256,6 +258,36 @@ export type GameAction =
   | { type: 'castle'; side: 'kingside' | 'queenside' }
   | { type: 'resign' };
 
+interface Named {
+  displayName: string;
+}
+
+/** What deleting the player's profile would do right now (#137), and the token that stands for it. */
+export interface ProfileDeletion {
+  impact: {
+    /** Ongoing chess and Fischer Random games: the opponent wins each by resignation. */
+    resigns: { gameId: string; type: string; opponent: Named | null }[];
+    /** Ongoing Yatzy tables, and what leaving does to each by the resignation rules. */
+    leavesTables: {
+      gameId: string;
+      type: string;
+      mode: string | null;
+      others: Named[];
+      effect: 'others_play_on' | 'last_player_wins' | 'ends_by_scorecards';
+      winner: Named | null;
+      winners: Named[] | null;
+    }[];
+    /** Own games from before challenges that nobody joined: removed. */
+    cancelsWaitingGames: { gameId: string; type: string }[];
+    /** Pending challenges: cancelled as host, declined as guest; `told` get a notice. */
+    cancelsChallenges: { challengeId: string; type: string; role: 'host' | 'guest'; told: Named[] }[];
+    keeps: { finishedGames: number };
+    removes: { connections: number; friendInvitations: number; devices: number };
+  };
+  impactToken: string;
+  irreversible: true;
+}
+
 /** The server answered with an error. */
 export class ApiError extends Error {
   constructor(
@@ -267,6 +299,8 @@ export class ApiError extends Error {
     readonly deletion?: { gameId: string; removesFromPlayWith: PlayerSummary[] },
     /** With `challenge_closed` and `challenge_started` (#133): the challenge as it now stands. */
     readonly challenge?: Challenge,
+    /** With `impact_changed` (#138): what deleting the profile would do now. */
+    readonly profileDeletion?: ProfileDeletion,
   ) {
     super(message);
   }
@@ -365,7 +399,9 @@ async function attemptRequest<T>(method: 'GET' | 'POST' | 'DELETE', path: string
     const game = error?.game ? withCommonFields(error.game) : undefined;
     const deletion = Array.isArray(error?.deletion?.removesFromPlayWith) ? error.deletion : undefined;
     const challenge = error?.challenge && Array.isArray(error.challenge.seats) ? error.challenge : undefined;
-    throw new ApiError(response.status, error?.code ?? 'unknown', error?.message ?? 'Request failed.', game, deletion, challenge);
+    // The same key carries what a profile deletion would do (`impact_changed`): told apart by shape.
+    const profile = (error?.deletion as unknown as ProfileDeletion | undefined)?.impact ? (error!.deletion as unknown as ProfileDeletion) : undefined;
+    throw new ApiError(response.status, error?.code ?? 'unknown', error?.message ?? 'Request failed.', game, deletion, challenge, profile);
   }
   if (data && typeof data === 'object') {
     const body = data as { game?: AnyGame; games?: AnyGame[] };
@@ -550,6 +586,26 @@ export const gameApi = {
   /** Take the link's seat and decline in one step: repeatable by the same player. */
   declineChallengeLink: (credential: string, token: string, reason: DeclineReason) =>
     request<{ challenge: Challenge }>('POST', '/challenges/link/decline', credential, { token, ...reason }),
+  // ---------- deleting the player's own profile (#137, #138) ----------
+
+  /** What deleting the profile would do now. Changes nothing. */
+  profileDeletionPreview: (credential: string) => request<{ deletion: ProfileDeletion }>('GET', '/profile/deletion', credential),
+  /**
+   * Delete the profile. The typed email travels in the body only, never in the address. The
+   * server remembers a completed request for 24 hours by this credential and `requestId`, so a
+   * repeat after a lost answer is told it was done (`duplicate`) and can do nothing else: safe
+   * to repeat. `409 impact_changed` (with the current preview) and `422` delete nothing.
+   */
+  deleteProfile: (credential: string, requestId: string, email: string, impactToken: string) =>
+    request<{ deleted: true; duplicate?: boolean }>('POST', '/profile/deletion', credential, { requestId, email, impactToken }),
+  /**
+   * Ask whether an earlier deletion request went through, when its answer was lost. It carries
+   * no email and no confirmation, so it cannot delete anything: a completed request answers
+   * `deleted`, a profile that is still there answers `422`, and `401` means this browser is
+   * signed out (which is also what a completed deletion looks like after a day).
+   */
+  profileDeletionOutcome: (credential: string, requestId: string) =>
+    request<{ deleted: true; duplicate?: boolean }>('POST', '/profile/deletion', credential, { requestId }),
   /** Notices not yet acknowledged, oldest first. */
   listNotices: (credential: string) => request<{ notices: Notice[] }>('GET', '/notices', credential),
   /** Read and done: the notice and its reason are deleted. Repeatable. */

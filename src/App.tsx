@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import ParkBackdrop from './components/ParkBackdrop';
 import { PIECE_SET_CREDIT, PIECE_SET_LICENSE_URL } from './components/pieceSet';
 import PlayerDetails from './components/PlayerDetails';
@@ -10,9 +10,19 @@ import Lobby from './pages/Lobby';
 import Onboarding from './pages/Onboarding';
 import SharedGamePage from './pages/SharedGamePage';
 import YatzyPage from './pages/YatzyPage';
-import type { TableGame } from './shared/gameApi';
-import { forgetIdentity, loadIdentity, type Identity } from './shared/identity';
-import { useRoute } from './shared/route';
+import { ApiError, gameApi, type TableGame } from './shared/gameApi';
+import {
+  forgetIdentity,
+  forgetProfileDeletion,
+  forgetUnconfirmedSignOut,
+  loadIdentity,
+  pendingProfileDeletion,
+  PROFILE_DELETION_MEMORY_MS,
+  rememberUnconfirmedSignOut,
+  signedOutUnconfirmed,
+  type Identity,
+} from './shared/identity';
+import { navigate, useRoute } from './shared/route';
 
 /**
  * One shared game. Its type is only known once loaded: the chess page loads it, and hands a
@@ -30,21 +40,120 @@ export default function App() {
   const route = useRoute();
   const [identity, setIdentity] = useState<Identity | null>(loadIdentity);
   const [rejected, setRejected] = useState(false);
-  const onIdentityRejected = useCallback(() => setRejected(true), []);
   // The player's own details, opened from their name in the top bar (#113).
   const [showMe, setShowMe] = useState(false);
+  // About a profile deletion (#138). `deleted`: the server confirmed it. `unconfirmed`: signed
+  // out while a request was unanswered, which is what a completed deletion looks like and proves
+  // nothing. `unanswered`: a request is still unanswered and the profile is there so far.
+  const [farewell, setFarewell] = useState<'deleted' | 'unconfirmed' | 'unanswered' | null>(() =>
+    signedOutUnconfirmed() ? 'unconfirmed' : null,
+  );
+  const toldUnanswered = useRef(false);
+
+  // The profile is gone: forget this browser's account data (credential, invitation links, the
+  // pending request) and go back to the start. Games saved under "Play on one device" belong to
+  // the browser, not the account, and stay.
+  const onProfileDeleted = useCallback(() => {
+    forgetIdentity();
+    forgetUnconfirmedSignOut();
+    setIdentity(null);
+    setShowMe(false);
+    setRejected(false);
+    setFarewell('deleted');
+    navigate('#/');
+  }, []);
+
+  // The server no longer knows this browser. With a deletion request unanswered, that is most
+  // likely the deletion: forget the account data at once (credential, invitation links), as after
+  // a confirmed one, and keep saying that it could not be confirmed. Otherwise the ordinary page.
+  // The server still answers for a finished request it remembers, signed out or not, so it is
+  // asked one last time, by the request's ID alone; a yes turns "unconfirmed" into "deleted".
+  const signedOut = useCallback(
+    (askOnceMore: boolean) => {
+      const saved = loadIdentity();
+      const pending = saved && pendingProfileDeletion(saved.playerId);
+      if (!saved || !pending) return setRejected(true);
+      forgetIdentity();
+      rememberUnconfirmedSignOut();
+      setIdentity(null);
+      setShowMe(false);
+      setRejected(false);
+      setFarewell('unconfirmed');
+      navigate('#/');
+      if (!askOnceMore) return;
+      gameApi.profileDeletionOutcome(saved.credential, pending.requestId).then(
+        () => signedOutUnconfirmed() && onProfileDeleted(),
+        () => undefined, // still unconfirmed
+      );
+    },
+    [onProfileDeleted],
+  );
+  const onIdentityRejected = useCallback(() => signedOut(true), [signedOut]);
+
+  // A deletion request whose answer never arrived (a dropped connection, a closed tab). Ask what
+  // became of it, when the app opens and when it comes back to the foreground. The question
+  // carries the request's ID and nothing else, so it can only be answered, never acted on.
+  useEffect(() => {
+    if (!identity) return;
+    let open = true;
+    const ask = async () => {
+      const pending = pendingProfileDeletion(identity.playerId);
+      if (!pending || showMe) return;
+      try {
+        await gameApi.profileDeletionOutcome(identity.credential, pending.requestId);
+        // Confirmed. Also when this browser was signed out as unconfirmed while the question was
+        // on its way, as long as nobody has entered since: now it is known.
+        if (open || signedOutUnconfirmed()) onProfileDeleted();
+      } catch (e) {
+        if (!open || !(e instanceof ApiError)) return; // no answer: ask again later
+        if (e.status === 401) signedOut(false); // this was the question
+        else if (e.status < 500) {
+          // The profile is there and the request is not known as done. That is no proof that it
+          // never will be: it may only be late. Keep its note and keep asking, until the server
+          // itself would no longer remember a request that old.
+          if (pending.sentAt !== undefined && Date.now() - pending.sentAt > PROFILE_DELETION_MEMORY_MS) {
+            forgetProfileDeletion();
+            setFarewell((shown) => (shown === 'unanswered' ? null : shown));
+          } else if (!toldUnanswered.current) {
+            toldUnanswered.current = true;
+            setFarewell('unanswered');
+          }
+        }
+      }
+    };
+    ask();
+    const onVisible = () => document.visibilityState === 'visible' && ask();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      open = false;
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [identity, showMe, onProfileDeleted, signedOut]);
+
+  const dismissFarewell = () => {
+    forgetUnconfirmedSignOut();
+    setFarewell(null);
+  };
+
+  const enter = (entered: Identity) => {
+    dismissFarewell();
+    setRejected(false);
+    setIdentity(entered);
+  };
 
   let content;
   if (route.page === 'local') {
     content = <LocalPage key={route.type} type={route.type} />;
-  } else if (rejected) {
+  } else if (rejected && identity) {
+    // Only a signed-in browser can be turned away: answers that arrive after the profile was
+    // deleted here, for requests sent before, say nothing new.
     content = (
       <div className="page">
         <section className="card" aria-labelledby="lost-title">
           <h2 id="lost-title">We don’t recognise this browser any more</h2>
           <p>
-            The game server no longer knows the player saved in this browser. Enter your email again to open your
-            games.
+            The game server no longer knows the player saved in this browser: you were signed out, or the profile was
+            deleted. Enter your email again to open your games.
           </p>
           <button
             type="button"
@@ -67,7 +176,7 @@ export default function App() {
     // Also before any player exists: its holder first sees who challenges them, and to what.
     content = <ChallengePage key={route.token} identity={identity} token={route.token} onIdentity={setIdentity} onIdentityRejected={onIdentityRejected} />;
   } else if (!identity) {
-    content = <Onboarding invited={route.page === 'join'} onDone={setIdentity} />;
+    content = <Onboarding invited={route.page === 'join'} onDone={enter} />;
   } else if (route.page === 'join') {
     content = <JoinPage key={route.token} identity={identity} token={route.token} onIdentityRejected={onIdentityRejected} />;
   } else if (route.page === 'game') {
@@ -96,7 +205,26 @@ export default function App() {
       </header>
 
       {identity && showMe && (
-        <PlayerDetails identity={identity} subject={{ kind: 'self' }} onClose={() => setShowMe(false)} onIdentityRejected={onIdentityRejected} />
+        <PlayerDetails
+          identity={identity}
+          subject={{ kind: 'self' }}
+          onClose={() => setShowMe(false)}
+          onIdentityRejected={onIdentityRejected}
+          onProfileDeleted={onProfileDeleted}
+        />
+      )}
+
+      {farewell && route.page !== 'local' && (
+        <p className="banner flash farewell" role="status">
+          {farewell === 'deleted'
+            ? 'Your profile is deleted and this browser is signed out. Games you shared stay with the other players, under “Deleted player”.'
+            : farewell === 'unconfirmed'
+              ? 'We couldn’t confirm that your profile was deleted. You asked to delete it and the answer never arrived. This browser is now signed out and has forgotten the account, which is what a completed deletion looks like, but FriendlyGames can’t tell you for certain. Enter your email to find out: if it is new here, your profile is gone. You are not signed up again unless you choose a name.'
+              : 'We couldn’t confirm whether your profile was deleted. You asked to delete it and the answer never arrived. So far it has not been deleted, but the request may only be late. FriendlyGames keeps checking; you can also open Delete profile again from your name.'}{' '}
+          <button type="button" className="text-button" onClick={dismissFarewell}>
+            OK
+          </button>
+        </p>
       )}
 
       <main className={route.page === 'local' || route.page === 'game' ? 'layout' : 'layout layout-single'}>

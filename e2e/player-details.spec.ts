@@ -66,9 +66,13 @@ test('details: your own with your email by keyboard, a friend’s and a co-playe
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
   await cardFits(arne.page);
   await fits(arne.page);
-  // Tab has nowhere else to go; the page behind cannot be reached.
+  // Tab goes round the dialog's two controls (#138 added "Delete profile…"); the page behind cannot be reached.
+  await arne.page.keyboard.press('Tab');
+  await expect(dialog.getByRole('button', { name: 'Delete profile…' })).toBeFocused();
   await arne.page.keyboard.press('Tab');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+  await arne.page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Delete profile…' })).toBeFocused();
   await arne.page.keyboard.press('Shift+Tab');
   await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
   await arne.page.keyboard.press('Escape');
