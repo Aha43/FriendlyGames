@@ -273,12 +273,14 @@ rollback was exercised on production.
 - **Playing with Harald on the live site, and winter: reported.** On 2026-12-13 the owner
   wrote that he had been playing with Harald, that all looked good and that it was nice to
   see winter. Not stated: which game, or whether a challenge was accepted in it.
-- **A challenge through acceptance into a game, and a decline: pending.**
-- **A Yatzy resignation with three players and play continuing: pending.**
-- **Existing real games intact: pending** as an explicit check; the report above suggests
-  it and does not state it.
-- **Profile deletion with disposable players, the other player keeping the history: pending.**
-- **Winter readability on the boards and cards: pending** as an explicit check.
+- **The live checks: reported ok.** On 2026-12-13 at 19:35 Oslo time the owner wrote "Live
+  checks ok". The checks named to him as acceptance gates were: a challenge through
+  acceptance into a game, a Yatzy resignation, existing games intact, profile deletion with
+  disposable players, and winter readability. He gave no detail for each, so not stated:
+  which games, whether a decline was tried, how many players sat at the Yatzy table, and on
+  which devices.
+- After his report, at 18:36 UTC, the backend still read `4317032`, healthy, and
+  `legacyStarts: "allowed"`: the cutover had not been made.
 
 I made no production-writing check. My own read of the live site was the footer, the season
 and the two public backend answers above, in a browser on the owner's computer.
@@ -311,6 +313,6 @@ made them differ, so it refused to build; the 108 journeys before it had passed.
 comparison now leaves this project's own version number out and still stops on any other
 difference, with tests. The mixed-version checks keep v0.6.0 as their baseline (Codex's review of #141).
 
-**Next, the owner's:** the live checks above, acceptance and the merge decision, then
+**Next, the owner's:** acceptance and the merge decision, then
 `make release`, the cutover when he chooses, and closing the milestone after the
 publication is recorded. #11 stays open.
