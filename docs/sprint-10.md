@@ -1,7 +1,7 @@
 # Sprint 10 — Joining and leaving the table
 
 [v0.7.0](https://github.com/Aha43/FriendlyGames/milestone/11), planned 2026-12-02.
-Delivered and prepared for release on 2026-12-13; see
+Released on 2026-12-13 as tag `v0.7.0` at `9431c19`; see
 [Integrated result](#integrated-result-141-prepared-2026-12-13) at the end. The text
 between is the plan as agreed. The owner selected the first section of
 [Road to 1.0.0](https://docs.google.com/document/d/1EY5PiGce92GbPpZTKTVEjOOvbr0DDptL3BRUWvtxJcM/edit)
@@ -313,6 +313,19 @@ made them differ, so it refused to build; the 108 journeys before it had passed.
 comparison now leaves this project's own version number out and still stops on any other
 difference, with tests. The mixed-version checks keep v0.6.0 as their baseline (Codex's review of #141).
 
-**Next, the owner's:** acceptance and the merge decision, then
-`make release`, the cutover when he chooses, and closing the milestone after the
-publication is recorded. #11 stays open.
+**Released (2026-12-13):** Codex reviewed the release PR #151 and named the live checks as
+acceptance gates. The owner reported "Live checks ok", as recorded above, and the PR was
+merged from his GitHub account as `9431c19` at 18:43 UTC, 21 seconds after CI on its head
+`ac1ca95` had passed. Workers Builds published `9431c19` (success 18:44 UTC) and CI on
+`main@9431c19` passed ([run 49148578313](https://github.com/Aha43/FriendlyGames/actions/runs/49148578313):
+check 647, backend 292, migration rehearsal 22, browser journeys 108 with none flaky, the
+v0.6.0 site 4, no unexpected backend error). The owner then ran `make release`: annotated
+tag `v0.7.0` at `9431c19`, published 19:31 UTC with the changelog section as its notes.
+Read afterwards, changing nothing: the live footer shows "v0.7.0 · Build 9431c19" and the
+backend is `4317032`, healthy. No backend deploy was made or needed: nothing under
+`supabase/` differs between `4317032` and the tag. The details are in
+[deployment.md](deployment.md).
+
+**The challenge cutover has still not been made**: `legacyStarts` read `"allowed"` after the
+release. It stays the owner's separate action, as does closing the milestone. #116 stays
+open, with this release's retired-worker evidence added to it. #11 stays open.
