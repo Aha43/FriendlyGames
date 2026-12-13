@@ -291,8 +291,16 @@ and the two public backend answers above, in a browser on the owner's computer.
   of what each run deployed.
 - Local runs in the implementation workspace used a stand-in database; CI on real Supabase
   is the authoritative result.
-- #116 stays open: its two earlier failures are unexplained. No run in this sprint showed
-  one.
+- #116 stays open: its two earlier failures are unexplained. No run on `main` in this sprint
+  showed one. The release PR's own run did, in the browser job at `61ec830`
+  ([run 49135542145](https://github.com/Aha43/FriendlyGames/actions/runs/49135542145)): on
+  the phone, cancelling an unjoined waiting game got no confirmation within 15 seconds and
+  passed when the journey was repeated. The runtime log has "user worker failed to respond:
+  request cannot be handled because the worker has already retired" at 16:44:39.401 UTC and
+  a worker's early termination at 16:44:39.447, the second the cancellation was sent. The
+  function logged no error. The backend tests repeat such a refused request once (#130);
+  the site in a browser does not. Whether the hosted runtime ever refuses a request this
+  way is still not known.
 - Not checked on a device: Android, and the seasons on a real phone other than what the
   owner saw.
 

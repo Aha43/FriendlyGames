@@ -99,8 +99,10 @@ accepted commit, published with `make release`.
   be removed by deleting a profile.
 - In CI the local backend had answered single requests with an error without a known cause
   (#116). Since v0.6.0 a request the local runtime refuses for a retired worker is repeated
-  once, and no run on `main` in this sprint failed. Nothing like it has been observed on the
-  live site; the two earlier failures remain unexplained and #116 stays open.
+  once in the backend tests, and no run on `main` in this sprint failed. One browser journey
+  of the release's own run met such a refusal and passed when repeated. Nothing like it has
+  been observed on the live site; the two earlier failures remain unexplained and #116 stays
+  open.
 
 ## v0.6.0 — Invite friends before choosing a game (2026-11-22)
 
