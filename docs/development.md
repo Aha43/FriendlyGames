@@ -1,8 +1,8 @@
 # Development workflow
 
-The [roadmap](roadmap.md) names version destinations. The proposed next route is
-[Sprint 10](sprint-10.md), v0.7.0 — Joining and leaving the table. Claude reviews
-the planning PR and the owner approves merge before implementation. Sprint 9
+The [roadmap](roadmap.md) names version destinations. The active route is
+[Sprint 10](sprint-10.md), v0.7.0 — Joining and leaving the table, delivered and
+prepared for release in #141; the owner's acceptance and release are pending. Sprint 9
 records the released v0.6.0. Sprint 5 records the [deployed chess-family boundary](game-types.md),
 Sprint 6 records the previous-opponent picker, and Sprint 7 records Yatzy.
 

@@ -1,6 +1,9 @@
 # Sprint 10 — Joining and leaving the table
 
-Proposed v0.7.0, planned 2026-12-02. The owner selected the first section of
+[v0.7.0](https://github.com/Aha43/FriendlyGames/milestone/11), planned 2026-12-02.
+Delivered and prepared for release on 2026-12-13; see
+[Integrated result](#integrated-result-141-prepared-2026-12-13) at the end. The text
+between is the plan as agreed. The owner selected the first section of
 [Road to 1.0.0](https://docs.google.com/document/d/1EY5PiGce92GbPpZTKTVEjOOvbr0DDptL3BRUWvtxJcM/edit)
 and confirmed the lifecycle decisions below. This document and the milestone's
 issues are the execution plan; the Google Doc remains the owner's evolving input.
@@ -192,3 +195,124 @@ pending-challenge host cancellation, unjoined legacy-game cancellation, and
 recipient-email scrubbing. This updated head still requires review and owner
 merge approval. After merge start #139, not #133; #133 follows with its contract
 proposal gate. No implementation or production change is made by this plan.
+
+## Integrated result (#141, prepared 2026-12-13)
+
+Delivered in order: #139 (PR #143), #133 (PR #144), #134 (PR #145), #135 (PR #146), #136
+(PR #147), #137 (PR #148), #138 (PR #149), #140 (PR #150). The plan came in PR #142.
+
+**What runs live (read 2026-12-13 at about 16:24 UTC, changing nothing):** the site footer
+reads "v0.6.0 · Build 4898c98" and shows the winter park; `/health` reports backend
+`4317032`, database ok, pooled; `/contract` reports level 3 with challenges, Yatzy
+resignation and profile deletion, and `legacyStarts: "allowed"`. `4898c98` is `main` and
+the commit this release is prepared from. Nothing under `supabase/` changed after
+`4317032`, so the live backend is the backend of the release. The footer shows v0.7.0 once
+the release PR is merged and built.
+
+**The challenge cutover has not been made.** New starts from the current site go through
+challenges, but the backend still accepts the old immediate starts, so a tab from before
+#134 that was never reloaded can still start a game without acceptance. Cutting over is the
+owner's separate, explicit action (`make cutover-challenges TO=refused`) and is not part of
+merging or publishing this release; record the time it prints in
+[deployment.md](deployment.md).
+
+What the integrated checks cover, all on disposable data (real-Supabase CI on
+`main@4898c98`, [run 49111795097](https://github.com/Aha43/FriendlyGames/actions/runs/49111795097):
+check 643, backend 292, migration rehearsal 22, browser journeys 108 on desktop and phone,
+the v0.6.0 site against this backend 4, and no unexpected backend error in either runtime
+log):
+
+- **Challenges (#133, #134):** Chess, Fischer Random, Yatzy tables and rematches start only
+  when every guest has accepted; decline with a preset, an own reason or none; host
+  cancellation; a guest who accepted declining before the start; notices that last until
+  dismissed; converging rematch requests; lost replies and repeats without a second game;
+  and the races between the last acceptance, a decline and a cancellation.
+- **Legacy games and the cutover:** cancelling an unjoined waiting game, with and without a
+  saved opening, against a simultaneous join; the real v0.6.0 function on the migrated
+  schema; and the real v0.6.0 site before and after a local cutover, where legacy starts
+  are refused with the reload message and existing games stay playable.
+- **Yatzy resignation (#135, #136):** on and off turn, play continuing for the others, the
+  last player winning by resignation with no points compared, resignation racing a throw
+  and a score, a finished table deleted, and an older client or function leaving such
+  tables out instead of misreading them.
+- **Profile deletion (#137, #138):** the impact preview, the typed email, refusal when the
+  impact changed, lost-answer recovery without a second request or a new signup, sign-out
+  on every device, shared games kept under "Deleted player" with distinguishable seats,
+  recipient addresses removed from other players' invitations, a new player for the same
+  email afterwards, and deletion racing new games, acceptances, credentials and connections.
+- **Version and seasons (#139, #140):** version and build in the footer; the Oslo calendar at
+  its boundaries including the year's turn; a change of season during a game without
+  losing a move; reduced motion; the preview address.
+- **Unchanged:** Chess, Fischer Random and Yatzy play, old saves, game invitations by
+  email, friend links, player details, history and tallies, finished-game deletion with its
+  warning and tombstones, phone launch on *Your games*, and one-device play.
+
+All eight merges of the sprint, and the plan's, passed CI on `main` at the first attempt.
+
+**Rollout as it happened:** each backend before its site, as planned. #133 was deployed on
+2026-12-02 between its merge and #134's; #135 on 2026-12-06, four days before #136; #137
+on 2026-12-10, two days before #138. In each interval the older site ran on the newer
+backend on production. The opposite combination never ran live. The site followed each
+merge through Workers Builds. Rows, backups and what was not recorded at the time are in
+[deployment.md](deployment.md).
+
+**Migrations and backups:** two migrations, both additive: `20261202120000_challenges.sql`
+and `20261210120000_profile_deletion.sql`. A backup precedes each on the owner's computer
+(`20261202T164932Z` and `20261210T234253Z`); the schema file of each has the size of the
+schema before that migration. #135 has no migration.
+
+**Rollback limits:** the function can return to an earlier one with both migrations kept.
+Before #133 it hides pending challenges and allows immediate starts again; before #135 it
+leaves tables with a resigned seat out, untouched; before #137 it answers `500` to a start
+with a deleted player. No rollback undoes a resignation or restores a deleted profile, and
+restoring a backup to bring one back is the owner's decision and has not been rehearsed. No
+rollback was exercised on production.
+
+**Owner's observations (acceptance gates):**
+
+- **Playing with Harald on the live site, and winter: reported.** On 2026-12-13 the owner
+  wrote that he had been playing with Harald, that all looked good and that it was nice to
+  see winter. Not stated: which game, or whether a challenge was accepted in it.
+- **The live checks: reported ok.** On 2026-12-13 at 19:35 Oslo time the owner wrote "Live
+  checks ok". The checks named to him as acceptance gates were: a challenge through
+  acceptance into a game, a Yatzy resignation, existing games intact, profile deletion with
+  disposable players, and winter readability. He gave no detail for each, so not stated:
+  which games, whether a decline was tried, how many players sat at the Yatzy table, and on
+  which devices.
+- After his report, at 18:36 UTC, the backend still read `4317032`, healthy, and
+  `legacyStarts: "allowed"`: the cutover had not been made.
+
+I made no production-writing check. My own read of the live site was the footer, the season
+and the two public backend answers above, in a browser on the owner's computer.
+
+**Limits of this evidence:**
+
+- The deployment rows for this sprint were written on 2026-12-13 from GitHub and from backup
+  file names and sizes on the owner's computer. The health reading after the #133 deploy
+  was not recorded. For #135 the owner's output of 2026-12-06 confirms backend `9e0e39a`,
+  contract level 3 and backup `20261206T165653Z`; an earlier backup from three minutes
+  before that merge exists, and what that run was is not known.
+- Local runs in the implementation workspace used a stand-in database; CI on real Supabase
+  is the authoritative result.
+- #116 stays open: its two earlier failures are unexplained. No run on `main` in this sprint
+  showed one. The release PR's own run did, in the browser job at `61ec830`
+  ([run 49135542145](https://github.com/Aha43/FriendlyGames/actions/runs/49135542145)): on
+  the phone, cancelling an unjoined waiting game got no confirmation within 15 seconds and
+  passed when the journey was repeated. The runtime log has "user worker failed to respond:
+  request cannot be handled because the worker has already retired" at 16:44:39.401 UTC and
+  a worker's early termination at 16:44:39.447, the second the cancellation was sent. The
+  function logged no error. The backend tests repeat such a refused request once (#130);
+  the site in a browser does not. Whether the hosted runtime ever refuses a request this
+  way is still not known.
+- Not checked on a device: Android, and the seasons on a real phone other than what the
+  owner saw.
+
+**Found while preparing:** the first CI run of the release PR failed in the browser job. The
+check that builds the real v0.6.0 site compared whole lockfiles, and the version bump itself
+made them differ, so it refused to build; the 108 journeys before it had passed. The
+comparison now leaves this project's own version number out and still stops on any other
+difference, with tests. The mixed-version checks keep v0.6.0 as their baseline (Codex's review of #141).
+
+**Next, the owner's:** acceptance and the merge decision, then
+`make release`, the cutover when he chooses, and closing the milestone after the
+publication is recorded. #11 stays open.
