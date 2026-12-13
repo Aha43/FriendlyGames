@@ -6,6 +6,11 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ## Unreleased
 
+## v0.7.0 — Joining and leaving the table (2026-12-13)
+
+Sprint 10. The release date is when this version was prepared; the `v0.7.0` tag marks the
+accepted commit, published with `make release`.
+
 ### Added
 
 - **The park follows the seasons.** Winter, spring and summer join autumn behind every page:
@@ -15,7 +20,7 @@ versions live in `package.json`; actual deployments are recorded separately in
   back to the foreground, and a change of season never disturbs a game. Nothing drifts when
   the device asks for reduced motion. To look at a season, add `?season=winter` (or `spring`,
   `summer`, `autumn`) before the `#` of the address (#140).
-- The footer now shows the version beside the build, for example "v0.6.0 · Build abc1234".
+- The footer now shows the version beside the build, for example "v0.7.0 · Build abc1234".
   The version is the last released one, so between releases a newer build carries the
   previous version. Both describe the site only; the backend is deployed separately (#139).
 - **Everyone accepts before a game starts.** Starting Chess, Fischer Random or Yatzy, by name,
@@ -48,17 +53,51 @@ versions live in `package.json`; actual deployments are recorded separately in
   account at once and says the deletion could not be confirmed. Other players' invitations to
   your address keep working with the address removed, and a host can make a new link for a
   pending challenge (#137, #138).
+
+### Development
+
 - Backend for resigning from a Yatzy table: the player leaves the turn order and keeps their
-  recorded scores, the others play on, and the last player left wins. Not in the site yet. A
+  recorded scores, the others play on, and the last player left wins. A
   site that has not been reloaded never shows such a table with a wrong turn or ranking: it
   leaves it out and asks for a reload ([decision](docs/decisions/0003-yatzy-resignation.md), #135).
 - Backend for challenges: every invited player accepts before a new game starts, for chess,
   Fischer Random, Yatzy tables and rematches. A guest can decline with an optional reason, the
-  host can cancel, and both are told through in-app notices. Not in the site yet; games still
-  start as before until the site uses it and the owner cuts over (#133).
+  host can cancel, and both are told through in-app notices. A site that has
+  not been reloaded still starts games as before until the owner cuts over (#133).
 - Backend for cancelling a waiting game that nobody joined, by its creator (#133).
 - `make cutover-challenges`: the owner's switch after which games start through challenges
   only. Until it is used, nothing changes for players (#133).
+- Profile-deletion backend: the player's record stays as an anonymous one so shared games
+  keep their history, with the name, email, device access, connections and pending
+  invitations removed; other players' invitations to that address keep working without it
+  (#137).
+- Mixed versions are tested with the real v0.6.0 function and site, before and after the
+  cutover, and not with an imitation (#133).
+
+### Known limitations
+
+- Identity is still the prototype's: entering an email opens that player, with no proof that
+  the email is yours. Typing your email to delete your profile guards against accidents, not
+  against someone else who enters your email.
+- Deleting a profile and resigning from a table cannot be undone. Database backups taken
+  before a deletion still hold what was deleted until those backups are themselves removed.
+- The owner has not yet cut over to challenges only. Until he does, a browser tab that was
+  opened before this version and never reloaded can still start a game the old way, without
+  the other player accepting. After the cutover such a tab is told to reload, except on *Play
+  again*, where it can only say that the game server didn't answer.
+- Challenge notices are shown in the app only; there is no email or push message. A challenge
+  does not expire, and a friend whose tab is from before this version sees it only after a
+  reload.
+- Resigning from a table is for Yatzy. Chess and Fischer Random resign as before.
+- The season follows the date in Oslo for everyone, wherever they are. A page left open over
+  the turn of a season keeps its scene until it is reloaded or comes back to the foreground.
+- The version in the footer describes the site, not the backend.
+- A friend invitation link still works for whoever opens it first, and a connection can only
+  be removed by deleting a profile.
+- In CI the local backend had answered single requests with an error without a known cause
+  (#116). Since v0.6.0 a request the local runtime refuses for a retired worker is repeated
+  once, and no run on `main` in this sprint failed. Nothing like it has been observed on the
+  live site; the two earlier failures remain unexplained and #116 stays open.
 
 ## v0.6.0 — Invite friends before choosing a game (2026-11-22)
 
