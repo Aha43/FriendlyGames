@@ -8,6 +8,13 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ### Added
 
+- **The park follows the seasons.** Winter, spring and summer join autumn behind every page:
+  the same hills, path and trees, in snow, in blossom and in full leaf. Everyone sees the
+  season of the date in Oslo: winter December–February, spring March–May, summer
+  June–August, autumn September–November. The date is checked when the page opens or comes
+  back to the foreground, and a change of season never disturbs a game. Nothing drifts when
+  the device asks for reduced motion. To look at a season, add `?season=winter` (or `spring`,
+  `summer`, `autumn`) before the `#` of the address (#140).
 - The footer now shows the version beside the build, for example "v0.6.0 · Build abc1234".
   The version is the last released one, so between releases a newer build carries the
   previous version. Both describe the site only; the backend is deployed separately (#139).

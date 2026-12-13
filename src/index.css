@@ -96,6 +96,59 @@ h2 {
   .falling-leaves { display: none; }
 }
 
+/* Snow comes down slower and straighter than leaves; seeds drift longer still. */
+.backdrop[data-season='winter'] .falling-leaf { width: 14px; height: 14px; opacity: 0.9; }
+.backdrop[data-season='spring'] .falling-leaf { width: 16px; height: 16px; }
+.backdrop[data-season='summer'] .falling-leaf { opacity: 0.8; animation-duration: 34s; }
+
+/* What shows beyond the scene when a page is pulled past its end. */
+:root[data-season='winter'] { background: #e2e6e7; }
+:root[data-season='spring'] { background: #e8edd4; }
+:root[data-season='summer'] { background: #d2e6e4; }
+
+/* The credits stand on the ground itself: light on grass, dark on snow. */
+:root[data-season='winter'] .credits {
+  color: #2f3a44;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.7);
+}
+
+/* Looking at another season (?season=…): shown only then, and nothing about it is kept. */
+.season-preview {
+  /* The last thing on the page, below the credits: it never lies over a board or a card. */
+  order: 99;
+  align-self: center;
+  margin: 0 0.4rem 0.6rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 14px;
+  background: var(--paper);
+  border: 1px solid var(--paper-edge);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+}
+
+.season-preview button {
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0.2rem 0.4rem;
+  cursor: pointer;
+}
+
+.season-preview button[aria-pressed='true'] {
+  background: var(--wood-dark);
+  color: var(--wood-text);
+}
+
+.season-preview button:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 1px; }
+
 /* ---------- top bar ---------- */
 
 .topbar {
