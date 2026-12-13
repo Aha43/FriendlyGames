@@ -11,7 +11,7 @@ evokes friends meeting at a table in a park, with a seasonal backdrop and a clea
 comfortable board. Finished games become shared history.
 
 Two friends can play chess or Fischer Random (Chess960) from their own devices at a table in
-an autumn park: name-and-email onboarding, manually shared invitation links, server-checked moves, and a
+a park that follows the seasons: name-and-email onboarding, manually shared invitation links, server-checked moves, and a
 shared history of finished games with a win/draw tally, replay and "play again".
 *Play on one device* (top bar and lobby) is separate: you take turns on one device, and the game
 is saved only in that browser, with its own saved game for each type.

@@ -64,5 +64,47 @@ footer credit (`PIECE_SET_CREDIT`).
 
 ## Park backdrop
 
-`src/components/ParkBackdrop.tsx` (trees, hills, path and leaves) and the
-favicon are original artwork written for FriendlyGames. No external source.
+`src/components/ParkBackdrop.tsx` and the favicon are original artwork written for
+FriendlyGames. No external source, no image files, nothing bought and nothing hosted
+elsewhere: every scene is SVG drawn by code in that one file, shipped inside the site's
+own script.
+
+| Scene | What is drawn | Source | Licence |
+|---|---|---|---|
+| Autumn (since v0.1) | Late-afternoon sky, olive hills, sand path, six trees in rust and gold, fallen and falling leaves | Written for FriendlyGames | GPL-3.0-or-later, with the rest of the source |
+| Winter (#140) | Pale sky with a low sun, snow on the hills, a trodden path, the six trees bare with frost where their crowns are, drifts of snow, falling snow | Written for FriendlyGames by Claude (Anthropic) on the owner's instruction, 2026-12-13; no reference image or third-party asset | Same |
+| Spring (#140) | Light sky, fresh grass, four trees in new leaf and two in pink and white blossom, small flowers, drifting petals | Same | Same |
+| Summer (#140) | Blue sky with a high sun, deep green grass and full crowns, daisies and poppies, drifting dandelion seeds | Same | Same |
+
+The four share one scene: the hills, the path and the six trees are the same shapes in the
+same places (`TREES`, `GROUND`), and a season is a palette (`SCENES`) plus what the trees
+carry, what lies on the ground and what drifts down. Boards, cards and dice do not change
+with the season.
+
+Cost of the three new scenes: about 4.7 kB of script before compression (1.6 kB gzipped)
+and 1 kB of CSS. No new request is made and no image is loaded.
+
+### Which season is shown
+
+- One calendar for everyone, by the date in Oslo (`Europe/Oslo`): **winter** December–February,
+  **spring** March–May, **summer** June–August, **autumn** September–November
+  (`src/shared/season.ts`). Each starts at midnight in Oslo on the 1st. It is the owner's
+  chosen calendar and not a guess at where the player is: no location or permission is
+  asked for, and there is no hemisphere setting.
+- The date is read when the page loads and each time it returns to the foreground
+  (`visibilitychange`, `pageshow`). A page left open and in view across midnight keeps its
+  scene until then. There is no timer.
+- The season is worked out from the clock every time and never stored: not in the browser,
+  not in a saved game, not on the server. `SeasonalPark` is a sibling of the pages, so a
+  new season redraws the backdrop only; a board, a picked-up piece, thrown dice or a
+  half-filled form are not rendered again.
+- What drifts (leaves, snow, petals, seeds) is hidden under `prefers-reduced-motion: reduce`,
+  in every season.
+
+### Looking at a season
+
+Add `?season=winter` (or `spring`, `summer`, `autumn`) before the `#` of any page, for
+example `/?season=summer#/local`. That scene is shown whatever the date, and a small
+*Preview* control appears below the credits to switch between the four; *Today* removes it
+and the date decides again. The preview lives in the address only. It is not a setting:
+nothing is saved, and a link without it shows today's season.

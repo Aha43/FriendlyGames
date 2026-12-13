@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import ParkBackdrop from './components/ParkBackdrop';
+import SeasonalPark from './components/SeasonalPark';
 import { PIECE_SET_CREDIT, PIECE_SET_LICENSE_URL } from './components/pieceSet';
 import PlayerDetails from './components/PlayerDetails';
 import ChallengePage from './pages/ChallengePage';
@@ -187,7 +187,7 @@ export default function App() {
 
   return (
     <div className="park">
-      <ParkBackdrop />
+      <SeasonalPark />
 
       <header className="topbar">
         <h1>
