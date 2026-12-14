@@ -209,7 +209,8 @@ the commit this release is prepared from. Nothing under `supabase/` changed afte
 `4317032`, so the live backend is the backend of the release. The footer shows v0.7.0 once
 the release PR is merged and built.
 
-**The challenge cutover has not been made.** New starts from the current site go through
+**The challenge cutover had not been made when the release was prepared** (it was made on
+2026-12-14; see the end of this section). New starts from the current site go through
 challenges, but the backend still accepts the old immediate starts, so a tab from before
 #134 that was never reloaded can still start a game without acceptance. Cutting over is the
 owner's separate, explicit action (`make cutover-challenges TO=refused`) and is not part of
@@ -326,6 +327,20 @@ backend is `4317032`, healthy. No backend deploy was made or needed: nothing und
 `supabase/` differs between `4317032` and the tag. The details are in
 [deployment.md](deployment.md).
 
-**The challenge cutover has still not been made**: `legacyStarts` read `"allowed"` after the
-release. It stays the owner's separate action, as does closing the milestone. #116 stays
-open, with this release's retired-worker evidence added to it. #11 stays open.
+At the release the challenge cutover had still not been made: `legacyStarts` read
+`"allowed"`.
+
+**Cutover (2026-12-14):** the owner ran `make cutover-challenges TO=refused` at 12:00:16 UTC,
+with backend `4317032` and contract level 3. Legacy starts changed from allowed to refused;
+nothing else changed. He confirmed: "Works as intended." Read afterwards at 13:46 UTC,
+changing nothing: `/contract` reports `legacyStarts: "refused"`, `/health` reports
+`4317032`, healthy, and the live footer shows "v0.7.0 · Build 60a4522" (`60a4522` is the
+release-record commit, with the site of the tag). From here every new game, table and
+rematch starts only when its guests have accepted, also from a tab that was never
+reloaded; such a tab is told to reload, except on *Play again*, where a v0.6.0 tab can only
+say that the game server didn't answer. Existing games are not affected. Not stated: what
+the owner tried to confirm it. `make cutover-challenges TO=allowed` would undo it; that
+has not been done.
+
+Closing the milestone is the owner's. #116 stays open, with this release's retired-worker
+evidence added to it. #11 stays open.

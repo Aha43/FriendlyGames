@@ -6,6 +6,12 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ## Unreleased
 
+### Changed
+
+- Games now start only through challenges. On 2026-12-14 the owner cut over, so a browser tab
+  from before v0.7.0 that was never reloaded can no longer start a game without the other
+  player accepting; it is told to reload. Existing games are not affected (#133).
+
 ## v0.7.0 — Joining and leaving the table (2026-12-13)
 
 Sprint 10. The release date is when this version was prepared; the `v0.7.0` tag marks the
