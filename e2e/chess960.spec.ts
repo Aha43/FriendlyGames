@@ -3,7 +3,7 @@
 // after which White may castle, and the castle itself is made through the real controls.
 import type { Page } from '@playwright/test';
 import { planCastle } from './chess960Setup';
-import { acceptOnPage, expect, LOAD_BUDGET, openLobby, openTable, test, uniqueName, yourTurn } from './fixtures';
+import { acceptOnPage, expect, finishedWith, LOAD_BUDGET, openLobby, openTable, test, uniqueName, yourTurn } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
@@ -134,8 +134,11 @@ test('Fischer Random: create, join, castle through the controls, recover a lost 
 
   // History keeps Fischer Random apart from chess.
   await openLobby(arne);
-  await expect(arne.getByRole('heading', { name: `Fischer Random with ${HARALD}` })).toBeVisible();
-  await expect(arne.getByLabel(`Fischer Random tally with ${HARALD}`)).toContainText('1');
+  const row = await finishedWith(arne, `Fischer Random with ${HARALD}`);
+  await expect(row.locator('.finished-friend-tally')).toContainText('1');
+  await expect(row.getByRole('list', { name: `Finished Fischer Random games with ${HARALD}` }).getByRole('link')).toHaveCount(1);
+  // No row of standard chess was made for it.
+  await expect(arne.locator('details.finished-friend')).toHaveCount(1);
 });
 
 test('local Fischer Random keeps its own saved game next to local chess', async ({ page }) => {

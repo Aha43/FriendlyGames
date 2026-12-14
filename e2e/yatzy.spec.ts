@@ -413,7 +413,9 @@ test('a 40-character unbroken name never widens a 320px phone: lobby turn, waiti
   await openLobby(page);
   const link = page.locator(`a[href="#/game/${game.id}"]`);
   await expect(link).toContainText(`${LONG}’s turn`);
-  await inside('lobby game link', link, link.locator('.game-link-status'));
+  // It is their turn, so the table is under Waiting (#156). The three views fit beside each other too.
+  await showTab(page, 'Waiting');
+  await inside('lobby game link', link, link.locator('.game-link-status'), page.getByRole('tablist'), ...(await page.getByRole('tab').all()));
   await page.getByRole('radio', { name: 'Yatzy' }).check();
   await page.getByRole('checkbox', { name: LONG, exact: true }).check();
   await inside('turn order', page.getByRole('list', { name: 'Turn order' }));
