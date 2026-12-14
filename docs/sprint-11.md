@@ -25,6 +25,10 @@ Issue acceptance criteria are the detailed contract; this document records order
 
 ## Design and acceptance gate (#155)
 
+Proposed layouts, the prototype and the specification are in
+[design/sprint-11](design/sprint-11/README.md), waiting for Codex's feasibility review and
+the owner's acceptance.
+
 Present before/after layouts for Your games, start/invite, chess and Yatzy at desktop and
 320px. Use mock/disposable busy accounts, long names/messages, empty/loading/error states
 and a four-player table. Show the route and scrolling for returning to a turn, starting a

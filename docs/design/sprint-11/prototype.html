@@ -1,0 +1,2499 @@
+<!doctype html>
+<html lang="en" data-season="winter">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sprint 11 layouts</title>
+<!--
+  FriendlyGames, Sprint 11 (#155): layout prototype. NOT application code and never part of the built site.
+  Static, invented data; nothing is sent anywhere. Open this file in a browser.
+  Address options: ?screen=lobby|start|invite|chess|yatzy  &state=<see the State list>  &tab=needs|waiting|finished  &bare=1 (hide the prototype bar)
+  The first style block is a snapshot of src/index.css at 5fb9704; the board, park and footer markup were captured from the app at the same commit.
+  The second style block and the script are the prototype. See README.md beside this file.
+-->
+<style>
+:root {
+  --ink: #2b1d10;
+  --ink-soft: #6b5440;
+  --paper: #fbf5e9;
+  --paper-edge: #e6d6b8;
+  --wood-light: #9a6a3f;
+  --wood-dark: #6e4526;
+  --wood-text: #fbefd8;
+  --gold: #d9a23a;
+  --rust: #a9532a;
+  --green: #5f7040;
+  --square-light: #f0d9b5;
+  --square-dark: #b58863;
+  --serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+  --sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  font-family: var(--sans);
+  line-height: 1.5;
+  color: var(--ink);
+  background: #efd9b0;
+  -webkit-text-size-adjust: 100%;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+h1,
+h2 {
+  font-family: var(--serif);
+  font-weight: 600;
+  margin: 0;
+}
+
+/* ---------- park ---------- */
+
+.park {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+}
+
+.backdrop-scene {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.falling-leaves {
+  position: absolute;
+  inset: 0;
+}
+
+.falling-leaf {
+  position: absolute;
+  top: -40px;
+  width: 22px;
+  height: 22px;
+  opacity: 0.85;
+  animation: leaf-fall 18s linear infinite;
+}
+
+.falling-leaf-0 { left: 8%; animation-delay: 0s; }
+.falling-leaf-1 { left: 27%; animation-delay: -7s; animation-duration: 22s; }
+.falling-leaf-2 { left: 63%; animation-delay: -3s; animation-duration: 20s; }
+.falling-leaf-3 { left: 82%; animation-delay: -12s; }
+.falling-leaf-4 { left: 45%; animation-delay: -16s; animation-duration: 25s; }
+
+@keyframes leaf-fall {
+  0% { transform: translate(0, 0) rotate(0deg); }
+  25% { transform: translate(30px, 25vh) rotate(90deg); }
+  50% { transform: translate(-20px, 50vh) rotate(200deg); }
+  75% { transform: translate(25px, 75vh) rotate(280deg); }
+  100% { transform: translate(-10px, 110vh) rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .falling-leaves { display: none; }
+}
+
+/* Snow comes down slower and straighter than leaves; seeds drift longer still. */
+.backdrop[data-season='winter'] .falling-leaf { width: 14px; height: 14px; opacity: 0.9; }
+.backdrop[data-season='spring'] .falling-leaf { width: 16px; height: 16px; }
+.backdrop[data-season='summer'] .falling-leaf { opacity: 0.8; animation-duration: 34s; }
+
+/* What shows beyond the scene when a page is pulled past its end. */
+:root[data-season='winter'] { background: #e2e6e7; }
+:root[data-season='spring'] { background: #e8edd4; }
+:root[data-season='summer'] { background: #d2e6e4; }
+
+/* The credits stand on the ground itself: light on grass, dark on snow. */
+:root[data-season='winter'] .credits {
+  color: #2f3a44;
+  text-shadow: 0 1px 2px rgba(255, 255, 255, 0.7);
+}
+
+/* Looking at another season (?season=…): shown only then, and nothing about it is kept. */
+.season-preview {
+  /* The last thing on the page, below the credits: it never lies over a board or a card. */
+  order: 99;
+  align-self: center;
+  margin: 0 0.4rem 0.6rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 14px;
+  background: var(--paper);
+  border: 1px solid var(--paper-edge);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+}
+
+.season-preview button {
+  font: inherit;
+  color: var(--ink);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 0.2rem 0.4rem;
+  cursor: pointer;
+}
+
+.season-preview button[aria-pressed='true'] {
+  background: var(--wood-dark);
+  color: var(--wood-text);
+}
+
+.season-preview button:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 1px; }
+
+/* ---------- top bar ---------- */
+
+.topbar {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 1rem 1rem 0.5rem;
+  max-width: 72rem;
+  width: 100%;
+  margin: 0 auto;
+  /* On a narrow phone the links take a second line rather than squeezing the player's name (#82). */
+  flex-wrap: wrap;
+  row-gap: 0.15rem;
+}
+
+.topbar h1 {
+  font-size: 1.5rem;
+  color: var(--ink);
+}
+
+.topbar-game {
+  font-size: 0.8rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+/* ---------- layout ---------- */
+
+.layout {
+  flex: 1;
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 0.5rem 1rem 1.5rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+  justify-items: center;
+  align-items: start;
+}
+
+@media (min-width: 960px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) 20rem;
+    grid-template-rows: auto 1fr;
+    column-gap: 2rem;
+    row-gap: 1.25rem;
+  }
+
+  .table { grid-row: 1 / span 2; }
+}
+
+/* ---------- table ---------- */
+
+.table {
+  /* Fit the width, and on wide screens also the height so the board is not cut off. */
+  width: min(100%, 38rem, max(20rem, 100svh - 14rem));
+  padding: 0.75rem;
+  border-radius: 18px;
+  background:
+    repeating-linear-gradient(
+      93deg,
+      rgba(255, 255, 255, 0.04) 0 2px,
+      transparent 2px 9px,
+      rgba(0, 0, 0, 0.05) 9px 11px,
+      transparent 11px 23px
+    ),
+    linear-gradient(160deg, var(--wood-light), var(--wood-dark));
+  box-shadow:
+    0 18px 40px rgba(60, 32, 12, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+@media (max-width: 480px) {
+  .table {
+    padding: 0.5rem;
+    border-radius: 14px;
+  }
+}
+
+.board-frame {
+  position: relative;
+  padding: 6px;
+  border-radius: 6px;
+  background: #4a2c17;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+
+.board {
+  width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  grid-template-rows: repeat(8, 1fr);
+  border-radius: 2px;
+  overflow: hidden;
+  user-select: none;
+}
+
+.board-row {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+}
+
+.square {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+
+.square-light { background: var(--square-light); }
+.square-dark { background: var(--square-dark); }
+
+.square {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.board-disabled .square { cursor: default; }
+
+.square:focus { outline: none; }
+
+.square:focus-visible {
+  outline: 3px solid #2f6fd6;
+  outline-offset: -3px;
+  z-index: 2;
+}
+
+.square-last.square-light { background: #e9d38a; }
+.square-last.square-dark { background: #c9a15a; }
+
+.square-selected.square-light,
+.square-selected.square-dark {
+  background: #8fae5c;
+}
+
+.square-check {
+  background: radial-gradient(circle, #e8463a 0%, rgba(232, 70, 58, 0.6) 40%, transparent 75%), var(--square-dark);
+}
+
+/* Legal destinations are labelled with their square name (d3, f5…). */
+.target-label {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 0.18em 0.45em;
+  border-radius: 999px;
+  background: rgba(38, 48, 16, 0.82);
+  color: #fffaf0;
+  font-size: clamp(0.62rem, 2.6vw, 0.95rem);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* On a capture the piece stays visible: the name sits as a badge in the top-right corner,
+   clear of the edge coordinates (top-left rank, bottom-right file). */
+.target-label-capture {
+  left: auto;
+  top: 2px;
+  right: 2px;
+  transform: none;
+  padding: 0.12em 0.32em;
+  font-size: clamp(0.55rem, 2.1vw, 0.78rem);
+}
+
+.square-capture::after {
+  content: '';
+  position: absolute;
+  inset: 3%;
+  border-radius: 50%;
+  border: 5px solid rgba(47, 58, 20, 0.35);
+  pointer-events: none;
+}
+
+@media (hover: hover) {
+  .square-target:hover .target-label { background: rgba(38, 48, 16, 0.95); }
+}
+
+.piece {
+  position: absolute;
+  inset: 4%;
+  width: 92%;
+  height: 92%;
+  pointer-events: none;
+}
+
+.coord {
+  position: absolute;
+  font-size: clamp(0.66rem, 2.2vw, 0.82rem);
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.coord-rank { top: 3px; left: 4px; }
+.coord-file { bottom: 2px; right: 4px; }
+/* One deep brown on every square: ≥ 5.2:1 contrast on light, dark, last-move, selected
+   and check squares (WCAG AA for small text; the previous colours were 2.3:1). */
+.coord { color: #2e1a0b; }
+
+.board-wrap { position: relative; }
+
+.square { -webkit-touch-callout: none; }
+
+/* Name of the square under a finger, shown above it. */
+.square-name {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, calc(-100% - 6px));
+  padding: 0.2rem 0.55rem;
+  border-radius: 8px;
+  background: rgba(43, 29, 16, 0.92);
+  color: #fffaf0;
+  font-weight: 700;
+  font-size: 1rem;
+  line-height: 1.2;
+  pointer-events: none;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+}
+
+/* ---------- players ---------- */
+
+.player-plate {
+  padding: 0.4rem 0.6rem;
+  border-radius: 10px;
+  color: var(--wood-text);
+  border: 1px solid transparent;
+  min-width: 0;
+}
+
+.player-plate-main {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+/* Captured pieces (#44): a second line in the plate; wraps rather than widening the table. */
+.player-captures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.4rem;
+  margin: 0.25rem 0 0;
+  font-size: 0.75rem;
+  min-height: 1.5rem;
+}
+
+.player-captures-label { opacity: 0.8; }
+.player-captures-none { opacity: 0.6; font-style: italic; }
+
+/* A light paper strip, so black and white pieces both stand out against the dark wood. */
+.player-captures-pieces {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0.1rem 0.45rem 0.1rem 0.3rem;
+  border-radius: 0.7rem;
+  background: rgba(251, 243, 226, 0.92);
+  box-shadow: inset 0 0 0 1px rgba(58, 36, 16, 0.25);
+}
+
+.player-captures-pieces img {
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-right: -0.2rem;
+}
+
+.player-plate-active {
+  background: rgba(251, 239, 216, 0.14);
+  border-color: rgba(217, 162, 58, 0.7);
+}
+
+.player-token {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  border: 2px solid rgba(0, 0, 0, 0.45);
+}
+
+.player-token-w { background: #fbf5e9; }
+.player-token-b { background: #2b1d10; border-color: rgba(255, 255, 255, 0.35); }
+
+.player-name {
+  font-family: var(--serif);
+  font-size: 1.1rem;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-color {
+  font-size: 0.75rem;
+  opacity: 0.75;
+}
+
+.player-badge {
+  margin-left: auto;
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  background: var(--gold);
+  color: #3a2410;
+}
+
+.player-badge-check { background: #c0392b; color: #fff; }
+.player-badge-won { background: #f6e3a6; }
+.player-badge-draw { background: var(--paper-edge); }
+
+/* ---------- history ---------- */
+
+.history {
+  width: min(100%, 38rem);
+  background: rgba(251, 245, 233, 0.94);
+  border: 1px solid var(--paper-edge);
+  border-radius: 16px;
+  padding: 1rem 1.1rem 1.1rem;
+  box-shadow: 0 10px 28px rgba(60, 32, 12, 0.18);
+}
+
+@media (min-width: 960px) {
+  .history { width: 100%; }
+}
+
+.history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.history h2 { font-size: 1.2rem; }
+
+.sample-badge {
+  flex: none;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  border: 1.5px dashed var(--rust);
+  color: var(--rust);
+}
+
+.sample-note {
+  margin: 0.35rem 0 0.9rem;
+  font-size: 0.82rem;
+  color: var(--ink-soft);
+}
+
+.tally {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+}
+
+.tally-item {
+  text-align: center;
+  padding: 0.5rem 0.25rem;
+  border-radius: 10px;
+  background: #f3e7cf;
+  border: 1px dashed var(--paper-edge);
+}
+
+.tally-item dt {
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+}
+
+.tally-item dd {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.6rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.tally-draws dd { color: var(--ink-soft); }
+
+.games {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.game {
+  display: grid;
+  grid-template-columns: 3.6rem minmax(0, 1fr) auto;
+  grid-template-areas:
+    'date players result'
+    'date ending ending';
+  column-gap: 0.6rem;
+  padding: 0.55rem 0;
+  border-top: 1px solid var(--paper-edge);
+  font-size: 0.88rem;
+}
+
+.game time {
+  grid-area: date;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  padding-top: 0.1rem;
+}
+
+.game-players { grid-area: players; min-width: 0; overflow-wrap: anywhere; }
+.game-vs { color: var(--ink-soft); font-size: 0.8rem; }
+
+.game-result {
+  grid-area: result;
+  font-weight: 600;
+  color: var(--green);
+  white-space: nowrap;
+}
+
+.game-result-draw { color: var(--ink-soft); }
+
+.game-ending {
+  grid-area: ending;
+  min-width: 0;
+  font-size: 0.78rem;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- footer ---------- */
+
+.credits {
+  text-align: center;
+  font-size: 0.72rem;
+  color: #f8ecd4;
+  padding: 0.5rem 1rem 1rem;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.credits a {
+  color: inherit;
+}
+
+/* Version and build stay together on one line, also at 320px (#139). */
+.credits .build {
+  white-space: nowrap;
+}
+
+/* ---------- promotion ---------- */
+
+.promotion {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(43, 29, 16, 0.55);
+  border-radius: 6px;
+}
+
+.promotion-card {
+  background: var(--paper);
+  border-radius: 14px;
+  padding: 1rem;
+  text-align: center;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  max-width: 100%;
+}
+
+.promotion-card h2 {
+  font-size: 1.1rem;
+  margin-bottom: 0.75rem;
+}
+
+.promotion-choices {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 4.5rem));
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.promotion-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.4rem 0.2rem;
+  border: 2px solid var(--paper-edge);
+  border-radius: 10px;
+  background: var(--square-light);
+  font: inherit;
+  font-size: 0.75rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.promotion-choice img {
+  width: 100%;
+  max-width: 3rem;
+  aspect-ratio: 1;
+}
+
+.promotion-choice:hover,
+.promotion-choice:focus-visible {
+  border-color: var(--gold);
+  outline: none;
+  background: #f6e3a6;
+}
+
+/* ---------- game panel ---------- */
+
+.game-panel {
+  width: min(100%, 38rem);
+  background: rgba(251, 245, 233, 0.94);
+  border: 1px solid var(--paper-edge);
+  border-radius: 16px;
+  padding: 1rem 1.1rem 1.1rem;
+  box-shadow: 0 10px 28px rgba(60, 32, 12, 0.18);
+}
+
+@media (min-width: 960px) {
+  .game-panel { width: 100%; }
+}
+
+.game-status {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.25rem;
+  font-weight: 600;
+  /* A 40-character name with nothing to break at must not widen the page. */
+  overflow-wrap: anywhere;
+}
+
+.game-status-checkmate { color: var(--green); }
+.game-status-draw { color: var(--ink-soft); }
+
+.game-notice {
+  margin: 0.15rem 0 0;
+  min-height: 1.4em;
+  font-size: 0.85rem;
+  color: var(--rust);
+}
+
+.panel-title {
+  font-size: 0.8rem;
+  font-family: var(--sans);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin: 0.5rem 0 0.35rem;
+}
+
+.moves-empty {
+  margin: 0 0 0.9rem;
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+}
+
+.moves {
+  list-style: none;
+  margin: 0 0 0.9rem;
+  padding: 0;
+  max-height: 11rem;
+  overflow-y: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.9rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  column-gap: 1rem;
+}
+
+.moves li {
+  display: grid;
+  grid-template-columns: 2rem 1fr 1fr;
+  gap: 0.25rem;
+  padding: 0.1rem 0;
+}
+
+.moves-number { color: var(--ink-soft); }
+
+.button {
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  border: 1.5px solid var(--wood-dark);
+  background: transparent;
+  color: var(--wood-dark);
+  cursor: pointer;
+}
+
+.button-primary {
+  background: var(--wood-dark);
+  color: var(--wood-text);
+}
+
+.button:hover { filter: brightness(1.1); }
+
+.button:focus-visible,
+.text-button:focus-visible {
+  outline: 3px solid #2f6fd6;
+  outline-offset: 2px;
+}
+
+.text-button {
+  font: inherit;
+  font-size: 0.85rem;
+  background: none;
+  border: none;
+  color: var(--ink-soft);
+  text-decoration: underline;
+  cursor: pointer;
+  padding: 0.25rem 0.5rem;
+}
+
+.confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+}
+
+.confirm span { flex-basis: 100%; }
+
+/* ---------- player details and the invited email (#113) ---------- */
+
+.details-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(43, 29, 16, 0.55);
+}
+
+.details-card {
+  background: var(--paper);
+  border-radius: 14px;
+  padding: 1.1rem 1.2rem;
+  width: min(100%, 24rem);
+  max-height: 100%;
+  overflow: auto;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  overflow-wrap: anywhere;
+}
+
+.details-kicker { margin: 0; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-soft); }
+.details-card h2 { font-size: 1.3rem; margin: 0 0 0.6rem; }
+.details-list { margin: 0 0 0.9rem; display: grid; gap: 0.55rem; }
+.details-list dt { font-size: 0.8rem; color: var(--ink-soft); }
+.details-list dd { margin: 0; font-weight: 600; }
+.details-note { margin: 0; font-size: 0.85rem; color: var(--ink-soft); }
+
+/* Deleting the profile (#138): away from Close, and quiet until opened. */
+.details-delete { margin: 1.1rem 0 0; padding-top: 0.7rem; border-top: 1px solid rgba(43, 29, 16, 0.15); font-size: 0.85rem; }
+.details-delete .text-button { padding: 0; font-size: inherit; color: #8a1f15; }
+.details-card-wide { width: min(100%, 34rem); border: 2px solid #a3261a; }
+.delete-profile { display: grid; gap: 0.55rem; font-size: 0.92rem; min-width: 0; }
+.delete-profile p, .delete-profile ul { margin: 0; }
+.delete-profile ul { padding-left: 1.15rem; display: grid; gap: 0.3rem; }
+.delete-profile h2:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 2px; }
+.delete-profile h3 { margin: 0.35rem 0 0; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--ink-soft); }
+.delete-profile-impact { font-weight: 600; }
+.delete-profile-confirm { display: grid; gap: 0.3rem; font-weight: 600; margin-top: 0.4rem; }
+.delete-profile-confirm input { font: inherit; font-size: 1rem; color: var(--ink); background: #fff; padding: 0.55rem 0.7rem; border: 1.5px solid var(--paper-edge); border-radius: 8px; min-width: 0; width: 100%; box-sizing: border-box; }
+.delete-profile-confirm input:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 1px; }
+.delete-profile .button-row { flex-wrap: wrap; margin-top: 0.2rem; }
+.delete-profile .text-button { padding: 0; font-size: inherit; }
+
+/* The top-bar name opens the player's own details: a button that reads as the name it was. */
+button.topbar-player {
+  font: inherit;
+  background: none;
+  border: 0;
+  padding: 0.15rem 0.3rem;
+  margin: -0.15rem -0.3rem;
+  border-radius: 6px;
+  cursor: pointer;
+  min-width: 0;
+  max-width: 100%;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+button.topbar-player:hover { background: rgba(217, 162, 58, 0.18); }
+button.topbar-player:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 1px; }
+
+/* A name in Play with, and beside it the button to its details. */
+.form .opponent-row { display: flex; align-items: stretch; gap: 0.35rem; min-width: 0; }
+.form .opponent-row .opponent-option { flex: 1 1 auto; min-width: 0; }
+.form .opponent-details { flex: none; align-self: center; padding-inline: 0.5rem; font-size: 0.85rem; }
+
+.invited-email { margin: 0.25rem 0.2rem 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+.invited-address { user-select: all; }
+
+/* ---------- inviting a friend (#111) ---------- */
+
+.invite-friend h3 { font-size: 1rem; margin: 1.1rem 0 0.25rem; }
+.invite-friend > .button { align-self: flex-start; }
+
+.fresh-link {
+  border: 1.5px solid #9cc48a;
+  background: #eef6e9;
+  border-radius: 12px;
+  padding: 0.75rem;
+  margin: 0 0 0.75rem;
+  min-width: 0;
+}
+
+.fresh-link .invite { margin-top: 0; }
+
+.pending-invitations {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.pending-invitations li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--paper-edge);
+  border-radius: 10px;
+  font-size: 0.9rem;
+  min-width: 0;
+}
+
+.pending-dates { display: grid; min-width: 0; }
+.pending-created { font-weight: 600; }
+.pending-expires, .pending-shown { color: var(--ink-soft); font-size: 0.85rem; }
+
+.replace-link { flex-basis: 100%; display: grid; gap: 0.4rem; }
+.replace-link p { margin: 0; }
+.replace-question:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 2px; }
+
+.friend-invite { width: min(100%, 34rem); overflow-wrap: anywhere; }
+
+/* ---------- deleting a finished game (#93) ---------- */
+
+.button-quiet {
+  border-color: transparent;
+  color: var(--ink-soft);
+  text-decoration: underline;
+}
+
+.button-danger {
+  background: #a3261a;
+  border-color: #a3261a;
+  color: #fff;
+}
+
+.delete-game-open { align-self: flex-start; margin-top: 0.4rem; }
+
+.delete-game {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1.5px solid #e3a195;
+  border-radius: 12px;
+  font-size: 0.9rem;
+  min-width: 0;
+  margin-top: 0.6rem;
+  overflow-wrap: anywhere;
+}
+
+.delete-game p { margin: 0; }
+.delete-game-title { font-weight: 700; }
+.delete-game-title:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 2px; }
+.delete-game-which { font-weight: 600; }
+.delete-game .button-row { margin-top: 0.25rem; flex-wrap: wrap; }
+.delete-game .text-button { padding: 0; font-size: inherit; }
+
+.banner.farewell { width: min(calc(100% - 2rem), 34rem); margin: 0.5rem auto 0; box-sizing: border-box; }
+.farewell .text-button { padding: 0 0.25rem; font-size: inherit; }
+
+.flash {
+  background: #e3f1dc;
+  border: 1px solid #9cc48a;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- navigation ---------- */
+
+.topbar h1 a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.topbar-nav {
+  margin-left: auto;
+  display: flex;
+  align-items: baseline;
+  gap: 0.9rem;
+  font-size: 0.9rem;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.topbar-nav a { color: var(--wood-dark); font-weight: 600; white-space: nowrap; }
+
+.topbar-player {
+  color: var(--ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.layout-single { grid-template-columns: minmax(0, 1fr); }
+
+@media (min-width: 960px) {
+  .layout-single { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---------- pages and cards ---------- */
+
+.page {
+  width: min(100%, 34rem);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.card {
+  background: rgba(251, 245, 233, 0.96);
+  border: 1px solid var(--paper-edge);
+  border-radius: 16px;
+  padding: 1.1rem 1.2rem 1.2rem;
+  box-shadow: 0 10px 28px rgba(60, 32, 12, 0.18);
+}
+
+.card h2 { font-size: 1.3rem; margin-bottom: 0.5rem; }
+.card p { margin: 0 0 0.75rem; }
+
+.onboarding { width: min(100%, 30rem); }
+
+.muted { color: var(--ink-soft); }
+
+.page-footnote {
+  font-size: 0.88rem;
+  color: var(--ink-soft);
+  margin: 0.5rem 0 0;
+}
+
+.page > .page-footnote {
+  background: rgba(251, 245, 233, 0.85);
+  border-radius: 10px;
+  padding: 0.5rem 0.8rem;
+}
+
+.page-footnote a { color: var(--wood-dark); font-weight: 600; }
+
+/* ---------- forms ---------- */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.form label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.form input,
+.invite input {
+  font: inherit;
+  font-size: 1rem; /* 16px avoids iOS zoom on focus */
+  color: var(--ink);
+  padding: 0.55rem 0.7rem;
+  border: 1.5px solid var(--paper-edge);
+  border-radius: 10px;
+  background: #fff;
+  min-width: 0;
+  width: 100%;
+}
+
+.form input:focus-visible,
+.invite input:focus-visible {
+  outline: 3px solid #2f6fd6;
+  outline-offset: 1px;
+}
+
+.form .button { align-self: flex-start; }
+
+.form-inline {
+  flex-direction: row;
+  align-items: flex-end;
+}
+
+.form-inline label { flex: 1; }
+
+.form-error {
+  color: #a3271c;
+  font-size: 0.88rem;
+  margin: 0;
+  min-height: 0;
+}
+
+.form-error:empty { display: none; }
+
+.fine-print-inline {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  margin: 0 !important;
+}
+
+.fine-print {
+  margin-top: 1rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.fine-print summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--wood-dark);
+}
+
+.fine-print p { margin: 0.5rem 0 0; }
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.button { text-decoration: none; display: inline-block; text-align: center; }
+.button:disabled { opacity: 0.55; cursor: default; filter: none; }
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- banners ---------- */
+
+.banner {
+  border-radius: 10px;
+  padding: 0.6rem 0.8rem;
+  font-size: 0.88rem;
+  margin: 0 0 0.75rem;
+}
+
+.banner p { margin: 0; }
+.banner-warning { background: #fbefc9; border: 1px solid #e4c66a; }
+.banner-error { background: #fbe1dc; border: 1px solid #e3a195; }
+
+/* ---------- games list ---------- */
+
+.game-links {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.game-link {
+  display: grid;
+  /* The status takes what it needs up to 60%, then wraps: a long name never widens the link. */
+  grid-template-columns: minmax(0, 1fr) fit-content(60%);
+  grid-template-areas:
+    'title status'
+    'meta meta';
+  gap: 0.1rem 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 12px;
+  border: 1px solid var(--paper-edge);
+  background: #f3e7cf;
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.game-link:hover { background: #efdfc0; }
+
+.game-link:focus-visible {
+  outline: 3px solid #2f6fd6;
+  outline-offset: 2px;
+}
+
+.game-link-your-turn { border-color: var(--gold); box-shadow: inset 4px 0 0 var(--gold); }
+
+.game-link-title {
+  grid-area: title;
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: 1.05rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.game-link-status { grid-area: status; min-width: 0; font-size: 0.85rem; font-weight: 600; color: var(--green); text-align: right; overflow-wrap: anywhere; }
+.game-link-meta { grid-area: meta; min-width: 0; font-size: 0.78rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+/* ---------- invitation ---------- */
+
+.invite {
+  margin: 0.25rem 0 0.75rem;
+  font-size: 0.9rem;
+}
+
+.invite-link { display: block; }
+
+.invite input {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.8rem;
+}
+
+/* ---------- unsaved move ---------- */
+
+.square-pending {
+  box-shadow: inset 0 0 0 3px rgba(47, 111, 214, 0.75);
+  animation: pending-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pending-pulse {
+  50% { box-shadow: inset 0 0 0 3px rgba(47, 111, 214, 0.25); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .square-pending { animation: none; }
+}
+
+.topbar-nav a { white-space: nowrap; }
+
+@media (max-width: 480px) {
+  .topbar { gap: 0.5rem; }
+  .topbar h1 { font-size: 1.25rem; }
+  .topbar-game { display: none; }
+  .topbar-nav { gap: 0.6rem; font-size: 0.85rem; }
+}
+
+/* ---------- real history ---------- */
+
+.history-friend + .history-friend { margin-top: 1.25rem; }
+
+.history-friend .tally { margin-top: 0.25rem; }
+
+.games li { list-style: none; }
+
+.game-link-plain {
+  color: inherit;
+  text-decoration: none;
+  border-radius: 8px;
+}
+
+.game-link-plain:hover { background: rgba(217, 162, 58, 0.12); }
+
+.game-link-plain:focus-visible {
+  outline: 3px solid #2f6fd6;
+  outline-offset: 1px;
+}
+
+.game-result-loss { color: var(--rust); }
+
+/* ---------- reviewing a finished game ---------- */
+
+.finished-date {
+  margin: 0 0 0.5rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.review .button-row { margin-top: 0; }
+
+.review .button {
+  min-width: 2.75rem; /* comfortable touch target */
+  padding: 0.45rem 0.7rem;
+}
+
+.review-position {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.move-button {
+  font: inherit;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  padding: 0 0.25rem;
+  color: inherit;
+  cursor: pointer;
+}
+
+.move-button:hover { background: rgba(217, 162, 58, 0.18); }
+.move-button[aria-current='step'] { background: var(--gold); color: #3a2410; font-weight: 600; }
+
+.move-button:focus-visible {
+  outline: 3px solid #2f6fd6;
+  outline-offset: 1px;
+}
+
+.history-friend .game {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.history-friend .game time { white-space: nowrap; }
+
+/* ---------- onboarding notice ---------- */
+
+.notice-box {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  background: #f3e7cf;
+  border: 1px solid var(--paper-edge);
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+}
+
+.notice-box p { margin: 0; }
+.notice-box p + p { margin-top: 0.35rem; }
+.notice-box strong { color: var(--ink); }
+
+/* ---------- game types (#55) ---------- */
+
+/* Fischer Random castle controls: under the board, on the frame, while the king is selected. */
+.castle-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 6px;
+}
+
+.castle-button {
+  flex: 1 1 9rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.05rem;
+  padding: 0.4rem 0.75rem;
+  border-radius: 10px;
+  border-color: var(--gold);
+  background: var(--paper);
+  color: var(--wood-dark);
+  line-height: 1.25;
+}
+
+.castle-squares {
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+/* The game's type, at the top of the panel, so mixed games can't be confused. */
+.game-type {
+  margin: 0 0 0.2rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+.game-type-chess960 { color: var(--rust); }
+
+.game-link-type { font-weight: 700; }
+.game-link-type-chess960 { color: var(--rust); }
+
+.about-type {
+  margin: 0.9rem 0 0;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+.about-type summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--wood-dark);
+}
+
+.about-type p { margin: 0.4rem 0 0; }
+
+/* Game picker in "Start a game". */
+.type-picker {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+}
+
+.type-picker legend {
+  padding: 0;
+  margin-bottom: 0.25rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.form .type-option {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.95rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.form .type-option input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--wood-dark);
+}
+
+.type-explainer {
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  border-left: 3px solid var(--gold);
+  padding-left: 0.6rem;
+}
+
+.card .type-explainer p { margin: 0 0 0.35rem; }
+
+/* Previous opponents in "Start a game" (#73): a compact list of names, nobody chosen at first. */
+.opponent-picker {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+}
+
+.opponent-picker legend {
+  padding: 0;
+  margin-bottom: 0.25rem;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.form .opponent-option {
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 0.55rem;
+  padding: 0.45rem 0.6rem;
+  border: 1.5px solid var(--paper-edge);
+  border-radius: 10px;
+  font-weight: 400;
+  color: var(--ink);
+  cursor: pointer;
+  min-width: 0;
+}
+
+.form .opponent-option:has(input:checked) {
+  border-color: var(--wood-dark);
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.form .opponent-option input {
+  width: auto;
+  margin: 0.2rem 0 0;
+  flex: none;
+  accent-color: var(--wood-dark);
+}
+
+.opponent-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.opponent-name {
+  font-size: 0.98rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.opponent-meta {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+}
+
+.form .opponent-option-new { border-style: dashed; }
+
+.matchup {
+  margin: 0;
+  font-size: 0.92rem;
+  overflow-wrap: anywhere; /* a long unbroken name must not push past a 320px card */
+}
+
+.opponents-failed .text-button { padding: 0; }
+
+.opponent-picker .show-all { align-self: flex-start; }
+
+/* Local play: chess or Fischer Random, each with its own saved game. */
+/* What "one device" means, above the local game (#82). */
+.one-device { margin-bottom: 0.7rem; font-size: 0.9rem; color: var(--ink-soft); }
+.one-device h2 { font-size: 1.05rem; color: var(--ink); margin: 0 0 0.2rem; }
+.one-device p { margin: 0; }
+
+.type-switch {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 0.6rem;
+  padding: 0.2rem;
+  border-radius: 999px;
+  background: var(--paper-edge);
+  width: fit-content;
+  max-width: 100%;
+}
+
+.type-switch a {
+  padding: 0.3rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--wood-dark);
+  text-decoration: none;
+}
+
+.type-switch a[aria-current='page'] {
+  background: var(--wood-dark);
+  color: var(--wood-text);
+}
+
+.type-switch a:focus-visible {
+  outline: 3px solid #2f6fd6;
+  outline-offset: 2px;
+}
+
+/* ---------- Yatzy (#86) ---------- */
+
+.game-link-type-yatzy { color: var(--green); }
+
+.yatzy-table { gap: 0.75rem; }
+
+.yatzy-head {
+  background: rgba(251, 245, 233, 0.94);
+  border-radius: 12px;
+  padding: 0.55rem 0.8rem 0.6rem;
+}
+
+.yatzy-mode {
+  margin: 0;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--green);
+}
+
+.yatzy-status {
+  margin: 0.1rem 0 0;
+  font-family: var(--serif);
+  font-size: 1.2rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.yatzy-status-finished { color: var(--green); }
+
+/* The felt the dice land on. */
+.dice-tray {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(0.3rem, 2vw, 0.75rem);
+  padding: clamp(0.6rem, 3vw, 1.1rem);
+  border-radius: 12px;
+  background: radial-gradient(ellipse at 50% 30%, #6f8250, #4c5c33);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.die {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.15rem 0 0.1rem;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font: inherit;
+  color: var(--wood-text);
+  cursor: pointer;
+  transition: transform 120ms ease;
+}
+
+.die:disabled { cursor: default; }
+
+.die-face {
+  width: 100%;
+  max-width: 4.5rem;
+  aspect-ratio: 1;
+  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.35));
+}
+
+.die-face rect {
+  fill: #fdf8ec;
+  stroke: #cdbb96;
+  stroke-width: 3;
+}
+
+.die-face circle { fill: var(--ink); }
+
+.die-blank .die-face rect {
+  fill: rgba(253, 248, 236, 0.18);
+  stroke: rgba(253, 248, 236, 0.5);
+  stroke-dasharray: 8 6;
+}
+
+/* A kept die is raised and ringed, and says so in words: never colour alone. */
+.die-kept { transform: translateY(-0.3rem); }
+
+.die-kept .die-face rect {
+  fill: #fbe7b0;
+  stroke: var(--gold);
+  stroke-width: 7;
+}
+
+.die-state {
+  min-height: 1.1em;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: 0.02em;
+}
+
+.die:not(.die-kept) .die-state { font-weight: 500; opacity: 0.85; }
+
+.die:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .die { transition: none; }
+}
+
+.throw-info {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--wood-text);
+  overflow-wrap: anywhere;
+}
+
+.yatzy-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.yatzy-actions .button { width: 100%; }
+
+.throw-note {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--wood-text);
+  overflow-wrap: anywhere;
+}
+
+/* Scorecard: the row names and one narrow column per player; fits four players at 320px. */
+.yatzy-panel { display: flex; flex-direction: column; gap: 0.6rem; }
+.yatzy-panel .game-notice { min-height: 0; }
+.yatzy-panel .game-notice:empty { display: none; }
+
+.scorecard {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.scorecard caption {
+  caption-side: top;
+  text-align: left;
+  font-family: var(--serif);
+  font-size: 1.1rem;
+  font-weight: 600;
+  padding-bottom: 0.3rem;
+}
+
+.scorecard th,
+.scorecard td {
+  height: 2.1rem;
+  padding: 0.1rem 0.25rem;
+  border-bottom: 1px solid var(--paper-edge);
+  text-align: center;
+  overflow: hidden;
+}
+
+.scorecard th[scope='row'],
+.scorecard thead th:first-child {
+  width: 7.6rem;
+  text-align: left;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.scorecard-4 th[scope='row'],
+.scorecard-4 thead th:first-child { width: 6.6rem; font-size: 0.8rem; }
+
+.scorecard thead th {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--ink-soft);
+  vertical-align: bottom;
+}
+
+.scorecard-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scorecard-me { background: rgba(217, 162, 58, 0.12); }
+.scorecard thead .scorecard-current { color: var(--ink); box-shadow: inset 0 -3px 0 var(--gold); }
+
+.scorecard-sum th,
+.scorecard-sum td { background-color: rgba(0, 0, 0, 0.035); color: var(--ink-soft); font-size: 0.8rem; }
+.scorecard-total th,
+.scorecard-total td { color: var(--ink); font-size: 0.95rem; font-weight: 700; }
+.scorecard-total th[scope='row'] { font-weight: 700; }
+
+.scorecard-chosen th[scope='row'] { font-weight: 700; }
+
+.scorecard-preview { color: var(--ink-soft); font-style: italic; }
+
+.scorecard-pick {
+  width: 100%;
+  min-height: 1.8rem;
+  padding: 0;
+  border: 1.5px dashed var(--wood-light);
+  border-radius: 7px;
+  background: #fffaf0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--wood-dark);
+  cursor: pointer;
+}
+
+.scorecard-pick[aria-pressed='true'] {
+  border-style: solid;
+  border-color: var(--wood-dark);
+  background: var(--wood-dark);
+  color: var(--wood-text);
+}
+
+.scorecard-pick:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 1px;
+}
+
+/* The explicit score action stays in reach under a long card on a phone. */
+.score-bar {
+  position: sticky;
+  bottom: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--paper-edge);
+  border-radius: 12px;
+  background: #fffaf0;
+  box-shadow: 0 4px 14px rgba(60, 32, 12, 0.18);
+}
+
+.score-bar .button { width: 100%; }
+.score-bar-note { margin: 0; font-size: 0.82rem; color: var(--ink-soft); }
+
+.yatzy-results {
+  background: rgba(251, 245, 233, 0.94);
+  border-radius: 12px;
+  padding: 0.6rem 0.8rem;
+}
+
+.standings {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.standing {
+  display: grid;
+  grid-template-columns: 2.4rem minmax(0, 1fr);
+  grid-template-areas: 'place name' 'place score';
+  column-gap: 0.4rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 8px;
+}
+
+.standing-winner { background: rgba(217, 162, 58, 0.22); }
+.standing-place { grid-area: place; align-self: center; font-family: var(--serif); font-size: 1.15rem; font-weight: 600; }
+.standing-name { grid-area: name; font-weight: 600; overflow-wrap: anywhere; }
+.standing-score { grid-area: score; font-size: 0.82rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+.tiebreak { margin: 0.5rem 0 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+
+/* Names are up to 40 characters with nowhere to break: every line that carries one wraps. */
+.yatzy-table,
+.yatzy-panel { min-width: 0; }
+.yatzy-head,
+.yatzy-results,
+.yatzy-panel .game-notice,
+.yatzy-panel .banner,
+.score-bar-note { overflow-wrap: anywhere; }
+
+/* Starting a table. */
+.turn-order { display: flex; flex-direction: column; gap: 0.2rem; }
+.turn-order-title { margin: 0; font-size: 0.88rem; font-weight: 600; color: var(--ink-soft); }
+.turn-order ol { margin: 0; padding-left: 1.4rem; overflow-wrap: anywhere; }
+
+/* ---------- challenges (#134) ---------- */
+
+.list-title { font-size: 1rem; margin: 0.9rem 0 0.3rem; }
+
+.challenges,
+.notices {
+  list-style: none;
+  margin: 0 0 0.5rem;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.challenge {
+  list-style: none;
+  border: 1px solid var(--paper-edge);
+  border-left: 4px solid var(--gold);
+  border-radius: 10px;
+  padding: 0.6rem 0.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.challenge-title { margin: 0; font-weight: 600; }
+.challenge-meta { margin: 0; font-size: 0.88rem; color: var(--ink-soft); }
+.challenge .button-row { margin-top: 0.25rem; }
+
+.decline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.decline-form fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.decline-form legend { padding: 0; font-weight: 600; font-size: 0.9rem; }
+
+.decline-text { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.88rem; }
+.decline-text input { width: 100%; min-width: 0; box-sizing: border-box; }
+
+.notice {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+  margin: 0;
+  background: #fbefc9;
+  border: 1px solid #e4c66a;
+  overflow-wrap: anywhere;
+}
+
+.notice > p { flex: 1 1 14rem; min-width: 0; }
+.notice-reason { font-style: italic; }
+
+.rematch-challenge { margin-top: 0.5rem; }
+.cancel-waiting { margin-top: 0.4rem; }
+
+/* Names in these lines can be 40 characters with nowhere to break. */
+.fine-print-inline,
+.banner { overflow-wrap: anywhere; }
+
+/* ---------- resigning from a Yatzy table (#136) ---------- */
+
+.scorecard-resigned { display: block; font-size: 0.8rem; line-height: 1; color: var(--ink-soft); }
+.resigned-legend { margin: 0.4rem 0 0; font-size: 0.85rem; color: var(--ink-soft); overflow-wrap: anywhere; }
+
+.resigned-note,
+.won-by-resignation,
+.resigned-heading { margin: 0.5rem 0 0; font-size: 0.9rem; overflow-wrap: anywhere; }
+.won-by-resignation { font-weight: 600; }
+.resigned-heading { color: var(--ink-soft); }
+
+/* No place column: a resigned player is listed, not ranked. */
+.standing-resigned {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'name' 'score';
+  color: var(--ink-soft);
+}
+.resigned-list { margin-top: 0.2rem; }
+
+.resign-table { margin: 0.9rem 0 0; }
+.resign-table.confirm { display: block; overflow-wrap: anywhere; }
+.resign-table.confirm p { margin: 0 0 0.4rem; }
+
+</style>
+<style>
+/* ===== Prototype-only styles (Sprint 11, #155). Everything above is a snapshot of the app's own stylesheet. ===== */
+.proto-bar { position: relative; z-index: 5; display: flex; flex-wrap: wrap; gap: 0.35rem 0.6rem; align-items: center; padding: 0.35rem 0.6rem; font: 0.78rem/1.3 ui-monospace, Menlo, monospace; background: #2b2b2b; color: #f3f0e8; border-bottom: 2px dashed #e0b050; }
+.proto-bar select { font: inherit; max-width: 100%; padding: 0.15rem 0.2rem; }
+.proto-bar strong { color: #e0b050; }
+.bare .proto-bar, .bare .proto-only { display: none; }
+.proto-only { font: 0.78rem/1.35 ui-monospace, Menlo, monospace; color: #5a4a2a; border: 1px dashed #b08a3a; border-radius: 8px; padding: 0.4rem 0.55rem; background: rgba(255, 244, 214, 0.85); margin: 0.4rem 0 0; }
+.proto-only button { font: inherit; }
+[hidden] { display: none !important; }
+
+/* ---- Your games ---- */
+.yg { width: 100%; }
+.yg-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.6rem; }
+.yg-head h2 { margin: 0; flex: 1 1 auto; }
+.yg-actions { display: flex; gap: 0.5rem; flex: 1 1 16rem; }
+.yg-actions .button { flex: 1 1 0; min-height: 2.75rem; padding-inline: 0.5rem; }
+.yg-paste { flex-basis: 100%; text-align: left; }
+.pending-strip { display: flex; flex-wrap: wrap; gap: 0.4rem 0.75rem; align-items: center; justify-content: space-between; }
+.pending-strip p { margin: 0; flex: 1 1 12rem; }
+
+.tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.25rem; margin: 0.75rem 0 0; border-bottom: 2px solid var(--paper-edge); }
+.tab { display: flex; flex-direction: column; align-items: center; gap: 0.1rem; min-height: 3.1rem; padding: 0.4rem 0.2rem 0.35rem; border: 1px solid transparent; border-bottom: 0; border-radius: 10px 10px 0 0; background: transparent; font: inherit; font-weight: 600; color: var(--ink-soft); cursor: pointer; }
+.tab[aria-selected='true'] { background: #fffaf0; border-color: var(--paper-edge); color: var(--ink); box-shadow: 0 2px 0 #fffaf0; position: relative; top: 2px; }
+.tab:focus-visible { outline: 3px solid var(--focus, #1f5fa8); outline-offset: 2px; }
+.tab-label { white-space: nowrap; }
+@media (max-width: 400px) { .tab { font-size: 0.88rem; } .meta-long { display: none; } .focus-view .opponent-meta { font-size: 0.8rem; } }
+.tab-count { font-variant-numeric: tabular-nums; font-size: 0.82rem; font-weight: 700; min-width: 1.6rem; padding: 0 0.4rem; border-radius: 999px; background: rgba(90, 60, 30, 0.12); }
+.tab[aria-selected='true'] .tab-label { white-space: nowrap; }
+@media (max-width: 400px) { .tab { font-size: 0.88rem; } .meta-long { display: none; } .focus-view .opponent-meta { font-size: 0.8rem; } }
+.tab-count { background: var(--wood-dark, #6b4423); color: #fff; }
+.tab-attention .tab-label { white-space: nowrap; }
+@media (max-width: 400px) { .tab { font-size: 0.88rem; } .meta-long { display: none; } .focus-view .opponent-meta { font-size: 0.8rem; } }
+.tab-count { background: #a8431f; color: #fff; }
+.tabpanel { padding-top: 0.4rem; }
+.tabpanel .list-title:first-child { margin-top: 0.5rem; }
+.more { margin: 0.2rem 0 0.4rem; }
+.empty { margin: 0.9rem 0; }
+.finished-friend { border-bottom: 1px solid var(--paper-edge); }
+.finished-friend > summary { display: flex; flex-wrap: wrap; gap: 0.15rem 0.6rem; align-items: baseline; padding: 0.6rem 0.2rem; cursor: pointer; min-height: 2.75rem; }
+.finished-friend > summary .ff-name { font-weight: 700; flex: 1 1 9rem; overflow-wrap: anywhere; }
+.finished-friend > summary .ff-tally { font-variant-numeric: tabular-nums; color: var(--ink-soft); font-size: 0.9rem; }
+.finished-friend[open] > summary { border-bottom: 1px dashed var(--paper-edge); }
+.watch-tag { font-size: 0.78rem; font-weight: 700; padding: 0.05rem 0.4rem; border-radius: 999px; background: rgba(90, 60, 30, 0.14); }
+
+/* ---- focused views (start / invite) ---- */
+.focus-view { width: 100%; }
+.focus-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 0.75rem; margin-bottom: 0.5rem; }
+.focus-head h2 { margin: 0; }
+.choice-cards { display: grid; gap: 0.45rem; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); border: 0; padding: 0; margin: 0; }
+.choice-cards legend { font-weight: 700; padding: 0; margin-bottom: 0.3rem; }
+.form .choice, .choice { display: flex; flex-direction: row; gap: 0.5rem; align-items: flex-start; padding: 0.55rem 0.6rem; border: 2px solid var(--paper-edge); border-radius: 12px; background: #fffaf0; cursor: pointer; min-height: 2.75rem; }
+.choice:has(input:checked) { border-color: var(--wood-dark, #6b4423); box-shadow: inset 0 0 0 1px var(--wood-dark, #6b4423); }
+.choice:has(input:focus-visible) { outline: 3px solid var(--focus, #1f5fa8); outline-offset: 2px; }
+.choice input { margin-top: 0.25rem; }
+.choice-text { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 0.5rem; min-width: 0; font-weight: 400; }
+.choice-desc { flex-basis: 100%; }
+.choice-title { font-weight: 700; }
+.choice-meta { font-size: 0.8rem; font-weight: 700; color: var(--ink-soft); }
+.choice-desc { font-size: 0.85rem; color: var(--ink-soft); }
+.step-title { font-size: 1rem; margin: 0.9rem 0 0.3rem; }
+.summary-line { margin: 0.7rem 0 0.4rem; padding: 0.5rem 0.65rem; border-radius: 10px; background: rgba(90, 60, 30, 0.08); overflow-wrap: anywhere; }
+.locked { opacity: 0.75; }
+
+/* ---- chess table ---- */
+.play-strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.6rem; width: 100%; padding: 0.45rem 0.7rem; border-radius: 12px; background: rgba(251, 245, 233, 0.94); }
+.play-strip .game-type { margin: 0; }
+.play-strip .game-status { margin: 0; font-size: 1.15rem; flex: 1 1 10rem; }
+.under-board { width: 100%; display: flex; flex-direction: column; gap: 0.5rem; }
+.under-board:empty { display: none; }
+.under-board .banner { margin: 0; }
+.review-tag { display: inline-block; font-size: 0.78rem; font-weight: 700; padding: 0.05rem 0.45rem; border-radius: 999px; background: #a8431f; color: #fff; }
+.side { display: flex; flex-direction: column; gap: 0.5rem; }
+.side details { border: 1px solid var(--paper-edge); border-radius: 12px; background: #fffaf0; }
+.side details > summary { padding: 0.65rem 0.8rem; font-weight: 700; cursor: pointer; min-height: 2.75rem; }
+.side details > .side-body { padding: 0 0.8rem 0.75rem; display: flex; flex-direction: column; gap: 0.5rem; }
+.movelist { margin: 0; padding-left: 1.6rem; columns: 2; font-variant-numeric: tabular-nums; }
+
+/* ---- Yatzy ---- */
+.turn-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.turn-actions .button { min-height: 2.9rem; padding-inline: 0.4rem; }
+.turn-actions .wide { grid-column: 1 / -1; }
+.turn-note { margin: 0; font-size: 0.82rem; color: #f4e9d5; }
+.compact .yatzy-head { padding: 0.35rem 0.7rem 0.4rem; }
+.compact .yatzy-status { font-size: 1.05rem; }
+.compact .dice-tray { padding: 0.45rem; gap: 0.35rem; }
+.compact .die-face { width: 2.7rem; height: 2.7rem; }
+.compact .throw-info { font-size: 0.85rem; margin: 0; }
+.turn-bar { position: sticky; bottom: 0.4rem; z-index: 3; display: flex; flex-direction: column; gap: 0.4rem; padding: 0.5rem 0.55rem; border: 1px solid var(--paper-edge); border-radius: 14px; background: #fffaf0; box-shadow: 0 4px 16px rgba(60, 32, 12, 0.28); }
+.turn-bar .turn-note { color: var(--ink-soft); }
+.mini-dice { display: none; grid-template-columns: repeat(5, 1fr); gap: 0.3rem; }
+.turn-bar.with-dice .mini-dice { display: grid; }
+.mini-die { display: flex; flex-direction: column; align-items: center; gap: 0; min-height: 2.75rem; padding: 0.15rem 0; border: 2px solid transparent; border-radius: 10px; background: transparent; font: inherit; font-size: 0.68rem; color: var(--ink-soft); cursor: pointer; }
+.mini-die svg { width: 1.9rem; height: 1.9rem; }
+.mini-die svg rect { fill: #fffdf7; stroke: #6b4423; stroke-width: 5; }
+.mini-die svg circle { fill: #3a2414; }
+.mini-die[aria-pressed='true'] { border-color: #2f6b3a; background: rgba(47, 107, 58, 0.14); color: #1e4a27; font-weight: 700; }
+@media (min-width: 960px), (max-height: 519px) { .turn-bar { position: static; box-shadow: none; } .turn-bar.with-dice .mini-dice { display: none; } }
+.next-row th, .next-row td { background: rgba(224, 176, 80, 0.22); }
+.scorecard td.filled-now { font-weight: 700; }
+
+.notice-compact { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.6rem; padding: 0.45rem 0.7rem; }
+.notice-compact details { flex: 1 1 12rem; min-width: 0; }
+.notice-compact summary { cursor: pointer; font-weight: 600; min-height: 2rem; display: flex; align-items: center; }
+.notice-compact summary::after { content: 'Read'; margin-left: 0.5rem; font-weight: 400; text-decoration: underline; }
+.notice-compact details[open] summary::after { content: 'Hide'; }
+.notice-compact details p { margin: 0.3rem 0 0.2rem; }
+.focus-head .button { margin-left: -0.6rem; }
+
+.turn-bar .button { white-space: nowrap; font-size: 0.92rem; min-height: 2.75rem; }
+.turn-bar .turn-note { font-size: 0.78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.turn-bar { gap: 0.3rem; padding: 0.4rem 0.5rem 0.35rem; }
+.desk-actions { display: none; }
+@media (min-width: 960px) { .desk-actions { display: block; } .turn-bar { display: none; } }
+.form .choice input, .choice input { width: auto; flex: none; }
+.notice-compact summary { flex-wrap: nowrap; justify-content: space-between; gap: 0.5rem; }
+.notice-compact summary::after { white-space: nowrap; flex: none; }
+
+/* The status is one element: above the board on a phone, at the top of the side column on a wide screen. */
+.layout > .play-strip { order: -1; box-shadow: 0 6px 18px rgba(60, 32, 12, 0.18); }
+@media (min-width: 960px) { .layout > .play-strip { order: 0; grid-column: 2; grid-row: 1; } .layout > .side { grid-column: 2; grid-row: 2; } }
+
+/* Banners and the primary action: directly under the board on a phone, under the status on a wide screen. */
+.layout > .under-board { padding: 0.7rem 0.8rem; border: 1px solid var(--paper-edge); border-radius: 14px; background: rgba(251, 245, 233, 0.96); box-shadow: 0 6px 18px rgba(60, 32, 12, 0.18); }
+.layout > .under-board:empty { display: none; }
+@media (min-width: 960px) {
+  .layout:has(> .play-strip) { grid-template-rows: auto auto 1fr; }
+  .layout:has(> .play-strip) > .table { grid-row: 1 / span 3; }
+  .layout > .under-board { grid-column: 2; grid-row: 2; }
+  .layout > .side { grid-row: 3; }
+}
+
+</style>
+</head>
+<body>
+<div class="proto-bar" role="region" aria-label="Prototype controls"><strong>Prototype</strong> <label>Screen <select id="p-screen"></select></label> <label>State <select id="p-state"></select></label></div>
+<div class="park">
+<div class="backdrop" aria-hidden="true" data-season="winter"><svg class="backdrop-scene" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMax slice"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c3d0db"></stop><stop offset="0.55" stop-color="#e2e6e7"></stop><stop offset="1" stop-color="#f2e4d2"></stop></linearGradient><radialGradient id="sun" cx="0.78" cy="0.5" r="0.45"><stop offset="0" stop-color="#fff6e0" stop-opacity="0.75"></stop><stop offset="1" stop-color="#fff6e0" stop-opacity="0"></stop></radialGradient><linearGradient id="grass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f5f7f7"></stop><stop offset="1" stop-color="#c9d3da"></stop></linearGradient></defs><rect width="1200" height="800" fill="url(#sky)"></rect><rect width="1200" height="800" fill="url(#sun)"></rect><path d="M0 470 C200 420 380 450 600 430 C820 410 1000 440 1200 420 V800 H0 Z" fill="#dbe3e8" opacity="0.85"></path><path d="M0 540 C240 500 420 530 640 515 C860 500 1020 520 1200 505 V800 H0 Z" fill="url(#grass)"></path><path d="M520 800 C560 700 620 620 700 540 L760 540 C720 620 700 700 720 800 Z" fill="#bcc6cd" opacity="0.75"></path><g transform="translate(90 470) scale(1.25)"><path d="M-7 70 L-4 -10 L4 -10 L7 70 Z" fill="#4f3a2c"></path><path d="M-2 10 L-26 -22 M2 0 L24 -30" stroke="#4f3a2c" stroke-width="4" stroke-linecap="round"></path><path d="M0 -10 L0 -92 M0 -40 L-30 -72 M0 -52 L30 -84 M-26 -22 L-50 -46 M-26 -22 L-30 -58 M24 -30 L52 -52 M24 -30 L22 -68 M0 -70 L-18 -104 M0 -78 L16 -112" stroke="#4f3a2c" stroke-width="3" stroke-linecap="round" fill="none"></path><circle cx="-28" cy="-40" r="38" fill="#eef2f4" opacity="0.5"></circle><circle cx="26" cy="-48" r="42" fill="#e3eaee" opacity="0.5"></circle><circle cx="0" cy="-82" r="44" fill="#f6f8f9" opacity="0.5"></circle><ellipse cx="0" cy="70" rx="30" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(260 500) scale(0.9)"><path d="M-7 70 L-4 -10 L4 -10 L7 70 Z" fill="#4f3a2c"></path><path d="M-2 10 L-26 -22 M2 0 L24 -30" stroke="#4f3a2c" stroke-width="4" stroke-linecap="round"></path><path d="M0 -10 L0 -92 M0 -40 L-30 -72 M0 -52 L30 -84 M-26 -22 L-50 -46 M-26 -22 L-30 -58 M24 -30 L52 -52 M24 -30 L22 -68 M0 -70 L-18 -104 M0 -78 L16 -112" stroke="#4f3a2c" stroke-width="3" stroke-linecap="round" fill="none"></path><circle cx="-28" cy="-40" r="38" fill="#eef2f4" opacity="0.5"></circle><circle cx="26" cy="-48" r="42" fill="#e3eaee" opacity="0.5"></circle><circle cx="0" cy="-82" r="44" fill="#f6f8f9" opacity="0.5"></circle><ellipse cx="0" cy="70" rx="30" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(420 455) scale(1.1)"><path d="M-7 70 L-4 -10 L4 -10 L7 70 Z" fill="#4f3a2c"></path><path d="M-2 10 L-26 -22 M2 0 L24 -30" stroke="#4f3a2c" stroke-width="4" stroke-linecap="round"></path><path d="M0 -10 L0 -92 M0 -40 L-30 -72 M0 -52 L30 -84 M-26 -22 L-50 -46 M-26 -22 L-30 -58 M24 -30 L52 -52 M24 -30 L22 -68 M0 -70 L-18 -104 M0 -78 L16 -112" stroke="#4f3a2c" stroke-width="3" stroke-linecap="round" fill="none"></path><circle cx="-28" cy="-40" r="38" fill="#eef2f4" opacity="0.5"></circle><circle cx="26" cy="-48" r="42" fill="#e3eaee" opacity="0.5"></circle><circle cx="0" cy="-82" r="44" fill="#f6f8f9" opacity="0.5"></circle><ellipse cx="0" cy="70" rx="30" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(800 460) scale(1.05)"><path d="M-7 70 L-4 -10 L4 -10 L7 70 Z" fill="#4f3a2c"></path><path d="M-2 10 L-26 -22 M2 0 L24 -30" stroke="#4f3a2c" stroke-width="4" stroke-linecap="round"></path><path d="M0 -10 L0 -92 M0 -40 L-30 -72 M0 -52 L30 -84 M-26 -22 L-50 -46 M-26 -22 L-30 -58 M24 -30 L52 -52 M24 -30 L22 -68 M0 -70 L-18 -104 M0 -78 L16 -112" stroke="#4f3a2c" stroke-width="3" stroke-linecap="round" fill="none"></path><circle cx="-28" cy="-40" r="38" fill="#eef2f4" opacity="0.5"></circle><circle cx="26" cy="-48" r="42" fill="#e3eaee" opacity="0.5"></circle><circle cx="0" cy="-82" r="44" fill="#f6f8f9" opacity="0.5"></circle><ellipse cx="0" cy="70" rx="30" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(960 505) scale(0.85)"><path d="M-7 70 L-4 -10 L4 -10 L7 70 Z" fill="#4f3a2c"></path><path d="M-2 10 L-26 -22 M2 0 L24 -30" stroke="#4f3a2c" stroke-width="4" stroke-linecap="round"></path><path d="M0 -10 L0 -92 M0 -40 L-30 -72 M0 -52 L30 -84 M-26 -22 L-50 -46 M-26 -22 L-30 -58 M24 -30 L52 -52 M24 -30 L22 -68 M0 -70 L-18 -104 M0 -78 L16 -112" stroke="#4f3a2c" stroke-width="3" stroke-linecap="round" fill="none"></path><circle cx="-28" cy="-40" r="38" fill="#eef2f4" opacity="0.5"></circle><circle cx="26" cy="-48" r="42" fill="#e3eaee" opacity="0.5"></circle><circle cx="0" cy="-82" r="44" fill="#f6f8f9" opacity="0.5"></circle><ellipse cx="0" cy="70" rx="30" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(1110 465) scale(1.3)"><path d="M-7 70 L-4 -10 L4 -10 L7 70 Z" fill="#4f3a2c"></path><path d="M-2 10 L-26 -22 M2 0 L24 -30" stroke="#4f3a2c" stroke-width="4" stroke-linecap="round"></path><path d="M0 -10 L0 -92 M0 -40 L-30 -72 M0 -52 L30 -84 M-26 -22 L-50 -46 M-26 -22 L-30 -58 M24 -30 L52 -52 M24 -30 L22 -68 M0 -70 L-18 -104 M0 -78 L16 -112" stroke="#4f3a2c" stroke-width="3" stroke-linecap="round" fill="none"></path><circle cx="-28" cy="-40" r="38" fill="#eef2f4" opacity="0.5"></circle><circle cx="26" cy="-48" r="42" fill="#e3eaee" opacity="0.5"></circle><circle cx="0" cy="-82" r="44" fill="#f6f8f9" opacity="0.5"></circle><ellipse cx="0" cy="70" rx="30" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(120 690) rotate(0)"><ellipse cx="2" cy="4" rx="36" ry="7" fill="#aebbc6" opacity="0.4"></ellipse><ellipse cx="0" cy="0" rx="34" ry="8" fill="#ffffff" opacity="0.95"></ellipse><ellipse cx="-8" cy="-4" rx="18" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(340 720) rotate(0)"><ellipse cx="2" cy="4" rx="36" ry="7" fill="#aebbc6" opacity="0.4"></ellipse><ellipse cx="0" cy="0" rx="34" ry="8" fill="#ffffff" opacity="0.95"></ellipse><ellipse cx="-8" cy="-4" rx="18" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(520 700) rotate(0)"><ellipse cx="2" cy="4" rx="36" ry="7" fill="#aebbc6" opacity="0.4"></ellipse><ellipse cx="0" cy="0" rx="34" ry="8" fill="#ffffff" opacity="0.95"></ellipse><ellipse cx="-8" cy="-4" rx="18" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(700 735) rotate(0)"><ellipse cx="2" cy="4" rx="36" ry="7" fill="#aebbc6" opacity="0.4"></ellipse><ellipse cx="0" cy="0" rx="34" ry="8" fill="#ffffff" opacity="0.95"></ellipse><ellipse cx="-8" cy="-4" rx="18" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(880 705) rotate(0)"><ellipse cx="2" cy="4" rx="36" ry="7" fill="#aebbc6" opacity="0.4"></ellipse><ellipse cx="0" cy="0" rx="34" ry="8" fill="#ffffff" opacity="0.95"></ellipse><ellipse cx="-8" cy="-4" rx="18" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(1050 740) rotate(0)"><ellipse cx="2" cy="4" rx="36" ry="7" fill="#aebbc6" opacity="0.4"></ellipse><ellipse cx="0" cy="0" rx="34" ry="8" fill="#ffffff" opacity="0.95"></ellipse><ellipse cx="-8" cy="-4" rx="18" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(230 760) rotate(0)"><ellipse cx="2" cy="4" rx="36" ry="7" fill="#aebbc6" opacity="0.4"></ellipse><ellipse cx="0" cy="0" rx="34" ry="8" fill="#ffffff" opacity="0.95"></ellipse><ellipse cx="-8" cy="-4" rx="18" ry="6" fill="#ffffff"></ellipse></g><g transform="translate(960 770) rotate(0)"><ellipse cx="2" cy="4" rx="36" ry="7" fill="#aebbc6" opacity="0.4"></ellipse><ellipse cx="0" cy="0" rx="34" ry="8" fill="#ffffff" opacity="0.95"></ellipse><ellipse cx="-8" cy="-4" rx="18" ry="6" fill="#ffffff"></ellipse></g></svg><div class="falling-leaves"><svg class="falling-leaf falling-leaf-0" viewBox="-10 -10 20 20"><circle r="4.5" fill="#ffffff"></circle></svg><svg class="falling-leaf falling-leaf-1" viewBox="-10 -10 20 20"><circle r="4.5" fill="#ffffff"></circle></svg><svg class="falling-leaf falling-leaf-2" viewBox="-10 -10 20 20"><circle r="4.5" fill="#ffffff"></circle></svg><svg class="falling-leaf falling-leaf-3" viewBox="-10 -10 20 20"><circle r="4.5" fill="#ffffff"></circle></svg><svg class="falling-leaf falling-leaf-4" viewBox="-10 -10 20 20"><circle r="4.5" fill="#ffffff"></circle></svg></div></div>
+<header class="topbar"><h1><a href="?screen=lobby">FriendlyGames</a></h1><span class="topbar-game">Chess &amp; Yatzy</span><nav class="topbar-nav" aria-label="Main"><a href="#" onclick="return false">Play on one device</a><button type="button" class="topbar-player">Wilhelmina Bartholomew-Featherstonehaugh</button></nav></header>
+<main id="proto-main" class="layout layout-single"></main>
+<footer class="credits"><a href="/licenses/cburnett-chess-pieces.txt">Chess pieces by Cburnett, BSD license</a> · <a href="/licenses/chess.js.txt">Rules by chess.js, BSD license</a> · <a href="/licenses/chessops.txt">Fischer Random rules by chessops, GPL</a> (with <a href="/licenses/badrap-result.txt">@badrap/result, MIT</a>) · Park artwork original to FriendlyGames · <a href="https://github.com/Aha43/FriendlyGames">Source code, GPL-3.0-or-later</a> · <span class="build">prototype, not a build</span></footer>
+</div>
+<script>window.PROTO_BOARD = "<div class=\"player-plate\"><div class=\"player-plate-main\"><span class=\"player-token player-token-b\" aria-hidden=\"true\"><\/span><span class=\"player-name\">__OPP__<\/span><span class=\"player-color\">Black<\/span><\/div><p class=\"player-captures\"><span class=\"player-captures-label\">Captured by Black:<\/span> <span class=\"player-captures-none\">None yet<\/span><\/p><\/div><div class=\"board-frame\"><div class=\"board-wrap\"><div class=\"board\" role=\"grid\" aria-label=\"Chess board\"><div class=\"board-row\" role=\"row\"><div role=\"gridcell\" aria-label=\"a8, black rook\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"a8\" title=\"a8\"><span class=\"coord coord-rank\" aria-hidden=\"true\">8<\/span><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:%23000000;%20fill-opacity:1;%20fill-rule:evenodd;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.3)'%3e%3cpath%20d='M%209,39%20L%2036,39%20L%2036,36%20L%209,36%20L%209,39%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2012.5,32%20L%2014,29.5%20L%2031,29.5%20L%2032.5,32%20L%2012.5,32%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2012,36%20L%2012,32%20L%2033,32%20L%2033,36%20L%2012,36%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2014,29.5%20L%2014,16.5%20L%2031,16.5%20L%2031,29.5%20L%2014,29.5%20z%20'%20style='stroke-linecap:butt;stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2014,16.5%20L%2011,14%20L%2034,14%20L%2031,16.5%20L%2014,16.5%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2011,14%20L%2011,9%20L%2015,9%20L%2015,11%20L%2020,11%20L%2020,9%20L%2025,9%20L%2025,11%20L%2030,11%20L%2030,9%20L%2034,9%20L%2034,14%20L%2011,14%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2012,35.5%20L%2033,35.5%20L%2033,35.5'%20style='fill:none;%20stroke:%23ffffff;%20stroke-width:1;%20stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2013,31.5%20L%2032,31.5'%20style='fill:none;%20stroke:%23ffffff;%20stroke-width:1;%20stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2014,29.5%20L%2031,29.5'%20style='fill:none;%20stroke:%23ffffff;%20stroke-width:1;%20stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2014,16.5%20L%2031,16.5'%20style='fill:none;%20stroke:%23ffffff;%20stroke-width:1;%20stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2011,14%20L%2034,14'%20style='fill:none;%20stroke:%23ffffff;%20stroke-width:1;%20stroke-linejoin:miter;'%20/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"b8, black knight\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"b8\" title=\"b8\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:none;%20fill-opacity:1;%20fill-rule:evenodd;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.3)'%3e%3cpath%20d='M%2022,10%20C%2032.5,11%2038.5,18%2038,39%20L%2015,39%20C%2015,30%2025,32.5%2023,18'%20style='fill:%23000000;%20stroke:%23000000;'%20/%3e%3cpath%20d='M%2024,18%20C%2024.38,20.91%2018.45,25.37%2016,27%20C%2013,29%2013.18,31.34%2011,31%20C%209.958,30.06%2012.41,27.96%2011,28%20C%2010,28%2011.19,29.23%2010,30%20C%209,30%205.997,31%206,26%20C%206,24%2012,14%2012,14%20C%2012,14%2013.89,12.1%2014,10.5%20C%2013.27,9.506%2013.5,8.5%2013.5,7.5%20C%2014.5,6.5%2016.5,10%2016.5,10%20L%2018.5,10%20C%2018.5,10%2019.28,8.008%2021,7%20C%2022,7%2022,10%2022,10'%20style='fill:%23000000;%20stroke:%23000000;'%20/%3e%3cpath%20d='M%209.5%2025.5%20A%200.5%200.5%200%201%201%208.5,25.5%20A%200.5%200.5%200%201%201%209.5%2025.5%20z'%20style='fill:%23ffffff;%20stroke:%23ffffff;'%20/%3e%3cpath%20d='M%2015%2015.5%20A%200.5%201.5%200%201%201%2014,15.5%20A%200.5%201.5%200%201%201%2015%2015.5%20z'%20transform='matrix(0.866,0.5,-0.5,0.866,9.693,-5.173)'%20style='fill:%23ffffff;%20stroke:%23ffffff;'%20/%3e%3cpath%20d='M%2024.55,10.4%20L%2024.1,11.85%20L%2024.6,12%20C%2027.75,13%2030.25,14.49%2032.5,18.75%20C%2034.75,23.01%2035.75,29.06%2035.25,39%20L%2035.2,39.5%20L%2037.45,39.5%20L%2037.5,39%20C%2038,28.94%2036.62,22.15%2034.25,17.66%20C%2031.88,13.17%2028.46,11.02%2025.06,10.5%20L%2024.55,10.4%20z%20'%20style='fill:%23ffffff;%20stroke:none;'%20/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"c8, black bishop\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"c8\" title=\"c8\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:none;%20fill-rule:evenodd;%20fill-opacity:1;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:round;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.6)'%3e%3cg%20style='fill:%23000000;%20stroke:%23000000;%20stroke-linecap:butt;'%3e%3cpath%20d='M%209,36%20C%2012.39,35.03%2019.11,36.43%2022.5,34%20C%2025.89,36.43%2032.61,35.03%2036,36%20C%2036,36%2037.65,36.54%2039,38%20C%2038.32,38.97%2037.35,38.99%2036,38.5%20C%2032.61,37.53%2025.89,38.96%2022.5,37.5%20C%2019.11,38.96%2012.39,37.53%209,38.5%20C%207.65,38.99%206.68,38.97%206,38%20C%207.35,36.54%209,36%209,36%20z'/%3e%3cpath%20d='M%2015,32%20C%2017.5,34.5%2027.5,34.5%2030,32%20C%2030.5,30.5%2030,30%2030,30%20C%2030,27.5%2027.5,26%2027.5,26%20C%2033,24.5%2033.5,14.5%2022.5,10.5%20C%2011.5,14.5%2012,24.5%2017.5,26%20C%2017.5,26%2015,27.5%2015,30%20C%2015,30%2014.5,30.5%2015,32%20z'/%3e%3cpath%20d='M%2025%208%20A%202.5%202.5%200%201%201%2020,8%20A%202.5%202.5%200%201%201%2025%208%20z'/%3e%3c/g%3e%3cpath%20d='M%2017.5,26%20L%2027.5,26%20M%2015,30%20L%2030,30%20M%2022.5,15.5%20L%2022.5,20.5%20M%2020,18%20L%2025,18'%20style='fill:none;%20stroke:%23ffffff;%20stroke-linejoin:miter;'/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"d8, black queen\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"d8\" title=\"d8\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='utf-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='fill:%23000000;stroke:%23000000;stroke-width:1.5;%20stroke-linecap:round;stroke-linejoin:round'%3e%3cpath%20d='M%209,26%20C%2017.5,24.5%2030,24.5%2036,26%20L%2038.5,13.5%20L%2031,25%20L%2030.7,10.9%20L%2025.5,24.5%20L%2022.5,10%20L%2019.5,24.5%20L%2014.3,10.9%20L%2014,25%20L%206.5,13.5%20L%209,26%20z'%20style='stroke-linecap:butt;fill:%23000000'%20/%3e%3cpath%20d='m%209,26%20c%200,2%201.5,2%202.5,4%201,1.5%201,1%200.5,3.5%20-1.5,1%20-1,2.5%20-1,2.5%20-1.5,1.5%200,2.5%200,2.5%206.5,1%2016.5,1%2023,0%200,0%201.5,-1%200,-2.5%200,0%200.5,-1.5%20-1,-2.5%20-0.5,-2.5%20-0.5,-2%200.5,-3.5%201,-2%202.5,-2%202.5,-4%20-8.5,-1.5%20-18.5,-1.5%20-27,0%20z'%20/%3e%3cpath%20d='M%2011.5,30%20C%2015,29%2030,29%2033.5,30'%20/%3e%3cpath%20d='m%2012,33.5%20c%206,-1%2015,-1%2021,0'%20/%3e%3ccircle%20cx='6'%20cy='12'%20r='2'%20/%3e%3ccircle%20cx='14'%20cy='9'%20r='2'%20/%3e%3ccircle%20cx='22.5'%20cy='8'%20r='2'%20/%3e%3ccircle%20cx='31'%20cy='9'%20r='2'%20/%3e%3ccircle%20cx='39'%20cy='12'%20r='2'%20/%3e%3cpath%20d='M%2011,38.5%20A%2035,35%201%200%200%2034,38.5'%20style='fill:none;%20stroke:%23000000;stroke-linecap:butt;'%20/%3e%3cg%20style='fill:none;%20stroke:%23ffffff;'%3e%3cpath%20d='M%2011,29%20A%2035,35%201%200%201%2034,29'%20/%3e%3cpath%20d='M%2012.5,31.5%20L%2032.5,31.5'%20/%3e%3cpath%20d='M%2011.5,34.5%20A%2035,35%201%200%200%2033.5,34.5'%20/%3e%3cpath%20d='M%2010.5,37.5%20A%2035,35%201%200%200%2034.5,37.5'%20/%3e%3c/g%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"e8, black king\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"e8\" title=\"e8\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='fill:none;%20fill-opacity:1;%20fill-rule:evenodd;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%3e%3cpath%20d='M%2022.5,11.63%20L%2022.5,6'%20style='fill:none;%20stroke:%23000000;%20stroke-linejoin:miter;'%20id='path6570'/%3e%3cpath%20d='M%2022.5,25%20C%2022.5,25%2027,17.5%2025.5,14.5%20C%2025.5,14.5%2024.5,12%2022.5,12%20C%2020.5,12%2019.5,14.5%2019.5,14.5%20C%2018,17.5%2022.5,25%2022.5,25'%20style='fill:%23000000;fill-opacity:1;%20stroke-linecap:butt;%20stroke-linejoin:miter;'/%3e%3cpath%20d='M%2012.5,37%20C%2018,40.5%2027,40.5%2032.5,37%20L%2032.5,30%20C%2032.5,30%2041.5,25.5%2038.5,19.5%20C%2034.5,13%2025,16%2022.5,23.5%20L%2022.5,27%20L%2022.5,23.5%20C%2020,16%2010.5,13%206.5,19.5%20C%203.5,25.5%2012.5,30%2012.5,30%20L%2012.5,37'%20style='fill:%23000000;%20stroke:%23000000;'/%3e%3cpath%20d='M%2020,8%20L%2025,8'%20style='fill:none;%20stroke:%23000000;%20stroke-linejoin:miter;'/%3e%3cpath%20d='M%2032,29.5%20C%2032,29.5%2040.5,25.5%2038.03,19.85%20C%2034.15,14%2025,18%2022.5,24.5%20L%2022.5,26.6%20L%2022.5,24.5%20C%2020,18%2010.85,14%206.97,19.85%20C%204.5,25.5%2013,29.5%2013,29.5'%20style='fill:none;%20stroke:%23ffffff;'/%3e%3cpath%20d='M%2012.5,30%20C%2018,27%2027,27%2032.5,30%20M%2012.5,33.5%20C%2018,30.5%2027,30.5%2032.5,33.5%20M%2012.5,37%20C%2018,34%2027,34%2032.5,37'%20style='fill:none;%20stroke:%23ffffff;'/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"f8, black bishop\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"f8\" title=\"f8\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:none;%20fill-rule:evenodd;%20fill-opacity:1;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:round;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.6)'%3e%3cg%20style='fill:%23000000;%20stroke:%23000000;%20stroke-linecap:butt;'%3e%3cpath%20d='M%209,36%20C%2012.39,35.03%2019.11,36.43%2022.5,34%20C%2025.89,36.43%2032.61,35.03%2036,36%20C%2036,36%2037.65,36.54%2039,38%20C%2038.32,38.97%2037.35,38.99%2036,38.5%20C%2032.61,37.53%2025.89,38.96%2022.5,37.5%20C%2019.11,38.96%2012.39,37.53%209,38.5%20C%207.65,38.99%206.68,38.97%206,38%20C%207.35,36.54%209,36%209,36%20z'/%3e%3cpath%20d='M%2015,32%20C%2017.5,34.5%2027.5,34.5%2030,32%20C%2030.5,30.5%2030,30%2030,30%20C%2030,27.5%2027.5,26%2027.5,26%20C%2033,24.5%2033.5,14.5%2022.5,10.5%20C%2011.5,14.5%2012,24.5%2017.5,26%20C%2017.5,26%2015,27.5%2015,30%20C%2015,30%2014.5,30.5%2015,32%20z'/%3e%3cpath%20d='M%2025%208%20A%202.5%202.5%200%201%201%2020,8%20A%202.5%202.5%200%201%201%2025%208%20z'/%3e%3c/g%3e%3cpath%20d='M%2017.5,26%20L%2027.5,26%20M%2015,30%20L%2030,30%20M%2022.5,15.5%20L%2022.5,20.5%20M%2020,18%20L%2025,18'%20style='fill:none;%20stroke:%23ffffff;%20stroke-linejoin:miter;'/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"g8, black knight\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"g8\" title=\"g8\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:none;%20fill-opacity:1;%20fill-rule:evenodd;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.3)'%3e%3cpath%20d='M%2022,10%20C%2032.5,11%2038.5,18%2038,39%20L%2015,39%20C%2015,30%2025,32.5%2023,18'%20style='fill:%23000000;%20stroke:%23000000;'%20/%3e%3cpath%20d='M%2024,18%20C%2024.38,20.91%2018.45,25.37%2016,27%20C%2013,29%2013.18,31.34%2011,31%20C%209.958,30.06%2012.41,27.96%2011,28%20C%2010,28%2011.19,29.23%2010,30%20C%209,30%205.997,31%206,26%20C%206,24%2012,14%2012,14%20C%2012,14%2013.89,12.1%2014,10.5%20C%2013.27,9.506%2013.5,8.5%2013.5,7.5%20C%2014.5,6.5%2016.5,10%2016.5,10%20L%2018.5,10%20C%2018.5,10%2019.28,8.008%2021,7%20C%2022,7%2022,10%2022,10'%20style='fill:%23000000;%20stroke:%23000000;'%20/%3e%3cpath%20d='M%209.5%2025.5%20A%200.5%200.5%200%201%201%208.5,25.5%20A%200.5%200.5%200%201%201%209.5%2025.5%20z'%20style='fill:%23ffffff;%20stroke:%23ffffff;'%20/%3e%3cpath%20d='M%2015%2015.5%20A%200.5%201.5%200%201%201%2014,15.5%20A%200.5%201.5%200%201%201%2015%2015.5%20z'%20transform='matrix(0.866,0.5,-0.5,0.866,9.693,-5.173)'%20style='fill:%23ffffff;%20stroke:%23ffffff;'%20/%3e%3cpath%20d='M%2024.55,10.4%20L%2024.1,11.85%20L%2024.6,12%20C%2027.75,13%2030.25,14.49%2032.5,18.75%20C%2034.75,23.01%2035.75,29.06%2035.25,39%20L%2035.2,39.5%20L%2037.45,39.5%20L%2037.5,39%20C%2038,28.94%2036.62,22.15%2034.25,17.66%20C%2031.88,13.17%2028.46,11.02%2025.06,10.5%20L%2024.55,10.4%20z%20'%20style='fill:%23ffffff;%20stroke:none;'%20/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"h8, black rook\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"h8\" title=\"h8\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:%23000000;%20fill-opacity:1;%20fill-rule:evenodd;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.3)'%3e%3cpath%20d='M%209,39%20L%2036,39%20L%2036,36%20L%209,36%20L%209,39%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2012.5,32%20L%2014,29.5%20L%2031,29.5%20L%2032.5,32%20L%2012.5,32%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2012,36%20L%2012,32%20L%2033,32%20L%2033,36%20L%2012,36%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2014,29.5%20L%2014,16.5%20L%2031,16.5%20L%2031,29.5%20L%2014,29.5%20z%20'%20style='stroke-linecap:butt;stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2014,16.5%20L%2011,14%20L%2034,14%20L%2031,16.5%20L%2014,16.5%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2011,14%20L%2011,9%20L%2015,9%20L%2015,11%20L%2020,11%20L%2020,9%20L%2025,9%20L%2025,11%20L%2030,11%20L%2030,9%20L%2034,9%20L%2034,14%20L%2011,14%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2012,35.5%20L%2033,35.5%20L%2033,35.5'%20style='fill:none;%20stroke:%23ffffff;%20stroke-width:1;%20stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2013,31.5%20L%2032,31.5'%20style='fill:none;%20stroke:%23ffffff;%20stroke-width:1;%20stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2014,29.5%20L%2031,29.5'%20style='fill:none;%20stroke:%23ffffff;%20stroke-width:1;%20stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2014,16.5%20L%2031,16.5'%20style='fill:none;%20stroke:%23ffffff;%20stroke-width:1;%20stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2011,14%20L%2034,14'%20style='fill:none;%20stroke:%23ffffff;%20stroke-width:1;%20stroke-linejoin:miter;'%20/%3e%3c/g%3e%3c/svg%3e\"><\/div><\/div><div class=\"board-row\" role=\"row\"><div role=\"gridcell\" aria-label=\"a7, black pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"a7\" title=\"a7\"><span class=\"coord coord-rank\" aria-hidden=\"true\">7<\/span><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23000000;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"b7, black pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"b7\" title=\"b7\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23000000;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"c7, black pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"c7\" title=\"c7\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23000000;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"d7, black pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"d7\" title=\"d7\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23000000;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"e7, black pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"e7\" title=\"e7\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23000000;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"f7, black pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"f7\" title=\"f7\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23000000;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"g7, black pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"g7\" title=\"g7\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23000000;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"h7, black pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"h7\" title=\"h7\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23000000;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><\/div><div class=\"board-row\" role=\"row\"><div role=\"gridcell\" aria-label=\"a6, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"a6\" title=\"a6\"><span class=\"coord coord-rank\" aria-hidden=\"true\">6<\/span><\/div><div role=\"gridcell\" aria-label=\"b6, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"b6\" title=\"b6\"><\/div><div role=\"gridcell\" aria-label=\"c6, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"c6\" title=\"c6\"><\/div><div role=\"gridcell\" aria-label=\"d6, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"d6\" title=\"d6\"><\/div><div role=\"gridcell\" aria-label=\"e6, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"e6\" title=\"e6\"><\/div><div role=\"gridcell\" aria-label=\"f6, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"f6\" title=\"f6\"><\/div><div role=\"gridcell\" aria-label=\"g6, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"g6\" title=\"g6\"><\/div><div role=\"gridcell\" aria-label=\"h6, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"h6\" title=\"h6\"><\/div><\/div><div class=\"board-row\" role=\"row\"><div role=\"gridcell\" aria-label=\"a5, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"a5\" title=\"a5\"><span class=\"coord coord-rank\" aria-hidden=\"true\">5<\/span><\/div><div role=\"gridcell\" aria-label=\"b5, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"b5\" title=\"b5\"><\/div><div role=\"gridcell\" aria-label=\"c5, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"c5\" title=\"c5\"><\/div><div role=\"gridcell\" aria-label=\"d5, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"d5\" title=\"d5\"><\/div><div role=\"gridcell\" aria-label=\"e5, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"e5\" title=\"e5\"><\/div><div role=\"gridcell\" aria-label=\"f5, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"f5\" title=\"f5\"><\/div><div role=\"gridcell\" aria-label=\"g5, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"g5\" title=\"g5\"><\/div><div role=\"gridcell\" aria-label=\"h5, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"h5\" title=\"h5\"><\/div><\/div><div class=\"board-row\" role=\"row\"><div role=\"gridcell\" aria-label=\"a4, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"a4\" title=\"a4\"><span class=\"coord coord-rank\" aria-hidden=\"true\">4<\/span><\/div><div role=\"gridcell\" aria-label=\"b4, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"b4\" title=\"b4\"><\/div><div role=\"gridcell\" aria-label=\"c4, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"c4\" title=\"c4\"><\/div><div role=\"gridcell\" aria-label=\"d4, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"d4\" title=\"d4\"><\/div><div role=\"gridcell\" aria-label=\"e4, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"e4\" title=\"e4\"><\/div><div role=\"gridcell\" aria-label=\"f4, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"f4\" title=\"f4\"><\/div><div role=\"gridcell\" aria-label=\"g4, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"g4\" title=\"g4\"><\/div><div role=\"gridcell\" aria-label=\"h4, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"h4\" title=\"h4\"><\/div><\/div><div class=\"board-row\" role=\"row\"><div role=\"gridcell\" aria-label=\"a3, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"a3\" title=\"a3\"><span class=\"coord coord-rank\" aria-hidden=\"true\">3<\/span><\/div><div role=\"gridcell\" aria-label=\"b3, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"b3\" title=\"b3\"><\/div><div role=\"gridcell\" aria-label=\"c3, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"c3\" title=\"c3\"><\/div><div role=\"gridcell\" aria-label=\"d3, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"d3\" title=\"d3\"><\/div><div role=\"gridcell\" aria-label=\"e3, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"e3\" title=\"e3\"><\/div><div role=\"gridcell\" aria-label=\"f3, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"f3\" title=\"f3\"><\/div><div role=\"gridcell\" aria-label=\"g3, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"g3\" title=\"g3\"><\/div><div role=\"gridcell\" aria-label=\"h3, empty\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"h3\" title=\"h3\"><\/div><\/div><div class=\"board-row\" role=\"row\"><div role=\"gridcell\" aria-label=\"a2, white pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"a2\" title=\"a2\"><span class=\"coord coord-rank\" aria-hidden=\"true\">2<\/span><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23ffffff;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"b2, white pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"b2\" title=\"b2\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23ffffff;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"c2, white pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"c2\" title=\"c2\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23ffffff;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"d2, white pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"d2\" title=\"d2\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23ffffff;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"e2, white pawn\" aria-selected=\"false\" tabindex=\"0\" class=\"square square-light\" data-square=\"e2\" title=\"e2\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23ffffff;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"f2, white pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"f2\" title=\"f2\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23ffffff;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"g2, white pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"g2\" title=\"g2\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23ffffff;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"h2, white pawn\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"h2\" title=\"h2\"><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cpath%20d='m%2022.5,9%20c%20-2.21,0%20-4,1.79%20-4,4%200,0.89%200.29,1.71%200.78,2.38%20C%2017.33,16.5%2016,18.59%2016,21%20c%200,2.03%200.94,3.84%202.41,5.03%20C%2015.41,27.09%2011,31.58%2011,39.5%20H%2034%20C%2034,31.58%2029.59,27.09%2026.59,26.03%2028.06,24.84%2029,23.03%2029,21%2029,18.59%2027.67,16.5%2025.72,15.38%2026.21,14.71%2026.5,13.89%2026.5,13%20c%200,-2.21%20-1.79,-4%20-4,-4%20z'%20style='opacity:1;%20fill:%23ffffff;%20fill-opacity:1;%20fill-rule:nonzero;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:miter;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'/%3e%3c/svg%3e\"><\/div><\/div><div class=\"board-row\" role=\"row\"><div role=\"gridcell\" aria-label=\"a1, white rook\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"a1\" title=\"a1\"><span class=\"coord coord-rank\" aria-hidden=\"true\">1<\/span><span class=\"coord coord-file\" aria-hidden=\"true\">a<\/span><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:%23ffffff;%20fill-opacity:1;%20fill-rule:evenodd;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.3)'%3e%3cpath%20d='M%209,39%20L%2036,39%20L%2036,36%20L%209,36%20L%209,39%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2012,36%20L%2012,32%20L%2033,32%20L%2033,36%20L%2012,36%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2011,14%20L%2011,9%20L%2015,9%20L%2015,11%20L%2020,11%20L%2020,9%20L%2025,9%20L%2025,11%20L%2030,11%20L%2030,9%20L%2034,9%20L%2034,14'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2034,14%20L%2031,17%20L%2014,17%20L%2011,14'%20/%3e%3cpath%20d='M%2031,17%20L%2031,29.5%20L%2014,29.5%20L%2014,17'%20style='stroke-linecap:butt;%20stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2031,29.5%20L%2032.5,32%20L%2012.5,32%20L%2014,29.5'%20/%3e%3cpath%20d='M%2011,14%20L%2034,14'%20style='fill:none;%20stroke:%23000000;%20stroke-linejoin:miter;'%20/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"b1, white knight\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"b1\" title=\"b1\"><span class=\"coord coord-file\" aria-hidden=\"true\">b<\/span><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:none;%20fill-opacity:1;%20fill-rule:evenodd;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.3)'%3e%3cpath%20d='M%2022,10%20C%2032.5,11%2038.5,18%2038,39%20L%2015,39%20C%2015,30%2025,32.5%2023,18'%20style='fill:%23ffffff;%20stroke:%23000000;'%20/%3e%3cpath%20d='M%2024,18%20C%2024.38,20.91%2018.45,25.37%2016,27%20C%2013,29%2013.18,31.34%2011,31%20C%209.958,30.06%2012.41,27.96%2011,28%20C%2010,28%2011.19,29.23%2010,30%20C%209,30%205.997,31%206,26%20C%206,24%2012,14%2012,14%20C%2012,14%2013.89,12.1%2014,10.5%20C%2013.27,9.506%2013.5,8.5%2013.5,7.5%20C%2014.5,6.5%2016.5,10%2016.5,10%20L%2018.5,10%20C%2018.5,10%2019.28,8.008%2021,7%20C%2022,7%2022,10%2022,10'%20style='fill:%23ffffff;%20stroke:%23000000;'%20/%3e%3cpath%20d='M%209.5%2025.5%20A%200.5%200.5%200%201%201%208.5,25.5%20A%200.5%200.5%200%201%201%209.5%2025.5%20z'%20style='fill:%23000000;%20stroke:%23000000;'%20/%3e%3cpath%20d='M%2015%2015.5%20A%200.5%201.5%200%201%201%2014,15.5%20A%200.5%201.5%200%201%201%2015%2015.5%20z'%20transform='matrix(0.866,0.5,-0.5,0.866,9.693,-5.173)'%20style='fill:%23000000;%20stroke:%23000000;'%20/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"c1, white bishop\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"c1\" title=\"c1\"><span class=\"coord coord-file\" aria-hidden=\"true\">c<\/span><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:none;%20fill-rule:evenodd;%20fill-opacity:1;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:round;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.6)'%3e%3cg%20style='fill:%23ffffff;%20stroke:%23000000;%20stroke-linecap:butt;'%3e%3cpath%20d='M%209,36%20C%2012.39,35.03%2019.11,36.43%2022.5,34%20C%2025.89,36.43%2032.61,35.03%2036,36%20C%2036,36%2037.65,36.54%2039,38%20C%2038.32,38.97%2037.35,38.99%2036,38.5%20C%2032.61,37.53%2025.89,38.96%2022.5,37.5%20C%2019.11,38.96%2012.39,37.53%209,38.5%20C%207.65,38.99%206.68,38.97%206,38%20C%207.35,36.54%209,36%209,36%20z'/%3e%3cpath%20d='M%2015,32%20C%2017.5,34.5%2027.5,34.5%2030,32%20C%2030.5,30.5%2030,30%2030,30%20C%2030,27.5%2027.5,26%2027.5,26%20C%2033,24.5%2033.5,14.5%2022.5,10.5%20C%2011.5,14.5%2012,24.5%2017.5,26%20C%2017.5,26%2015,27.5%2015,30%20C%2015,30%2014.5,30.5%2015,32%20z'/%3e%3cpath%20d='M%2025%208%20A%202.5%202.5%200%201%201%2020,8%20A%202.5%202.5%200%201%201%2025%208%20z'/%3e%3c/g%3e%3cpath%20d='M%2017.5,26%20L%2027.5,26%20M%2015,30%20L%2030,30%20M%2022.5,15.5%20L%2022.5,20.5%20M%2020,18%20L%2025,18'%20style='fill:none;%20stroke:%23000000;%20stroke-linejoin:miter;'/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"d1, white queen\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"d1\" title=\"d1\"><span class=\"coord coord-file\" aria-hidden=\"true\">d<\/span><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='fill:%23ffffff;stroke:%23000000;stroke-width:1.5;stroke-linejoin:round'%3e%3cpath%20d='M%209,26%20C%2017.5,24.5%2030,24.5%2036,26%20L%2038.5,13.5%20L%2031,25%20L%2030.7,10.9%20L%2025.5,24.5%20L%2022.5,10%20L%2019.5,24.5%20L%2014.3,10.9%20L%2014,25%20L%206.5,13.5%20L%209,26%20z'/%3e%3cpath%20d='M%209,26%20C%209,28%2010.5,28%2011.5,30%20C%2012.5,31.5%2012.5,31%2012,33.5%20C%2010.5,34.5%2011,36%2011,36%20C%209.5,37.5%2011,38.5%2011,38.5%20C%2017.5,39.5%2027.5,39.5%2034,38.5%20C%2034,38.5%2035.5,37.5%2034,36%20C%2034,36%2034.5,34.5%2033,33.5%20C%2032.5,31%2032.5,31.5%2033.5,30%20C%2034.5,28%2036,28%2036,26%20C%2027.5,24.5%2017.5,24.5%209,26%20z'/%3e%3cpath%20d='M%2011.5,30%20C%2015,29%2030,29%2033.5,30'%20style='fill:none'/%3e%3cpath%20d='M%2012,33.5%20C%2018,32.5%2027,32.5%2033,33.5'%20style='fill:none'/%3e%3ccircle%20cx='6'%20cy='12'%20r='2'%20/%3e%3ccircle%20cx='14'%20cy='9'%20r='2'%20/%3e%3ccircle%20cx='22.5'%20cy='8'%20r='2'%20/%3e%3ccircle%20cx='31'%20cy='9'%20r='2'%20/%3e%3ccircle%20cx='39'%20cy='12'%20r='2'%20/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"e1, white king\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"e1\" title=\"e1\"><span class=\"coord coord-file\" aria-hidden=\"true\">e<\/span><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20width='45'%20height='45'%3e%3cg%20fill='none'%20fill-rule='evenodd'%20stroke='%23000'%20stroke-linecap='round'%20stroke-linejoin='round'%20stroke-width='1.5'%3e%3cpath%20stroke-linejoin='miter'%20d='M22.5%2011.63V6M20%208h5'/%3e%3cpath%20fill='%23fff'%20stroke-linecap='butt'%20stroke-linejoin='miter'%20d='M22.5%2025s4.5-7.5%203-10.5c0%200-1-2.5-3-2.5s-3%202.5-3%202.5c-1.5%203%203%2010.5%203%2010.5'/%3e%3cpath%20fill='%23fff'%20d='M12.5%2037c5.5%203.5%2014.5%203.5%2020%200v-7s9-4.5%206-10.5c-4-6.5-13.5-3.5-16%204V27v-3.5c-2.5-7.5-12-10.5-16-4-3%206%206%2010.5%206%2010.5v7'/%3e%3cpath%20d='M12.5%2030c5.5-3%2014.5-3%2020%200m-20%203.5c5.5-3%2014.5-3%2020%200m-20%203.5c5.5-3%2014.5-3%2020%200'/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"f1, white bishop\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"f1\" title=\"f1\"><span class=\"coord coord-file\" aria-hidden=\"true\">f<\/span><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:none;%20fill-rule:evenodd;%20fill-opacity:1;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;%20stroke-linejoin:round;%20stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.6)'%3e%3cg%20style='fill:%23ffffff;%20stroke:%23000000;%20stroke-linecap:butt;'%3e%3cpath%20d='M%209,36%20C%2012.39,35.03%2019.11,36.43%2022.5,34%20C%2025.89,36.43%2032.61,35.03%2036,36%20C%2036,36%2037.65,36.54%2039,38%20C%2038.32,38.97%2037.35,38.99%2036,38.5%20C%2032.61,37.53%2025.89,38.96%2022.5,37.5%20C%2019.11,38.96%2012.39,37.53%209,38.5%20C%207.65,38.99%206.68,38.97%206,38%20C%207.35,36.54%209,36%209,36%20z'/%3e%3cpath%20d='M%2015,32%20C%2017.5,34.5%2027.5,34.5%2030,32%20C%2030.5,30.5%2030,30%2030,30%20C%2030,27.5%2027.5,26%2027.5,26%20C%2033,24.5%2033.5,14.5%2022.5,10.5%20C%2011.5,14.5%2012,24.5%2017.5,26%20C%2017.5,26%2015,27.5%2015,30%20C%2015,30%2014.5,30.5%2015,32%20z'/%3e%3cpath%20d='M%2025%208%20A%202.5%202.5%200%201%201%2020,8%20A%202.5%202.5%200%201%201%2025%208%20z'/%3e%3c/g%3e%3cpath%20d='M%2017.5,26%20L%2027.5,26%20M%2015,30%20L%2030,30%20M%2022.5,15.5%20L%2022.5,20.5%20M%2020,18%20L%2025,18'%20style='fill:none;%20stroke:%23000000;%20stroke-linejoin:miter;'/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"g1, white knight\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-dark\" data-square=\"g1\" title=\"g1\"><span class=\"coord coord-file\" aria-hidden=\"true\">g<\/span><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:none;%20fill-opacity:1;%20fill-rule:evenodd;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.3)'%3e%3cpath%20d='M%2022,10%20C%2032.5,11%2038.5,18%2038,39%20L%2015,39%20C%2015,30%2025,32.5%2023,18'%20style='fill:%23ffffff;%20stroke:%23000000;'%20/%3e%3cpath%20d='M%2024,18%20C%2024.38,20.91%2018.45,25.37%2016,27%20C%2013,29%2013.18,31.34%2011,31%20C%209.958,30.06%2012.41,27.96%2011,28%20C%2010,28%2011.19,29.23%2010,30%20C%209,30%205.997,31%206,26%20C%206,24%2012,14%2012,14%20C%2012,14%2013.89,12.1%2014,10.5%20C%2013.27,9.506%2013.5,8.5%2013.5,7.5%20C%2014.5,6.5%2016.5,10%2016.5,10%20L%2018.5,10%20C%2018.5,10%2019.28,8.008%2021,7%20C%2022,7%2022,10%2022,10'%20style='fill:%23ffffff;%20stroke:%23000000;'%20/%3e%3cpath%20d='M%209.5%2025.5%20A%200.5%200.5%200%201%201%208.5,25.5%20A%200.5%200.5%200%201%201%209.5%2025.5%20z'%20style='fill:%23000000;%20stroke:%23000000;'%20/%3e%3cpath%20d='M%2015%2015.5%20A%200.5%201.5%200%201%201%2014,15.5%20A%200.5%201.5%200%201%201%2015%2015.5%20z'%20transform='matrix(0.866,0.5,-0.5,0.866,9.693,-5.173)'%20style='fill:%23000000;%20stroke:%23000000;'%20/%3e%3c/g%3e%3c/svg%3e\"><\/div><div role=\"gridcell\" aria-label=\"h1, white rook\" aria-selected=\"false\" tabindex=\"-1\" class=\"square square-light\" data-square=\"h1\" title=\"h1\"><span class=\"coord coord-file\" aria-hidden=\"true\">h<\/span><img class=\"piece\" alt=\"\" draggable=\"false\" src=\"data:image/svg+xml,%3c?xml%20version='1.0'%20encoding='UTF-8'%20standalone='no'?%3e%3c!DOCTYPE%20svg%20PUBLIC%20'-//W3C//DTD%20SVG%201.1//EN'%20'http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd'%3e%3csvg%20xmlns='http://www.w3.org/2000/svg'%20version='1.1'%20width='45'%20height='45'%3e%3cg%20style='opacity:1;%20fill:%23ffffff;%20fill-opacity:1;%20fill-rule:evenodd;%20stroke:%23000000;%20stroke-width:1.5;%20stroke-linecap:round;stroke-linejoin:round;stroke-miterlimit:4;%20stroke-dasharray:none;%20stroke-opacity:1;'%20transform='translate(0,0.3)'%3e%3cpath%20d='M%209,39%20L%2036,39%20L%2036,36%20L%209,36%20L%209,39%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2012,36%20L%2012,32%20L%2033,32%20L%2033,36%20L%2012,36%20z%20'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2011,14%20L%2011,9%20L%2015,9%20L%2015,11%20L%2020,11%20L%2020,9%20L%2025,9%20L%2025,11%20L%2030,11%20L%2030,9%20L%2034,9%20L%2034,14'%20style='stroke-linecap:butt;'%20/%3e%3cpath%20d='M%2034,14%20L%2031,17%20L%2014,17%20L%2011,14'%20/%3e%3cpath%20d='M%2031,17%20L%2031,29.5%20L%2014,29.5%20L%2014,17'%20style='stroke-linecap:butt;%20stroke-linejoin:miter;'%20/%3e%3cpath%20d='M%2031,29.5%20L%2032.5,32%20L%2012.5,32%20L%2014,29.5'%20/%3e%3cpath%20d='M%2011,14%20L%2034,14'%20style='fill:none;%20stroke:%23000000;%20stroke-linejoin:miter;'%20/%3e%3c/g%3e%3c/svg%3e\"><\/div><\/div><\/div><\/div><\/div><div class=\"player-plate player-plate-active\"><div class=\"player-plate-main\"><span class=\"player-token player-token-w\" aria-hidden=\"true\"><\/span><span class=\"player-name\">Wilhelmina Bartholomew-Featherstonehaugh (you)<\/span><span class=\"player-color\">White<\/span><span class=\"player-badge player-badge-to-move\">To move<\/span><\/div><p class=\"player-captures\"><span class=\"player-captures-label\">Captured by White:<\/span> <span class=\"player-captures-none\">None yet<\/span><\/p><\/div>";</script>
+<script>
+// Sprint 11 layout prototype (#155). Static, invented data; nothing is sent anywhere.
+// It demonstrates layout, order and state handling only. It is not application code.
+(() => {
+  const q = new URLSearchParams(location.search);
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  const ME = 'Wilhelmina Bartholomew-Featherstonehaugh';
+  const MAX = 'Maximilian Fitzgerald-Montgomery the 3rd';
+  const FRIENDS = [
+    { name: 'Harald', meta: '9 games together<span class="meta-long"> · Last shared game 14 Dec 2026</span>' },
+    { name: MAX, meta: '5 games together<span class="meta-long"> · Last shared game 14 Dec 2026</span>' },
+    { name: 'Ingrid', meta: '6 games together<span class="meta-long"> · Last shared game 13 Dec 2026</span>' },
+    { name: 'Øystein', meta: '2 games together<span class="meta-long"> · Last shared game 12 Dec 2026</span>' },
+    { name: 'Evangeline', meta: '2 games together<span class="meta-long"> · Last shared game 10 Dec 2026</span>' },
+    { name: 'Kjartan', meta: '3 games together<span class="meta-long"> · Last shared game 2 Dec 2026</span>' },
+    { name: 'William', meta: 'Connected 30 Nov 2026 · No games yet' },
+  ];
+
+  const SCREENS = {
+    lobby: ['busy', 'new', 'loading', 'partial', 'limit200', 'unresolved'],
+    start: ['step157', 'step163', 'sending', 'unresolved', 'sent'],
+    invite: ['pending', 'fresh', 'unresolved'],
+    chess: ['your-move', 'their-move', 'unconfirmed', 'fischer', 'finished-review', 'legacy-waiting'],
+    yatzy: ['free-pinned', 'free-compact', 'forced', 'watching', 'unconfirmed', 'two-players'],
+  };
+  const S = { screen: q.get('screen') || 'lobby', state: q.get('state') || '', tab: q.get('tab') || 'needs' };
+  if (!SCREENS[S.screen]) S.screen = 'lobby';
+  if (!SCREENS[S.screen].includes(S.state)) S.state = SCREENS[S.screen][0];
+  if (q.get('bare')) document.documentElement.classList.add('bare');
+
+  // ---------- pieces shared by the lobby lists ----------
+  const typeClass = { Chess: 'chess', 'Fischer Random': 'chess960', Yatzy: 'yatzy' };
+  const gameLink = (g) =>
+    `<li><a href="#" data-go="${g.type === 'Yatzy' ? 'yatzy' : 'chess'}" class="game-link${g.mine ? ' game-link-your-turn' : ''}"><span class="game-link-title">with ${esc(g.withWho)}</span><span class="game-link-status">${esc(g.status)}</span><span class="game-link-meta"><span class="game-link-type game-link-type-${typeClass[g.type]}">${g.type}</span>${g.meta ? ' · ' + esc(g.meta) : ''}${g.watch ? ' · <span class="watch-tag">You resigned · watch</span>' : ''}</span></a></li>`;
+  const bounded = (items, render, label, first = 5) => {
+    const shown = items.slice(0, first).map(render).join('');
+    const rest = items.slice(first).map(render).join('');
+    return `<ul class="${label.cls}" aria-label="${label.aria}">${shown}${rest ? `<template>${rest}</template>` : ''}</ul>${rest ? `<p class="more"><button type="button" class="text-button show-all" data-act="more">Show ${items.length - first} more</button></p>` : ''}`;
+  };
+  const incoming = (c) =>
+    `<li class="challenge"><p class="challenge-title">${esc(c.host)} challenges you to ${c.game}</p><p class="challenge-meta">${esc(c.setup)}</p><p class="challenge-meta">${esc(c.ready)} The game starts when everyone has accepted.</p><div class="answer"><div class="button-row"><button type="button" class="button button-primary" data-act="accept">Accept</button><button type="button" class="button" data-act="decline-open">Decline…</button></div></div></li>`;
+  const declineForm = (host) =>
+    `<form class="decline-form"><fieldset><legend>Decline ${esc(host)}’s challenge?</legend><p class="fine-print-inline">${esc(host)} is told that you declined, with your reason if you give one. No game is started and nothing is recorded as a loss.</p><label class="type-option"><input type="radio" name="r" checked> No reason</label><label class="type-option"><input type="radio" name="r"> No time right now, let’s play later</label><label class="decline-text">Your reason, as plain text<input maxlength="200" autocomplete="off" placeholder="(type here, switch tabs, come back: it stays)"></label></fieldset><div class="button-row"><button type="button" class="button button-primary" data-act="noop">Decline</button><button type="button" class="button" data-act="decline-close">Keep it</button></div></form>`;
+  const outgoing = (c) =>
+    `<li class="challenge"><p class="challenge-title">${c.accepted ? `${esc(c.host)}’s ${c.game} challenge` : `Your ${c.game} challenge to ${esc(c.to)}`}</p><p class="challenge-meta">${esc(c.setup)}</p><p class="challenge-meta">${c.accepted ? 'You accepted. ' : ''}${esc(c.ready)} The game starts when everyone has accepted.</p>${c.email ? `<p class="invited-email">You invited <strong class="invited-address">${c.email}</strong>. <span class="muted">Only you see this.</span></p><p class="fine-print-inline">Link: shown here with Copy and Share, as today.</p>` : ''}<div class="button-row"><button type="button" class="button button-quiet" data-act="noop">${c.accepted ? 'Decline after all…' : 'Cancel challenge…'}</button></div></li>`;
+
+  const DATA = {
+    notices: [['William declined your Chess challenge', '“Sorry, travelling all week and my phone is nearly dead. Ask me again on Sunday evening?” It is cancelled for everyone; no game was started.']],
+    incoming: [
+      { host: 'Harald', game: 'Chess', setup: 'You play Black. Harald plays White.', ready: 'Waiting for: you.' },
+      { host: MAX, game: 'Yatzy (Free)', setup: `3 players. Turn order: ${MAX}, you, Ingrid.`, ready: 'Accepted: Ingrid. Waiting for: you.' },
+    ],
+    mine: [
+      { withWho: MAX, status: 'Your move', type: 'Chess', mine: 1 },
+      { withWho: `${MAX}, Harald and Ingrid`, status: 'Your turn', type: 'Yatzy', meta: 'Free · 4 players', mine: 1 },
+      { withWho: 'Harald', status: 'Your move', type: 'Fischer Random', mine: 1 },
+      { withWho: 'Harald', status: 'Your turn', type: 'Yatzy', meta: 'Forced · 2 players', mine: 1 },
+      { withWho: 'Ingrid', status: 'Your move', type: 'Chess', mine: 1 },
+      { withWho: 'Kjartan', status: 'Your move', type: 'Chess', mine: 1 },
+      { withWho: 'a friend you invited by link', status: 'Your move. Your friend can join at any time', type: 'Chess', meta: 'Started before challenges', mine: 1 },
+    ],
+    theirs: [
+      { withWho: 'Øystein', status: 'Øystein’s move', type: 'Chess' },
+      { withWho: 'Evangeline', status: 'Evangeline’s move', type: 'Chess' },
+      { withWho: 'Kjartan', status: 'Kjartan’s move', type: 'Fischer Random' },
+      { withWho: 'William', status: 'William’s move', type: 'Chess' },
+      { withWho: 'Ingrid and Kjartan', status: 'Kjartan’s turn', type: 'Yatzy', meta: 'Free · 3 players', watch: 1 },
+      { withWho: 'a friend you invited by link', status: 'Your move is saved. Waiting for your friend to join', type: 'Chess', meta: 'Started before challenges' },
+    ],
+    outgoing: [
+      { to: 'Øystein', game: 'Fischer Random', setup: 'You play White. Øystein plays Black.', ready: 'Waiting for: Øystein.' },
+      { to: 'Evangeline, Kjartan and William', game: 'Yatzy (Forced)', setup: '4 players. Turn order: you, Evangeline, Kjartan, William.', ready: 'Accepted: Kjartan. Waiting for: Evangeline and William.' },
+      { to: 'a friend, by link', game: 'Chess', setup: 'You play White. Your friend plays Black.', ready: 'Waiting for: whoever opens your link.', email: 'new.friend@example.test' },
+      { accepted: 1, host: 'Ingrid', game: 'Yatzy (Free)', setup: '3 players. Turn order: Ingrid, you, Kjartan.', ready: 'Waiting for: Kjartan.' },
+    ],
+    tallies: [
+      { name: 'Harald', type: 'Chess', w: 3, d: 1, l: 2 },
+      { name: 'Ingrid', type: 'Chess', w: 2, d: 0, l: 2 },
+      { name: MAX, type: 'Chess', w: 1, d: 0, l: 2 },
+      { name: 'Ingrid', type: 'Fischer Random', w: 0, d: 0, l: 1 },
+      { name: 'Harald', type: 'Fischer Random', w: 1, d: 0, l: 0 },
+      { name: 'Øystein', type: 'Chess', w: 1, d: 0, l: 0 },
+      { name: 'Evangeline', type: 'Chess', w: 0, d: 1, l: 0 },
+      { name: 'Kjartan', type: 'Chess', w: 1, d: 0, l: 1 },
+    ],
+    tables: [
+      ['14 Dec 2026', 'Harald', 'Won', 'Harald resigned. You win · Forced'],
+      ['13 Dec 2026', 'Ingrid', 'Won', 'Ingrid resigned. You win · Forced'],
+      ['11 Dec 2026', `${MAX} and Harald`, '2nd', `${MAX} wins with 214 · You scored 198 · Free`],
+      ['9 Dec 2026', 'Harald, Ingrid and Kjartan', 'Shared win', 'You and Ingrid share the win with 201 · You scored 201 · Free'],
+      ['6 Dec 2026', 'Kjartan', '2nd', 'Kjartan wins with 187 · You scored 166 · Forced'],
+      ['2 Dec 2026', 'Harald', 'Won', 'You win with 223 · You scored 223 · Free'],
+      ['30 Nov 2026', 'Ingrid', 'Resigned', 'Ingrid wins by resignation · Forced'],
+    ],
+  };
+
+  // ---------- Your games ----------
+  function lobby() {
+    const st = S.state;
+    const empty = st === 'new';
+    const loading = st === 'loading';
+    const partial = st === 'partial';
+    const d = empty || loading ? { notices: [], incoming: [], mine: [], theirs: [], outgoing: [], tallies: [], tables: [] } : DATA;
+    const inc = partial ? [] : d.incoming;
+    const out = partial ? [] : d.outgoing;
+    const finishedGames = d.tallies.reduce((n, t) => n + t.w + t.d + t.l, 0) + d.tables.length;
+    const count = (n, src) => (loading ? '…' : partial && src ? `${n}+` : String(n));
+    const countWord = (n, src, unit) => (loading ? 'count not known yet' : partial && src ? `at least ${n} ${unit}; challenges could not be loaded` : `${n} ${unit}`);
+    const tabs = [
+      ['needs', 'Needs you', count(inc.length + d.mine.length, 1), countWord(inc.length + d.mine.length, 1, 'games and challenges')],
+      ['waiting', 'Waiting', count(out.length + d.theirs.length, 1), countWord(out.length + d.theirs.length, 1, 'games and challenges')],
+      ['finished', 'Finished', count(finishedGames, 0), countWord(finishedGames, 0, 'games')],
+    ];
+    const needs = loading
+      ? '<p class="muted empty">Loading your games…</p>'
+      : empty
+        ? '<p class="empty">Nothing needs you. You have no games yet: <strong>Invite a friend</strong> to connect, then <strong>Start a game</strong>.</p>'
+        : `${partial ? '<p class="muted">Challenges to answer could not be loaded, so there may be more here than you see.</p>' : ''}<h3 class="list-title">Your turn (${d.mine.length})</h3>${bounded(d.mine, gameLink, { cls: 'game-links', aria: 'Games where it is your turn' })}${inc.length ? `<h3 class="list-title">Challenges to answer (${inc.length})</h3><ul class="challenges" aria-label="Challenges to answer">${inc.map(incoming).join('')}</ul>` : ''}`;
+    const waiting = loading
+      ? '<p class="muted empty">Loading your games…</p>'
+      : empty
+        ? '<p class="muted empty">Nothing is waiting for anyone else.</p>'
+        : `<h3 class="list-title">Their turn (${d.theirs.length})</h3>${bounded(d.theirs, gameLink, { cls: 'game-links', aria: 'Games waiting for someone else' })}${partial ? '<p class="muted">Challenges waiting for others could not be loaded.</p>' : `<h3 class="list-title">Challenges waiting for others (${out.length})</h3>${bounded(out, outgoing, { cls: 'challenges', aria: 'Challenges waiting for others' }, 3)}`}`;
+    const friend = (t) => {
+      const games = t.w + t.d + t.l;
+      const rows = Array.from({ length: games }, (_, i) => `<li><a class="game game-link-plain" href="#" data-go="chess:finished-review"><time>${14 - i} Dec 2026</time><span class="game-players">You played ${i % 2 ? 'Black' : 'White'}</span><span class="game-result${i < t.w ? '' : i < t.w + t.d ? ' game-result-draw' : ' game-result-loss'}">${i < t.w ? 'Won' : i < t.w + t.d ? 'Draw' : 'Lost'}</span><span class="game-ending">${i < t.w ? 'You won by checkmate' : i < t.w + t.d ? 'Draw by stalemate' : esc(t.name) + ' won by resignation'} · ${22 + i * 7} moves</span></a></li>`).join('');
+      return `<details class="finished-friend"><summary><span class="ff-name">${t.type === 'Chess' ? '' : t.type + ' '}with ${esc(t.name)}</span><span class="ff-tally">You ${t.w} · Draws ${t.d} · ${esc(t.name)} ${t.l}</span></summary><ol class="games" aria-label="Finished ${t.type} games with ${esc(t.name)}">${rows}</ol></details>`;
+    };
+    const table = (r) => `<li><a class="game game-link-plain" href="#" data-go="yatzy"><time>${r[0]}</time><span class="game-players">With ${esc(r[1])}</span><span class="game-result${r[2] === 'Won' || r[2] === 'Shared win' ? '' : ' game-result-loss'}">${r[2]}</span><span class="game-ending">${esc(r[3])}</span></a></li>`;
+    const finished = loading
+      ? '<p class="muted empty">Loading your finished games…</p>'
+      : empty
+        ? '<p class="muted empty">Finished games will be kept here.</p>'
+        : `<h3 class="list-title">Chess and Fischer Random, by friend</h3><p class="fine-print-inline">Each friend and game keeps its own tally. Open one to see its games.</p>${d.tallies.slice(0, 6).map(friend).join('')}<div class="more-holder"><template>${d.tallies.slice(6).map(friend).join('')}</template><p class="more"><button type="button" class="text-button show-all" data-act="more-friends">Show ${d.tallies.length - 6} more</button></p></div><h3 class="list-title">Yatzy tables (${d.tables.length})</h3>${bounded(d.tables, table, { cls: 'games', aria: 'Finished Yatzy tables' })}`;
+    const panels = { needs, waiting, finished };
+    return `<div class="page">
+      <section class="card yg" id="yg" aria-labelledby="yg-title">
+        <div class="yg-head">
+          <h2 id="yg-title">Your games</h2>
+          <div class="yg-actions">
+            <button type="button" class="button button-primary" data-act="open" data-panel="start" id="open-start">Start a game</button>
+            <button type="button" class="button" data-act="open" data-panel="invite" id="open-invite">Invite a friend</button>
+          </div>
+          <button type="button" class="text-button yg-paste" data-act="open" data-panel="invite" data-focus="paste" id="open-paste">Got an invitation link?</button>
+        </div>
+        ${st === 'unresolved' ? `<div class="banner banner-error pending-strip" role="alert"><p>Your Chess challenge to Harald couldn’t be confirmed. It may or may not have been sent.</p><button type="button" class="button" data-act="open" data-panel="start" data-state="unresolved">Open it</button></div>` : ''}
+        ${partial ? `<div class="banner banner-warning" role="alert"><p>Couldn’t load your challenges. Your games are shown; challenges and their counts are missing. <button type="button" class="text-button" data-act="noop">Try again</button></p></div>` : ''}
+        ${st === 'limit200' ? `<div class="banner banner-warning" role="status"><p>These are your 200 most recently active games. Older games, also ones still going, may be missing from the lists and counts below.</p></div>` : ''}
+        ${d.notices.length ? `<ul class="notices" aria-label="News about your challenges">${d.notices.map((n) => `<li class="banner notice notice-compact"><details><summary>${esc(n[0])}</summary><p>${esc(n[1])}</p></details><button type="button" class="button button-quiet" data-act="dismiss">Dismiss</button></li>`).join('')}</ul>` : ''}
+        <div class="tabs" role="tablist" aria-label="Your games">
+          ${tabs.map(([id, label, n, words]) => `<button type="button" role="tab" class="tab${id === 'needs' && /^[1-9]/.test(n) ? ' tab-attention' : ''}" id="tab-${id}" aria-controls="panel-${id}" aria-selected="${S.tab === id}" tabindex="${S.tab === id ? 0 : -1}" data-tab="${id}"><span class="tab-label">${label}</span><span class="tab-count" aria-hidden="true">${n}</span><span class="visually-hidden">, ${words}</span></button>`).join('')}
+        </div>
+        ${tabs.map(([id]) => `<div class="tabpanel" role="tabpanel" id="panel-${id}" aria-labelledby="tab-${id}" tabindex="0"${S.tab === id ? '' : ' hidden'}>${panels[id]}</div>`).join('')}
+      </section>
+      <div id="focus-holder"></div>
+    </div>`;
+  }
+
+  // ---------- Start a game (focused view) ----------
+  const start = { game: '', family: '', variant: '', who: '', guests: [], mode: 'forced' };
+  function startView(state) {
+    const s163 = state === 'step163';
+    const locked = state === 'sending' || state === 'unresolved';
+    if (locked || state === 'sent') Object.assign(start, { game: 'chess', family: 'chess', variant: 'chess', who: 'Harald' });
+    const game = s163 ? (start.family === 'yatzy' ? 'yatzy' : start.variant) : start.game;
+    const yatzy = game === 'yatzy';
+    const choice = (name, value, checked, title, meta, desc) => `<label class="choice"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}${locked ? ' disabled' : ''}><span class="choice-text"><span class="choice-title">${title}</span><span class="choice-meta">${meta}</span><span class="choice-desc">${desc}</span></span></label>`;
+    const gamePick = s163
+      ? `<fieldset class="choice-cards"><legend>1. Game</legend>${choice('family', 'chess', start.family === 'chess', 'Chess', '2 players', 'Standard or Fischer Random.')}${choice('family', 'yatzy', start.family === 'yatzy', 'Yatzy', '2 to 4 players', 'The server throws the dice.')}</fieldset>
+         ${start.family === 'chess' ? `<fieldset class="choice-cards"><legend>2. Variant</legend>${choice('variant', 'chess', start.variant === 'chess', 'Standard', 'The usual start', 'Classic chess.')}${choice('variant', 'chess960', start.variant === 'chess960', 'Fischer Random', 'Shuffled back row', 'Also called Chess960. Same rules, a new start each game.')}</fieldset>` : ''}
+         ${start.family === 'yatzy' ? `<fieldset class="choice-cards"><legend>2. Order</legend>${choice('mode', 'forced', start.mode === 'forced', 'Forced', 'Top to bottom', 'Fill the card one row after another.')}${choice('mode', 'free', start.mode === 'free', 'Free', 'Any empty row', 'Score any empty row you like.')}</fieldset>` : ''}`
+      : `<fieldset class="choice-cards"><legend>1. Game</legend>${choice('game', 'chess', start.game === 'chess', 'Chess', '2 players', 'Classic chess.')}${choice('game', 'chess960', start.game === 'chess960', 'Fischer Random', '2 players', 'Chess960: a shuffled back row.')}${choice('game', 'yatzy', start.game === 'yatzy', 'Yatzy', '2 to 4 players', 'Forced or Free order.')}</fieldset>
+         ${yatzy ? `<fieldset class="type-picker mode-picker"><legend>Order</legend><label class="type-option"><input type="radio" name="mode" value="forced"${start.mode === 'forced' ? ' checked' : ''}> Forced</label><label class="type-option"><input type="radio" name="mode" value="free"${start.mode === 'free' ? ' checked' : ''}> Free</label></fieldset>` : ''}`;
+    const step = s163 ? 3 : 2;
+    const friends = FRIENDS.filter((f) => !yatzy || !f.meta.includes('No games yet'));
+    const row = (f) => {
+      const place = start.guests.indexOf(f.name);
+      const on = yatzy ? place >= 0 : start.who === f.name;
+      return `<div class="opponent-row"><label class="opponent-option"><input type="${yatzy ? 'checkbox' : 'radio'}" name="who" value="${esc(f.name)}"${on ? ' checked' : ''}${locked || (yatzy && place < 0 && start.guests.length >= 3) ? ' disabled' : ''}><span class="opponent-text"><span class="opponent-name">${esc(f.name)}</span><span class="opponent-meta">${yatzy && place >= 0 ? 'Plays ' + ['second', 'third', 'fourth'][place] : f.meta}</span></span></label><button type="button" class="button button-quiet opponent-details" data-act="noop">Details</button></div>`;
+    };
+    const who = !game
+      ? `<p class="muted">Choose a game first.</p>`
+      : `<fieldset class="opponent-picker"><legend>${yatzy ? 'Players (pick 1 to 3, in playing order)' : 'Play with'}</legend>${friends.slice(0, 5).map(row).join('')}<button type="button" class="text-button show-all" data-act="noop">Show all ${friends.length}</button>${yatzy ? '' : `<div class="opponent-row"><label class="opponent-option opponent-option-new"><input type="radio" name="who" value="@new"${start.who === '@new' ? ' checked' : ''}${locked ? ' disabled' : ''}><span class="opponent-text"><span class="opponent-name">Someone new, by a link you send</span></span></label></div>${start.who === '@new' ? `<label>Your friend’s email<input type="email" autocomplete="off" placeholder="friend@example.com"></label><p class="fine-print-inline">The email is not sent anything; you send the link yourself. Only you see the address.</p>` : ''}`}</fieldset>`;
+    const chosen = yatzy ? start.guests : start.who && start.who !== '@new' ? [start.who] : start.who === '@new' ? ['a friend, by link'] : [];
+    const label = { chess: 'Chess', chess960: 'Fischer Random', yatzy: `Yatzy (${start.mode === 'free' ? 'Free' : 'Forced'})` }[game];
+    const summary = !game || !chosen.length ? '' : yatzy ? `${label}. Turn order: you, ${chosen.map(esc).join(', ')}. The table starts when ${chosen.length === 1 ? esc(chosen[0]) + ' has' : 'all of them have'} accepted.` : `${label} with ${esc(chosen[0])}. You play White. It starts when ${chosen[0].startsWith('a friend') ? 'your friend' : esc(chosen[0])} has accepted.`;
+    const sent = state === 'sent';
+    return `<section class="card focus-view" aria-labelledby="focus-title">
+      <div class="focus-head"><h2 id="focus-title" tabindex="-1">Start a game</h2><button type="button" class="button button-quiet" data-act="close"${state === 'sending' ? ' disabled' : ''}>← Your games</button></div>
+      ${state === 'sending' ? `<p class="fine-print-inline">Sending. Closing is held until the answer arrives; if you leave with Back, the result is still kept.</p>` : ''}
+      ${state === 'unresolved' ? `<div class="banner banner-error" role="alert"><p>Couldn’t confirm whether the challenge was sent: the game server didn’t answer. Trying again is safe; it won’t send a second one.</p><div class="button-row"><button type="button" class="button button-primary" data-act="resolve">Try again</button><button type="button" class="button" data-act="discard">Discard…</button></div></div><p class="fine-print-inline">To send something different, try again or discard this one first.</p>` : ''}
+      ${sent ? `<p class="banner flash" role="status">Challenge sent to Harald. It is under <strong>Waiting</strong> until Harald accepts.</p><div class="button-row"><button type="button" class="button button-primary" data-act="close">Back to Your games</button><button type="button" class="button" data-act="again">Start another</button></div>` : `<form class="form${locked ? ' locked' : ''}" id="start-form">
+        ${gamePick}
+        <h3 class="step-title">${step}. Who</h3>
+        ${who}
+        ${summary ? `<p class="summary-line">${summary}</p>` : ''}
+        <button type="button" class="button button-primary" data-act="send"${summary && !locked ? '' : ' disabled'}>${state === 'sending' ? 'Sending…' : yatzy ? 'Send Yatzy challenge' : 'Send challenge'}</button>
+      </form>`}
+      <p class="page-footnote"><a href="#" data-act="noop">Play on one device</a> is separate: a board for two people at this screen, no challenge.</p>
+    </section>`;
+  }
+
+  // ---------- Invite a friend (focused view) ----------
+  function inviteView(state) {
+    const fresh = state === 'fresh';
+    return `<section class="card focus-view invite-friend" aria-labelledby="focus-title">
+      <div class="focus-head"><h2 id="focus-title" tabindex="-1">Invite a friend</h2><button type="button" class="button button-quiet" data-act="close">← Your games</button></div>
+      <p>Get a link to send to a friend, without choosing a game first. When they accept, you find each other under <strong>Play with</strong>. One link is for one friend and works for 30 days.</p>
+      ${state === 'unresolved' ? `<div class="banner banner-error" role="alert"><p>Couldn’t confirm whether the invitation was created: the game server didn’t answer. Trying again is safe; it won’t create a second invitation.</p></div>` : ''}
+      ${fresh ? `<div class="invite"><p><strong>Your new link.</strong> It stays here if you close this view and open it again, until you reload the page. After that it can’t be shown again, only replaced.</p><label>Invitation link<input readonly value="https://friendlygames.example/#/friend/8Jq2…x7Lw"></label><div class="button-row"><button type="button" class="button button-primary" data-act="noop">Copy link</button><button type="button" class="button" data-act="noop">Share…</button></div></div>` : ''}
+      <button type="button" class="button${fresh ? '' : ' button-primary'}" data-act="fresh">${state === 'unresolved' ? 'Try again' : fresh ? 'Create another invitation' : 'Create an invitation link'}</button>
+      <h3 class="step-title">Waiting to be accepted (${fresh ? 3 : 2} of 20)</h3>
+      <p class="fine-print-inline">If you’ve lost a link, replace it: you get a new link, valid for 30 days, and the old one stops working.</p>
+      <ul class="pending-invitations">${(fresh ? [['14 Dec 2026', '13 Jan 2027']] : []).concat([['9 Dec 2026', '8 Jan 2027'], ['28 Nov 2026', '28 Dec 2026']]).map((p, i) => `<li><span class="pending-dates"><span class="pending-created">${i + 1}. Created ${p[0]}</span><span class="pending-expires">Expires ${p[1]}</span></span><button type="button" class="button button-quiet" data-act="noop">Replace link…</button></li>`).join('')}</ul>
+      <h3 class="step-title" id="paste-title">Got an invitation link?</h3>
+      <form class="form form-inline"><label>Paste an invitation link<input id="paste" autocomplete="off" spellcheck="false"></label><button type="button" class="button" data-act="noop">Join</button></form>
+    </section>`;
+  }
+
+  // ---------- Chess ----------
+  function chess() {
+    const st = S.state;
+    const fischer = st === 'fischer';
+    const finished = st === 'finished-review';
+    const waiting = st === 'legacy-waiting';
+    const status = { 'your-move': 'Your move', 'their-move': `${MAX}’s move`, unconfirmed: 'Your move', fischer: 'Your move', 'finished-review': 'Checkmate. You win', 'legacy-waiting': 'Your move. Your friend can join at any time' }[st];
+    const moves = finished ? 31 : st === 'their-move' ? 13 : waiting ? 0 : 12;
+    const under = [
+      st === 'unconfirmed' ? `<div class="banner banner-error" role="alert"><p>Couldn’t confirm your move (Nf3): the game server didn’t answer. Trying again is safe; it is not played twice.</p><div class="button-row"><button type="button" class="button button-primary" data-act="noop">Retry</button><button type="button" class="button" data-act="noop">Cancel</button></div></div>` : '',
+      fischer ? `<div class="button-row"><button type="button" class="button" data-act="noop">Castle kingside</button><button type="button" class="button" disabled>Castle queenside</button></div>` : '',
+      finished ? `<div class="review" role="group" aria-label="Review the game"><div class="button-row"><button type="button" class="button" aria-label="Start position">⏮</button><button type="button" class="button" aria-label="Previous move">◀</button><button type="button" class="button" aria-label="Next move">▶</button><button type="button" class="button" aria-label="Final position">⏭</button></div><p class="review-position"><span class="review-tag">Reviewing</span> After move 12 (White) · <button type="button" class="text-button" data-act="noop">Back to the final position</button></p></div><button type="button" class="button button-primary" data-act="noop">Play again (you take Black)</button>` : '',
+      waiting ? `<div class="invite"><p>Nobody has joined yet. Send your friend this link; it works for the first person who opens it.</p><div class="button-row"><button type="button" class="button button-primary" data-act="noop">Copy link</button><button type="button" class="button" data-act="noop">Share…</button></div></div>` : '',
+    ].join('');
+    const moveItems = Array.from({ length: Math.ceil(moves / 2) }, (_, i) => `<li>${['e4 e5', 'Nf3 Nc6', 'Bb5 a6', 'Ba4 Nf6', 'O-O Be7', 'Re1 b5', 'Bb3 d6'][i % 7]}</li>`).join('');
+    return `<div class="play-strip"><p class="game-type game-type-${fischer ? 'chess960' : 'chess'}">${fischer ? 'Fischer Random (Chess960)' : 'Chess'}</p><p class="game-status game-status-${finished ? 'checkmate' : 'playing'}" role="status">${esc(status)}</p></div>
+      <section class="table" aria-label="Chess: you vs ${esc(MAX)}">
+        ${window.PROTO_BOARD.replace(/__OPP__/g, esc(waiting ? 'Waiting for your friend' : MAX))}
+      </section>
+      <div class="under-board">${under}</div>
+      <section class="game-panel side" aria-label="More about this game">
+        <details${matchMedia('(min-width: 960px)').matches || finished ? ' open' : ''}><summary>Moves (${moves})</summary><div class="side-body">${moves ? `<ol class="movelist">${moveItems}</ol>${finished ? '<p class="fine-print-inline">Choose a move to review that position.</p>' : ''}` : '<p class="moves-empty">No moves yet. White starts.</p>'}</div></details>
+        <details><summary>Game</summary><div class="side-body">${finished ? '<p class="finished-date">Finished 14 December 2026</p><button type="button" class="button button-quiet" data-act="noop">Delete this game…</button>' : waiting ? `<p class="invited-email">You invited <strong class="invited-address">new.friend@example.test</strong>. <span class="muted">Only you see this.</span></p><button type="button" class="button button-quiet" data-act="noop">Cancel invitation…</button>` : '<button type="button" class="button" data-act="noop">Resign…</button>'}</div></details>
+        ${fischer ? `<details><summary>About Fischer Random</summary><div class="side-body"><p>The back row is shuffled at the start; everything else is chess. Castling ends on the usual squares and is done with the buttons under the board.</p></div></details>` : ''}
+        <p class="page-footnote"><a href="#" data-go="lobby">← Your games</a></p>
+      </section>`;
+  }
+
+  // ---------- Yatzy ----------
+  const ROWS = [['ones', 'Ones'], ['twos', 'Twos'], ['threes', 'Threes'], ['fours', 'Fours'], ['fives', 'Fives'], ['sixes', 'Sixes'], ['pair', 'One pair'], ['twopairs', 'Two pairs'], ['three', 'Three of a kind'], ['four', 'Four of a kind'], ['small', 'Small straight'], ['large', 'Large straight'], ['house', 'Full house'], ['chance', 'Chance'], ['yatzy', 'Yatzy']];
+  const PIPS = { 1: [[50, 50]], 2: [[28, 28], [72, 72]], 3: [[28, 28], [50, 50], [72, 72]], 4: [[28, 28], [72, 28], [28, 72], [72, 72]], 5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]], 6: [[28, 28], [72, 28], [28, 50], [72, 50], [28, 72], [72, 72]] };
+  const face = (v, cls = 'die-face') => `<svg class="${cls}" viewBox="0 0 100 100" aria-hidden="true"><rect x="4" y="4" width="92" height="92" rx="18"></rect>${(PIPS[v] || []).map(([x, y]) => `<circle cx="${x}" cy="${y}" r="9"></circle>`).join('')}</svg>`;
+  function points(row, dice) {
+    const n = [0, 0, 0, 0, 0, 0, 0];
+    dice.forEach((d) => n[d]++);
+    const sum = dice.reduce((a, b) => a + b, 0);
+    const kind = (k) => { for (let v = 6; v >= 1; v--) if (n[v] >= k) return v * k; return 0; };
+    const up = ['ones', 'twos', 'threes', 'fours', 'fives', 'sixes'].indexOf(row);
+    if (up >= 0) return n[up + 1] * (up + 1);
+    if (row === 'pair') return kind(2);
+    if (row === 'twopairs') { const p = [6, 5, 4, 3, 2, 1].filter((v) => n[v] >= 2); return p.length >= 2 ? p[0] * 2 + p[1] * 2 : 0; }
+    if (row === 'three') return kind(3);
+    if (row === 'four') return kind(4);
+    if (row === 'small') return [1, 2, 3, 4, 5].every((v) => n[v] === 1) ? 15 : 0;
+    if (row === 'large') return [2, 3, 4, 5, 6].every((v) => n[v] === 1) ? 20 : 0;
+    if (row === 'house') return n.includes(3) && n.includes(2) ? sum : 0;
+    if (row === 'chance') return sum;
+    return n.includes(5) ? 50 : 0;
+  }
+  let Y;
+  function resetY() {
+    const st = S.state;
+    const two = st === 'two-players';
+    const forced = st === 'forced' || two;
+    const others = two ? ['Harald'] : [MAX, 'Harald', 'Ingrid'];
+    Y = {
+      forced,
+      layout: st === 'free-compact' ? 'compact' : forced ? 'forced' : 'pinned',
+      watching: st === 'watching',
+      unconfirmed: st === 'unconfirmed',
+      names: others,
+      mine: forced ? { ones: 3, twos: 6, threes: 9 } : { fives: 15, pair: 12 },
+      theirs: others.map((_, i) => (forced ? { ones: 2 + i, twos: 4 + 2 * i, threes: 6 } : [{ sixes: 18, chance: 22, three: 12 }, { ones: 3, house: 23 }, { fours: 12, small: 15, pair: 10 }][i])),
+      dice: st === 'watching' ? [2, 2, 5, 6, 6] : [5, 1, 5, 4, 5],
+      kept: st === 'watching' ? [3, 4] : [],
+      throws: 1,
+      picked: null,
+    };
+  }
+  const openRows = () => ROWS.filter(([k]) => Y.mine[k] === undefined).map(([k]) => k);
+  function yatzy() {
+    const myTurn = !Y.watching;
+    const open = openRows();
+    const row = !myTurn ? null : Y.forced ? open[0] : Y.picked;
+    const label = (k) => ROWS.find((r) => r[0] === k)[1];
+    const left = 3 - Y.throws;
+    const throwLabel = Y.kept.length === 0 ? 'Throw all five again' : `Keep ${Y.kept.length}, throw ${5 - Y.kept.length}`;
+    const throwBtn = `<button type="button" class="button${row ? '' : ' button-primary'}" data-act="throw"${left <= 0 || Y.kept.length === 5 || Y.unconfirmed ? ' disabled' : ''}>${left <= 0 ? 'No throws left' : throwLabel}</button>`;
+    const scoreBtn = row ? `<button type="button" class="button button-primary" data-act="score"${Y.unconfirmed ? ' disabled' : ''}>Score ${points(row, Y.dice)} in ${label(row)}</button>` : `<button type="button" class="button" disabled>Pick a row to score</button>`;
+    const note = !myTurn ? '' : row ? `${left > 0 ? `Scoring now banks ${left} ${left === 1 ? 'throw' : 'throws'} for later.` : 'Banks no throws.'}${Y.forced ? ' Forced order: this is your next row.' : ''}` : 'Pick an empty row on your card. Each shows what these dice would give.';
+    const tray = `<div class="dice-tray" id="tray" role="group" aria-label="${myTurn ? 'Your dice' : esc(Y.names[0]) + '’s dice'}">${Y.dice.map((v, i) => `<button type="button" class="die${Y.kept.includes(i) ? ' die-kept' : ''}" aria-pressed="${Y.kept.includes(i)}" aria-label="Die ${i + 1}: ${v}" data-act="keep" data-i="${i}"${myTurn && !Y.unconfirmed ? '' : ' disabled'}>${face(v)}<span class="die-state">${Y.kept.includes(i) ? 'Kept' : myTurn ? 'Keep' : ''}</span></button>`).join('')}</div>`;
+    const status = Y.unconfirmed ? 'Throwing…' : myTurn ? 'Your turn: keep dice and throw again, or score' : `${Y.names[0]}’s turn`;
+    const banner = Y.unconfirmed ? `<div class="banner banner-error" role="alert"><p>Couldn’t confirm your throw: the game server didn’t answer. Trying again is safe; the dice are not thrown twice and no banked throw is spent twice.</p><div class="button-row"><button type="button" class="button button-primary" data-act="noop">Retry</button><button type="button" class="button" data-act="noop">Cancel</button></div></div>` : '';
+    const inlineActions = myTurn ? `<div class="turn-actions">${throwBtn}${scoreBtn}</div><p class="turn-note">${note}</p>` : '';
+    const cols = [{ name: 'You', me: 1, card: Y.mine }].concat(Y.names.map((n, i) => ({ name: n, card: Y.theirs[i] })));
+    const cur = myTurn ? 0 : 1;
+    const cls = (i) => `${cols[i].me ? 'scorecard-me' : ''}${i === cur ? ' scorecard-current' : ''}`;
+    const sumOf = (card, keys) => keys.reduce((a, k) => a + (card[k] || 0), 0);
+    const upper = ROWS.slice(0, 6).map((r) => r[0]);
+    const all = ROWS.map((r) => r[0]);
+    const tr = ([k, name]) => `<tr class="${row === k ? 'scorecard-chosen' : ''}${Y.forced && myTurn && open[0] === k ? ' next-row' : ''}"><th scope="row">${name}</th>${cols.map((c, i) => {
+      if (c.card[k] !== undefined) return `<td class="${cls(i)}">${c.card[k]}</td>`;
+      if (!c.me || !myTurn || !open.includes(k)) return `<td class="${cls(i)}"></td>`;
+      const p = points(k, Y.dice);
+      return `<td class="${cls(i)} scorecard-open">${Y.forced ? (open[0] === k ? `<span class="scorecard-preview">${p}</span>` : '') : `<button type="button" class="scorecard-pick" aria-pressed="${row === k}" aria-label="${name}: would score ${p}" data-act="pick" data-row="${k}">${p}</button>`}</td>`;
+    }).join('')}</tr>`;
+    const sumRow = (name, fn, strong) => `<tr class="scorecard-sum${strong ? ' scorecard-total' : ''}"><th scope="row">${name}</th>${cols.map((c, i) => `<td class="${cls(i)}">${fn(c.card)}</td>`).join('')}</tr>`;
+    const card = `<table class="scorecard scorecard-${cols.length}"><caption>${Y.forced ? 'Scorecard, filled top to bottom' : 'Scorecard'}</caption><thead><tr><th scope="col">Row</th>${cols.map((c, i) => `<th scope="col" class="${cls(i)}" title="${esc(c.name)}"><span class="scorecard-name">${esc(c.name)}</span></th>`).join('')}</tr></thead><tbody>${ROWS.slice(0, 6).map(tr).join('')}${sumRow('Sum', (c) => sumOf(c, upper))}${sumRow('Bonus (at 63)', (c) => (sumOf(c, upper) >= 63 ? 50 : 0))}${ROWS.slice(6).map(tr).join('')}</tbody><tfoot>${sumRow('Total', (c) => sumOf(c, all), 1)}${sumRow('Banked throws', () => 0)}</tfoot></table>`;
+    const pinned = Y.layout === 'pinned' && myTurn;
+    // The pinned bar has less room: short labels, with the row and what it banks on the line below.
+    const barThrow = `<button type="button" class="button${row ? '' : ' button-primary'}" data-act="throw"${left <= 0 || Y.kept.length === 5 ? ' disabled' : ''}>${left <= 0 ? 'No throws left' : Y.kept.length ? `Keep ${Y.kept.length}, throw ${5 - Y.kept.length}` : 'Throw again'}</button>`;
+    const barScore = row ? `<button type="button" class="button button-primary" data-act="score">Score ${points(row, Y.dice)}</button>` : `<button type="button" class="button" disabled>Pick a row</button>`;
+    const barNote = row ? `${label(row)} · ${left > 0 ? `banks ${left} ${left === 1 ? 'throw' : 'throws'}` : 'banks no throws'}` : 'Tap a number on your card to choose a row.';
+    const bar = pinned ? `<div class="turn-bar" id="turn-bar"><div class="mini-dice" role="group" aria-label="Your dice">${Y.dice.map((v, i) => `<button type="button" class="mini-die" aria-pressed="${Y.kept.includes(i)}" aria-label="Die ${i + 1}: ${v}" data-act="keep" data-i="${i}">${face(v, '')}<span>${Y.kept.includes(i) ? 'Kept' : 'Keep'}</span></button>`).join('')}</div><div class="turn-actions">${barThrow}${barScore}</div><p class="turn-note">${barNote}</p></div>` : '';
+    const stickyScore = Y.layout === 'compact' && myTurn ? `<div class="score-bar">${row ? `<button type="button" class="button button-primary" data-act="score">Score ${points(row, Y.dice)} in ${label(row)}</button>` : ''}<p class="score-bar-note">${note}</p></div>` : '';
+    return `<section class="table yatzy-table${Y.layout === 'compact' ? ' compact' : ''}" aria-label="Yatzy">
+        <div class="yatzy-head"><p class="yatzy-mode">Yatzy · ${Y.forced ? 'Forced' : 'Free'}</p><p class="yatzy-status" role="status">${esc(status)}</p></div>
+        ${tray}
+        <p class="throw-info">${myTurn ? `Throw ${Y.throws} of 3 · You have 0 banked throws.` : `Throw 2 of 3 · ${esc(Y.names[0])} kept two dice.`}</p>
+        ${banner}
+        ${Y.layout === 'forced' ? inlineActions : Y.layout === 'compact' && myTurn ? `<div class="turn-actions"><span class="wide">${throwBtn.replace('class="button', 'style="width:100%" class="button')}</span></div>` : ''}
+        ${pinned ? `<div class="desk-actions">${inlineActions}</div>` : ''}
+        ${Y.watching ? `<p class="proto-only">Prototype: <button type="button" data-act="myturn">skip to my next turn</button></p>` : ''}
+      </section>
+      <section class="game-panel yatzy-panel side" aria-label="Scorecard">
+        ${card}
+        ${bar}${stickyScore}
+        <details><summary>Table</summary><div class="side-body"><button type="button" class="button button-quiet" data-act="noop">Resign from this table…</button></div></details>
+        <details class="about-type"><summary>How this Yatzy works</summary><div class="side-body"><p>${Y.forced ? 'Forced: fill the card from the top, one row after another.' : 'Free: score any empty row you like.'} Throws you do not use are banked for later turns.</p></div></details>
+        <p class="page-footnote"><a href="#" data-go="lobby">← Your games</a></p>
+      </section>`;
+  }
+  function watchTray() {
+    const tray = $('#tray');
+    const bar = $('#turn-bar');
+    if (!tray || !bar || !('IntersectionObserver' in window)) return;
+    new IntersectionObserver(([e]) => bar.classList.toggle('with-dice', !e.isIntersecting), { threshold: 0.35 }).observe(tray);
+  }
+
+  // ---------- shell ----------
+  const main = $('#proto-main');
+  let opener = null;
+  function render() {
+    main.className = S.screen === 'chess' || S.screen === 'yatzy' ? 'layout' : 'layout layout-single';
+    if (S.screen === 'lobby') main.innerHTML = lobby();
+    else if (S.screen === 'start' || S.screen === 'invite') {
+      main.innerHTML = lobby.call(null, (S._keep = S.state, S.state = 'busy'));
+      S.state = S._keep;
+      openPanel(S.screen, S.state, false);
+    } else if (S.screen === 'chess') main.innerHTML = chess();
+    else { resetY(); main.innerHTML = yatzy(); watchTray(); }
+    $('#p-screen').value = S.screen;
+    $('#p-state').innerHTML = SCREENS[S.screen].map((s) => `<option${s === S.state ? ' selected' : ''}>${s}</option>`).join('');
+    window.scrollTo(0, 0);
+  }
+  function openPanel(kind, state, focus = true) {
+    S.panel = { kind, state };
+    $('#yg').hidden = true; // The lists stay in the page, with their drafts, and are only hidden.
+    $('#focus-holder').innerHTML = kind === 'start' ? startView(state) : inviteView(state);
+    if (focus) $('#focus-title').focus();
+  }
+  function closePanel() {
+    S.panel = null;
+    $('#focus-holder').innerHTML = '';
+    $('#yg').hidden = false;
+    (opener && document.contains(opener) ? opener : $('#open-start')).focus();
+  }
+  function selectTab(id, focus) {
+    S.tab = id;
+    $$('[role=tab]').forEach((t) => { const on = t.dataset.tab === id; t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; if (on && focus) t.focus(); });
+    $$('[role=tabpanel]').forEach((p) => (p.hidden = p.id !== `panel-${id}`));
+  }
+  function rerenderY() { const y = window.scrollY; main.innerHTML = yatzy(); watchTray(); window.scrollTo(0, y); }
+
+  document.addEventListener('click', (e) => {
+    const go = e.target.closest('[data-go]');
+    if (go) { e.preventDefault(); const [screen, state] = go.dataset.go.split(':'); S.screen = screen; S.state = state || SCREENS[screen][0]; return render(); }
+    const tab = e.target.closest('[role=tab]');
+    if (tab) return selectTab(tab.dataset.tab);
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.dataset.act;
+    if (el.tagName === 'A') e.preventDefault();
+    if (act === 'open') { opener = el; openPanel(el.dataset.panel, el.dataset.state || (el.dataset.panel === 'start' ? 'step157' : 'pending')); if (el.dataset.focus) $('#paste').focus(); }
+    else if (act === 'close') closePanel();
+    else if (act === 'more') { const ul = el.closest('p').previousElementSibling; ul.append($('template', ul).content); el.closest('p').remove(); }
+    else if (act === 'more-friends') { const h = el.closest('.more-holder'); h.before($('template', h).content); h.remove(); }
+    else if (act === 'dismiss') el.closest('li').remove();
+    else if (act === 'decline-open') { const a = el.closest('.answer'); a.dataset.saved = a.innerHTML; a.innerHTML = declineForm(el.closest('.challenge').querySelector('.challenge-title').textContent.split(' challenges')[0]); }
+    else if (act === 'decline-close') { const a = el.closest('.answer'); a.innerHTML = a.dataset.saved; }
+    else if (act === 'accept') el.closest('li').innerHTML = '<p class="banner flash" role="status">Accepted. In the app the game opens when you were the last to accept; otherwise it moves to Waiting.</p>';
+    else if (act === 'send') openPanel('start', 'sent');
+    else if (act === 'resolve') openPanel('start', 'sent');
+    else if (act === 'discard') { if (el.dataset.sure) { Object.assign(start, { game: '', family: '', variant: '', who: '', guests: [] }); openPanel('start', 'step157'); } else { el.dataset.sure = 1; el.textContent = 'Discard it'; el.closest('.banner').querySelector('p').textContent = 'Discard this challenge? It may still have been sent: if it was, it appears under Waiting, where you can cancel it. Discarding only stops this view from trying again.'; } }
+    else if (act === 'again') { Object.assign(start, { game: '', family: '', variant: '', who: '', guests: [] }); openPanel('start', 'step157'); }
+    else if (act === 'fresh') openPanel('invite', 'fresh');
+    else if (act === 'keep') { const i = +el.dataset.i; Y.kept = Y.kept.includes(i) ? Y.kept.filter((k) => k !== i) : [...Y.kept, i]; rerenderY(); }
+    else if (act === 'throw') { Y.dice = Y.dice.map((v, i) => (Y.kept.includes(i) ? v : 1 + Math.floor(Math.random() * 6))); Y.throws++; if (Y.picked && !openRows().includes(Y.picked)) Y.picked = null; rerenderY(); }
+    else if (act === 'pick') { Y.picked = el.dataset.row; rerenderY(); }
+    else if (act === 'score') { const open = openRows(); const k = Y.forced ? open[0] : Y.picked; Y.mine[k] = points(k, Y.dice); Y.watching = true; Y.picked = null; Y.kept = [3, 4]; Y.dice = [2, 2, 5, 6, 6]; rerenderY(); }
+    else if (act === 'myturn') { Y.watching = false; Y.throws = 1; Y.kept = []; Y.dice = Y.dice.map(() => 1 + Math.floor(Math.random() * 6)); rerenderY(); }
+  });
+  document.addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.id === 'p-screen') { S.screen = t.value; S.state = SCREENS[S.screen][0]; return render(); }
+    if (t.id === 'p-state') { S.state = t.value; return render(); }
+    if (!t.closest('#start-form')) return;
+    if (t.name === 'game') { start.game = t.value; start.who = ''; start.guests = []; }
+    if (t.name === 'family') { start.family = t.value; start.variant = t.value === 'chess' ? start.variant || '' : ''; start.who = ''; start.guests = []; }
+    if (t.name === 'variant') start.variant = t.value;
+    if (t.name === 'mode') start.mode = t.value;
+    if (t.name === 'who') { if (t.type === 'checkbox') start.guests = t.checked ? [...start.guests, t.value] : start.guests.filter((g) => g !== t.value); else start.who = t.value; }
+    const name = t.name, value = t.value;
+    openPanel('start', S.panel.state, false);
+    const again = $$(`#start-form [name="${name}"]`).find((i) => i.value === value);
+    if (again) again.focus();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && S.panel && S.panel.state !== 'sending') return closePanel();
+    const tab = e.target.closest && e.target.closest('[role=tab]');
+    if (!tab) return;
+    const ids = ['needs', 'waiting', 'finished'];
+    const i = ids.indexOf(tab.dataset.tab);
+    const next = e.key === 'ArrowRight' ? ids[(i + 1) % 3] : e.key === 'ArrowLeft' ? ids[(i + 2) % 3] : e.key === 'Home' ? ids[0] : e.key === 'End' ? ids[2] : null;
+    if (next) { e.preventDefault(); selectTab(next, true); }
+  });
+  $('#p-screen').innerHTML = Object.keys(SCREENS).map((s) => `<option>${s}</option>`).join('');
+  render();
+})();
+
+</script>
+</body>
+</html>
