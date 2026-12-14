@@ -1,6 +1,6 @@
 // Two players in independent browser contexts, against the real local backend (`supabase start`).
 import type { Page } from '@playwright/test';
-import { acceptLink, acceptOnPage, expect, finishedWith, LOAD_BUDGET, lobbyTab, ongoingGames, openLobby, openOnlyGame, openTable, showTab, test, theirTurn, uniqueName } from './fixtures';
+import { acceptLink, acceptOnPage, expect, finishedWith, LOAD_BUDGET, lobbyTab, ongoingGames, openLobby, openOnlyGame, openTable, showTab, test, theirTurn, uniqueName, startGame } from './fixtures';
 
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
 
@@ -68,6 +68,7 @@ test('two players create, join, play, refresh, recover from a failed send and re
   // Arne arrives, introduces himself and invites Harald.
   await arne.goto('/');
   await onboard(arne, ARNE, `arne-${run}@example.test`);
+  await startGame(arne);
   await arne.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);
 
   // The challenge is created, but the answer (with the only copy of the link) is lost.
@@ -237,6 +238,7 @@ test('finished games become shared history: checkmate, resignation, review and p
 
   await arne.goto('/');
   await onboard(arne, ARNE, `arne-${run}@example.test`);
+  await startGame(arne);
   await arne.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);
   await arne.getByRole('button', { name: 'Create challenge link' }).click();
   const link = await arne.getByLabel('Invitation link', { exact: true }).first().inputValue();
@@ -333,6 +335,7 @@ test('momentary server failures: safe requests are repeated, including email ent
 
   // Creating a game: the same once.
   await rejectNextOnce(arne, '**/game-api/challenges?*');
+  await startGame(arne);
   await arne.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);
   await arne.getByRole('button', { name: 'Create challenge link' }).click();
   const link = await arne.getByLabel('Invitation link', { exact: true }).first().inputValue();
@@ -376,6 +379,7 @@ test('the same email opens the same player in a second browser; both keep playin
   // Arne starts on his laptop and plays a move against Harald (set up through the API).
   await laptop.goto('/');
   await onboard(laptop, ARNE, email);
+  await startGame(laptop);
   await laptop.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);
   await laptop.getByRole('button', { name: 'Create challenge link' }).click();
   const link = await laptop.getByLabel('Invitation link', { exact: true }).first().inputValue();

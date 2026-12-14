@@ -2,7 +2,7 @@
 // with throwaway players only. A player's email is shown to that player alone; the email typed
 // into a game invitation is shown to the game's creator alone, while nobody has joined.
 import type { BrowserContext, Locator, Page } from '@playwright/test';
-import { expect, ongoingGames, openLobby, openTable, test, uniqueName, yourTurn } from './fixtures';
+import { expect, ongoingGames, openLobby, openTable, test, uniqueName, yourTurn, startGame } from './fixtures';
 
 const ALL = '?types=chess,chess960,yatzy';
 type Api = (method: 'GET' | 'POST' | 'DELETE', path: string, options?: { credential?: string; data?: unknown; expect?: number }) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -81,6 +81,7 @@ test('details: your own with your email by keyboard, a friend’s and a co-playe
   await expect(arne.page.getByText(arne.email)).toHaveCount(0);
 
   // A friend by invitation, and someone played with: name and what the two share. No email.
+  await startGame(arne.page);
   const picker = arne.page.getByRole('group', { name: 'Play with' });
   await press(picker.getByRole('button', { name: `Details about ${friend.name}` }));
   const theirs = arne.page.getByRole('dialog', { name: friend.name });
@@ -107,6 +108,7 @@ test('details: your own with your email by keyboard, a friend’s and a co-playe
   // The other side: Arne's 40-character name at 320px, their own email only, and none of Arne's.
   await friend.page.setViewportSize({ width: 320, height: 700 });
   await openLobby(friend.page);
+  await startGame(friend.page);
   await press(friend.page.getByRole('group', { name: 'Play with' }).getByRole('button', { name: `Details about ${LONG}` }));
   const aboutArne = friend.page.getByRole('dialog', { name: LONG });
   await expect(aboutArne.getByText(/^By invitation, since/)).toBeVisible();

@@ -3,7 +3,7 @@
 // typed-email confirmation; leaving without deleting; an impact that changed while deciding; a
 // lost answer; and the player's other device.
 import type { BrowserContext, Locator, Page } from '@playwright/test';
-import { expect, lobbyLoaded, openLobby, openTable, test, uniqueName } from './fixtures';
+import { expect, lobbyLoaded, openLobby, openTable, test, uniqueName, startGame } from './fixtures';
 
 const ALL = '?types=chess,chess960,yatzy';
 const NEW = `${ALL}&contract=3`;
@@ -79,6 +79,7 @@ test('a real deletion: confirmed by typed email, the others keep chess, Fischer 
   await arne.page.evaluate(() => localStorage.setItem('friendlygames.localChess', '{"kept":"a game on one device"}'));
 
   // Only the player's own details offer it.
+  await startGame(arne.page);
   await arne.page.getByRole('group', { name: 'Play with' }).getByRole('button', { name: `Details about ${harald.name}` }).click();
   await expect(arne.page.getByRole('dialog', { name: harald.name })).toBeVisible();
   await expect(arne.page.getByRole('dialog')).not.toContainText('Delete profile');
@@ -179,6 +180,7 @@ test('a real deletion: confirmed by typed email, the others keep chess, Fischer 
   await openLobby(harald.page);
   await expect(harald.page.locator('main')).toContainText('Deleted player');
   await expect(harald.page.locator('main')).not.toContainText(arne.name);
+  await startGame(harald.page);
   await expect(harald.page.getByRole('group', { name: 'Play with' })).not.toContainText('Deleted player');
 
   // The same email again: a new player, asked for a name first, with no games.

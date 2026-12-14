@@ -17,7 +17,17 @@ import { forgetInvitation, type Identity } from '../shared/identity';
 import { finishedCount, GAMES_LIMIT, needsYou, splitOngoing, tabCount, watching, type Source } from '../shared/lobbyLists';
 import { panelId, tabId, useFocusFallback, useShown } from '../shared/lobbyParts';
 import { rememberedTab, rememberTab, type LobbyTab } from '../shared/lobbyView';
-import { describeIntent, discardStart, markLinkSeen, markStartSeen, useInviteRequest, useStartRequest, type InviteRecord, type StartRecord } from '../shared/requests';
+import {
+  describeIntent,
+  discardStart,
+  markLinkSeen,
+  markStartSeen,
+  startIsOver,
+  useInviteRequest,
+  useStartRequest,
+  type InviteRecord,
+  type StartRecord,
+} from '../shared/requests';
 import { navigate } from '../shared/route';
 
 const REFRESH_MS = 15_000;
@@ -119,11 +129,11 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
     return () => clearTimeout(soon);
   }, [startSettled, refresh]);
 
-  // An outcome is seen once its view shows it. One that was seen is not kept after the player
-  // has left the view: by closing it (below) or by going elsewhere and coming back (here).
+  // An outcome or a refusal is seen once its view shows it. One that was seen is not kept after
+  // the player has left the view: by closing it (below) or by going elsewhere and coming back (here).
   const [arrivedWith] = useState(start);
   useEffect(() => {
-    if (arrivedWith?.state === 'done' && arrivedWith.seen) discardStart(identity.playerId);
+    if (startIsOver(arrivedWith)) discardStart(identity.playerId);
   }, [arrivedWith, identity.playerId]);
   useEffect(() => {
     if (panel === 'start') markStartSeen(identity.playerId);
@@ -135,7 +145,7 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
     setPanel(next);
   }
   const closePanel = useCallback(() => {
-    if (panel === 'start' && start?.state === 'done') discardStart(identity.playerId);
+    if (panel === 'start' && (start?.state === 'done' || start?.state === 'refused')) discardStart(identity.playerId);
     setPanel(null);
   }, [panel, start, identity.playerId]);
   // Focus goes back to what opened the view, or to Start a game when that is no longer there.
@@ -289,7 +299,7 @@ type Open = (from: HTMLElement) => void;
  * unanswered, refused, or done while they were elsewhere. Never silent, and one step from its view.
  */
 function StartStrip({ start, onOpen }: { start: StartRecord | null; onOpen: Open }) {
-  if (!start || (start.state === 'done' && start.seen)) return null;
+  if (!start || startIsOver(start)) return null;
   const what = describeIntent(start.intent);
   const problem = start.state === 'unconfirmed' || start.state === 'refused';
   return (

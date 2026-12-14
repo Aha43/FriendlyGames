@@ -85,7 +85,7 @@ export default function FriendInvitePage({ identity, token, onIdentity, onIdenti
 
   /** To the lobby without leaving the link in the address bar, with a note there. */
   function toGames(friend: string) {
-    setFlash(`You and ${friend} are connected. Find them under Play with.`);
+    setFlash(`You and ${friend} are connected. Find them under Play with when you start a game.`);
     navigate('#/', { replace: true });
   }
 

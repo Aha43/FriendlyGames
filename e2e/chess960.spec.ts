@@ -3,7 +3,7 @@
 // after which White may castle, and the castle itself is made through the real controls.
 import type { Page } from '@playwright/test';
 import { planCastle } from './chess960Setup';
-import { acceptOnPage, expect, finishedWith, LOAD_BUDGET, openLobby, openTable, test, uniqueName, yourTurn } from './fixtures';
+import { acceptOnPage, expect, finishedWith, LOAD_BUDGET, openLobby, openTable, test, uniqueName, yourTurn, startGame } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
@@ -28,6 +28,7 @@ test('Fischer Random: create, join, castle through the controls, recover a lost 
   // Arne chooses Fischer Random in the usual creation flow; a chess game with Harald exists too.
   await arne.goto('/');
   await onboard(arne, ARNE, `arne-${run}@example.test`);
+  await startGame(arne);
   await arne.getByRole('radio', { name: 'Fischer Random (Chess960)' }).check();
   await expect(arne.getByText(/one of 960 arrangements/)).toBeVisible();
   await arne.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);

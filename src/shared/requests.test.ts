@@ -172,7 +172,9 @@ describe('starting a game', () => {
 
     start(CHESS);
     await settled();
-    expect(startRequest('p-arne')).toMatchObject({ state: 'refused', message: 'You have no earlier game with that player. Invite them by email instead.' });
+    expect(startRequest('p-arne')).toMatchObject({ state: 'refused', seen: false, message: 'You have no earlier game with that player. Invite them by email instead.' });
+    markStartSeen('p-arne');
+    expect(startRequest('p-arne')).toMatchObject({ state: 'refused', seen: true });
     start(TABLE);
     await settled();
     expect(startRequest('p-arne')).toMatchObject({ state: 'refused', intent: TABLE, message: 'You have 20 challenges waiting.' });

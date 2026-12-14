@@ -201,6 +201,7 @@ export const lobbyTab = (page: Page, name: LobbyTabName) => page.getByRole('tab'
 
 /** Shows one of the three views. The other two stay in the page, hidden, so only this one can be used. */
 export async function showTab(page: Page, name: LobbyTabName) {
+  await ensureLists(page);
   await lobbyTab(page, name).click();
   await expect(lobbyTab(page, name)).toHaveAttribute('aria-selected', 'true');
 }
@@ -217,6 +218,7 @@ export const ongoingGames = (page: Page) => page.locator('.tabpanel .game-links 
 
 /** Shows the view that lists this game, so it can be seen and used. */
 export async function showGame(page: Page, link: Locator) {
+  await ensureLists(page);
   const tabId = await link.locator('xpath=ancestor::*[@role="tabpanel"]').getAttribute('aria-labelledby');
   await page.locator(`#${tabId}`).click();
   await expect(link).toBeVisible();
@@ -229,4 +231,37 @@ export async function finishedWith(page: Page, title: string) {
   await expect(row).toHaveCount(1);
   if (!(await row.evaluate((el) => (el as HTMLDetailsElement).open))) await row.locator('summary').click();
   return row;
+}
+
+/** Start a game opens in place of the lists (#157). Opens it, loaded, unless it is already open. */
+export async function startGame(page: Page) {
+  const heading = page.getByRole('heading', { name: 'Start a game' });
+  if (!(await heading.isVisible())) {
+    await ensureLists(page);
+    await page.getByRole('button', { name: 'Start a game', exact: true }).click();
+  }
+  await expect(heading).toBeVisible();
+  await expect(page.getByText('Looking for people you can play with…')).toHaveCount(0);
+}
+
+/** Invite a friend, the same way. */
+export async function inviteFriend(page: Page) {
+  const heading = page.getByRole('heading', { name: 'Invite a friend' });
+  if (!(await heading.isVisible())) {
+    await ensureLists(page);
+    await page.getByRole('button', { name: 'Invite a friend', exact: true }).click();
+  }
+  await expect(heading).toBeVisible();
+}
+
+/** The lists, also when Start a game or Invite a friend is open in their place. */
+export async function ensureLists(page: Page) {
+  const back = page.getByRole('button', { name: 'Your games', exact: true });
+  if (await back.isVisible()) await back.click();
+}
+
+/** From Start a game or Invite a friend back to the lists. */
+export async function backToLists(page: Page) {
+  await page.getByRole('button', { name: 'Your games', exact: true }).click();
+  await expect(page.getByRole('tablist')).toBeVisible();
 }

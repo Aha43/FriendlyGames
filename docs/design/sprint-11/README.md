@@ -225,6 +225,20 @@ views only show its state.
 - **Late replies never navigate** unless the view that asked is still open and the player is
   still on that page (the existing rule).
 
+### As built in #157
+
+- An unanswered or still-travelling start is **read back** (game, order, players in turn
+  order, or who it is with) instead of shown as a disabled form: disabled controls cannot be
+  reached by keyboard or read reliably, and the list of friends may not have loaded. After
+  **Discard…** the form comes back filled in as it was, ready to change.
+- The strip on the lists covers every state the player has not seen the end of, not only
+  unconfirmed: still sending (after Back and return), refused, and done while they were
+  elsewhere (sent, started, or a link ready). It disappears once its view has shown it.
+- The friend invitation has the same strip for an unanswered creation or replacement and for
+  a new link not yet looked at. Its "discard" is **Stop trying**, with one line saying where
+  the invitation is if it was made after all.
+- While a friend invitation is being made or replaced its view is held too, like a start.
+
 ## 7. Chess and Fischer Random
 
 ![Chess on a phone](img/chess-phone.png)

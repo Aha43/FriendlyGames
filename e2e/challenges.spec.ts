@@ -2,7 +2,7 @@
 // real backend, on desktop and phone. Players are made through the API; everything a player
 // does about a challenge is done in the page.
 import type { BrowserContext, Page } from '@playwright/test';
-import { expect, LOAD_BUDGET, lobbyLoaded, lobbyTab, ongoingGame, ongoingGames, openLobby, openTable, showTab, test, uniqueName } from './fixtures';
+import { expect, LOAD_BUDGET, lobbyLoaded, lobbyTab, ongoingGame, ongoingGames, openLobby, openTable, showTab, test, uniqueName, startGame } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 // Setup calls speak as a site from before challenges (no contract level): legacy starts.
@@ -61,6 +61,7 @@ test('chess by name: nothing starts until the friend accepts; refresh keeps it; 
 
   // Arne challenges Harald by name. The page says Harald has to accept, and opens no table.
   await openLobby(arne.page);
+  await startGame(arne.page);
   await arne.page.getByRole('group', { name: 'Play with' }).getByRole('radio', { name: harald.name, exact: true }).check();
   await expect(arne.page.getByText(`The game starts when ${harald.name} accepts your challenge.`)).toBeVisible();
   // The challenge is made, but its answer is lost: trying again finds that one challenge.
@@ -132,6 +133,7 @@ test('Fischer Random by link: a new visitor sees who invites, signs up without a
   const visitor = await (await openContext('visitor')).newPage();
 
   await openLobby(arne.page);
+  await startGame(arne.page);
   await arne.page.getByRole('radio', { name: 'Fischer Random (Chess960)' }).check();
   await arne.page.getByLabel('Friend’s email').fill(`guest-${run}@example.test`);
   await expect(arne.page.getByText('The game starts when they accept.', { exact: false })).toBeVisible();
@@ -215,6 +217,7 @@ test('Yatzy for four: one declines after another accepted and it is cancelled fo
 
   const send = async () => {
     await openLobby(host.page);
+    await startGame(host.page);
     await host.page.getByRole('radio', { name: 'Yatzy' }).check();
     await expect(host.page.getByText('Everyone you seat has to accept before the table starts.', { exact: false })).toBeVisible();
     for (const guest of guests) await host.page.getByRole('checkbox', { name: guest.name, exact: true }).check();

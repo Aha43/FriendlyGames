@@ -203,13 +203,15 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
                   checked={game === option.id}
                   onChange={() => setGame(option.id)}
                   aria-label={option.name}
-                  aria-describedby={`game-${option.id}-about`}
+                  aria-describedby={`game-${option.id}-players game-${option.id}-line`}
                 />
                 <span className="choice-text">
                   <span className="choice-title">{option.title}</span>
-                  <span id={`game-${option.id}-about`} className="choice-about">
-                    <span className="choice-meta">{option.players}</span>
-                    <span className="choice-desc">{option.line}</span>
+                  <span id={`game-${option.id}-players`} className="choice-meta">
+                    {option.players}
+                  </span>
+                  <span id={`game-${option.id}-line`} className="choice-desc">
+                    {option.line}
                   </span>
                 </span>
               </label>

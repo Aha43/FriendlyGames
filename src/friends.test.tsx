@@ -307,7 +307,7 @@ describe('a friend invitation link', () => {
 
     expect(await screen.findByRole('heading', { name: 'Your games' })).toBeInTheDocument();
     expect(window.location.hash).toBe('#/');
-    expect(screen.getByText('You and Harald are connected. Find them under Play with.')).toHaveAttribute('role', 'status');
+    expect(screen.getByText('You and Harald are connected. Find them under Play with when you start a game.')).toHaveAttribute('role', 'status');
     // In Play with, without an invented date or count.
     await user.click(screen.getByRole('button', { name: 'Start a game' }));
     const picker = await screen.findByRole('group', { name: 'Play with' });

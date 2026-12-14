@@ -1964,14 +1964,13 @@ h2[tabindex='-1']:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 4p
 .step-title { font-size: 1rem; margin: 1rem 0 0.3rem; }
 
 .choice-cards { display: grid; gap: 0.45rem; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); border: 0; padding: 0; margin: 0; min-width: 0; }
-.choice-cards legend { font-weight: 700; padding: 0; margin-bottom: 0.3rem; }
+.choice-cards legend { padding: 0; margin-bottom: 0.3rem; font-size: 0.88rem; font-weight: 600; color: var(--ink-soft); }
 .form .choice { display: flex; flex-direction: row; gap: 0.5rem; align-items: flex-start; padding: 0.55rem 0.6rem; border: 2px solid var(--paper-edge); border-radius: 12px; background: #fffaf0; cursor: pointer; min-height: 2.75rem; min-width: 0; }
 .form .choice:has(input:checked) { border-color: var(--wood-dark); box-shadow: inset 0 0 0 1px var(--wood-dark); }
 .form .choice:has(input:focus-visible) { outline: 3px solid #2f6fd6; outline-offset: 2px; }
 .form .choice input { width: auto; flex: none; margin-top: 0.25rem; }
 .choice-text { display: flex; flex-direction: column; min-width: 0; font-weight: 400; overflow-wrap: anywhere; }
 .choice-title { font-weight: 700; }
-.choice-about { display: flex; flex-direction: column; }
 .choice-meta { font-size: 0.8rem; font-weight: 700; color: var(--ink-soft); }
 .choice-desc { font-size: 0.85rem; color: var(--ink-soft); }
 

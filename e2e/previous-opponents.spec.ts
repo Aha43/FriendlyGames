@@ -2,7 +2,7 @@
 // Two players in independent browsers against the real backend; the first game uses the usual
 // email invitation, every later one only the picker.
 import type { Page } from '@playwright/test';
-import { acceptOnPage, expect, LOAD_BUDGET, lobbyLoaded, ongoingGames, openLobby, openTable, showTab, test, uniqueName } from './fixtures';
+import { acceptOnPage, expect, LOAD_BUDGET, lobbyLoaded, ongoingGames, openLobby, openTable, showTab, test, uniqueName, startGame } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
@@ -29,6 +29,7 @@ test('play again by name: both game types, no email, a lost reply retried into o
   // First game the usual way: Arne invites Harald by email and Harald joins. Nobody to pick yet.
   await arne.goto('/');
   await onboard(arne, ARNE, `arne-${run}@example.test`);
+  await startGame(arne);
   await expect(arne.getByText('Looking for people you can play with…')).toBeHidden();
   await expect(arne.getByRole('group', { name: 'Play with' })).toHaveCount(0);
   await arne.getByLabel('Friend’s email').fill(`harald-${run}@example.test`);
@@ -41,6 +42,7 @@ test('play again by name: both game types, no email, a lost reply retried into o
 
   // That game is still going. Back in the lobby Arne finds Harald by name, nobody chosen.
   await openLobby(arne);
+  await startGame(arne);
   const picker = arne.getByRole('group', { name: 'Play with' });
   const haraldOption = picker.getByRole('radio', { name: HARALD, exact: true });
   await expect(haraldOption).not.toBeChecked();
@@ -81,6 +83,7 @@ test('play again by name: both game types, no email, a lost reply retried into o
   await openLobby(arne);
   await arne.reload();
   await lobbyLoaded(arne);
+  await startGame(arne);
   await arne.getByRole('radio', { name: 'Fischer Random (Chess960)' }).check();
   await expect(picker.getByRole('radio', { name: HARALD, exact: true })).toHaveAccessibleDescription(/^2 games together/);
   await picker.getByRole('radio', { name: HARALD, exact: true }).check();
@@ -131,6 +134,7 @@ test('Invite someone new stays available next to known names', async ({ openCont
   await api('POST', '/invitations/redeem?types=chess', { credential: harald.deviceCredential, data: { token: invitation.token }, expect: 200 });
 
   await openLobby(page);
+  await startGame(page);
   await expect(page.getByRole('radio', { name: HARALD, exact: true })).not.toBeChecked();
   await page.getByRole('radio', { name: 'Invite someone new' }).check();
   await page.getByLabel('Friend’s email').fill(`someone-${run}@example.test`);
@@ -159,6 +163,7 @@ test('a long unbroken name wraps inside the picker and the matchup line on a 320
   await api('POST', '/invitations/redeem?types=chess', { credential: friend.deviceCredential, data: { token: invitation.token }, expect: 200 });
 
   await openLobby(page);
+  await startGame(page);
   await page.getByRole('radio', { name: LONG, exact: true }).check();
   const matchup = page.getByText(`You play White and ${LONG} plays Black`, { exact: false });
   await expect(matchup).toBeVisible();

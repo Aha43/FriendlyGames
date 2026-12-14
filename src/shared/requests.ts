@@ -53,8 +53,8 @@ export type StartRecord = { intent: StartIntent; requestId: string } & (
   | { state: 'sending' }
   /** No answer, or the server failed: it may or may not have happened. */
   | { state: 'unconfirmed' }
-  /** The server said no. Nothing was started. */
-  | { state: 'refused'; message: string }
+  /** The server said no. Nothing was started. `seen` as for done. */
+  | { state: 'refused'; message: string; seen: boolean }
   /** Done. `seen` once a view has shown it; until then Your games says so. */
   | { state: 'done'; outcome: StartOutcome; seen: boolean }
 );
@@ -153,7 +153,7 @@ export function sendStart({ identity, onIdentityRejected }: Sender, intent: Star
   void (async () => {
     try {
       const how = starts === 'unknown' ? await askStarts() : starts;
-      if (how === 'unknown') return settle({ intent, requestId, state: 'refused', message: 'Couldn’t reach the game server. Try again.' });
+      if (how === 'unknown') return settle({ intent, requestId, state: 'refused', message: 'Couldn’t reach the game server. Try again.', seen: false });
       if (how === 'challenges') {
         const target =
           intent.game === 'yatzy'
@@ -185,7 +185,7 @@ export function sendStart({ identity, onIdentityRejected }: Sender, intent: Star
         return onIdentityRejected();
       }
       if (isMomentary(e)) return settle({ intent, requestId, state: 'unconfirmed' });
-      settle({ intent, requestId, state: 'refused', message: startRefusal(e, intent) });
+      settle({ intent, requestId, state: 'refused', message: startRefusal(e, intent), seen: false });
     }
   })();
   return true;
@@ -194,8 +194,11 @@ export function sendStart({ identity, onIdentityRejected }: Sender, intent: Star
 /** A view is showing how the start went. */
 export function markStartSeen(playerId: string): void {
   const current = startRequest(playerId);
-  if (current?.state === 'done' && !current.seen) change(playerId, { start: { ...current, seen: true } });
+  if ((current?.state === 'done' || current?.state === 'refused') && !current.seen) change(playerId, { start: { ...current, seen: true } });
 }
+
+/** A start that has ended, one way or the other, and that the player has been shown. */
+export const startIsOver = (record: StartRecord | null): boolean => (record?.state === 'done' || record?.state === 'refused') && record.seen;
 
 /**
  * Forget a start that is no longer on its way: done, refused, or unconfirmed and given up.
