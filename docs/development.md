@@ -2,7 +2,7 @@
 
 The [roadmap](roadmap.md) names version destinations. No next route is
 planned yet. [Sprint 10](sprint-10.md) records the released v0.7.0 — Joining and leaving
-the table; its challenge cutover is still the owner's to make. Sprint 9
+the table, and its challenge cutover of 2026-12-14. Sprint 9
 records the released v0.6.0. Sprint 5 records the [deployed chess-family boundary](game-types.md),
 Sprint 6 records the previous-opponent picker, and Sprint 7 records Yatzy.
 
