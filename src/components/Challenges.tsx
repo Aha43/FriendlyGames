@@ -1,10 +1,10 @@
 // Challenges in Your games (#134): invitations waiting for this player's answer, challenges they
 // sent or accepted that wait for others, and notices that one ended without a game. A challenge
 // is not a game: nothing here can be played, and only an explicit Accept ever accepts.
-import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useRef, useState, type FormEvent, type Ref } from 'react';
 import { typeLabel } from '../games/registry';
 import { listNames } from '../games/yatzy';
-import { challengeGame, noticeText, PRESET_LABELS, readiness, REASON_MAX, setup } from '../shared/challenges';
+import { challengeGame, noticeHeadline, noticeText, PRESET_LABELS, readiness, REASON_MAX, setup } from '../shared/challenges';
 import { ApiError, gameApi, NetworkError, type Challenge, type DeclinePreset, type DeclineReason, type Notice } from '../shared/gameApi';
 import { challengeLink, forgetInvitation, invitationFor, type Identity } from '../shared/identity';
 import { navigate } from '../shared/route';
@@ -19,8 +19,8 @@ function refusal(e: unknown, action: string): string {
   if (isMomentary(e)) return `Couldn’t confirm ${action}: ${UNCONFIRMED}`;
   if (e instanceof ApiError) {
     if (e.code === 'challenge_closed') return 'This challenge was declined or cancelled in the meantime. No game was started.';
-    if (e.code === 'challenge_started') return 'Everyone had already accepted: the game has started. You’ll find it under Games in progress.';
-    if (e.code === 'rematch_exists') return 'That rematch has already started. You’ll find it under Games in progress.';
+    if (e.code === 'challenge_started') return 'Everyone had already accepted: the game has started. You’ll find it in Your games.';
+    if (e.code === 'rematch_exists') return 'That rematch has already started. You’ll find it in Your games.';
     if (e.code === 'game_deleted') return 'The game this challenge led to has been deleted.';
     if (e.code === 'challenge_not_found') return 'This challenge is no longer there.';
     if (e.code === 'unsupported_game') return e.message;
@@ -315,7 +315,11 @@ export function Notices({ identity, notices, onChanged, onIdentityRejected }: { 
     <ul className="notices" aria-label="News about your challenges">
       {notices.map((notice) => (
         <li key={notice.id} className="banner notice">
-          <p>{noticeText(notice)}</p>
+          {/* One line each, so news never pushes the games off the screen; the rest opens on request (#156). */}
+          <details className="notice-more">
+            <summary>{noticeHeadline(notice)}</summary>
+            <p>{noticeText(notice)}</p>
+          </details>
           {failed === notice.id && (
             <p className="form-error" role="alert">
               Couldn’t dismiss it: the game server didn’t answer. It stays here; try again.
@@ -330,40 +334,36 @@ export function Notices({ identity, notices, onChanged, onIdentityRejected }: { 
   );
 }
 
-/** The two challenge lists of Your games. Renders nothing when there is nothing to show. */
-export default function ChallengeLists({
+/**
+ * One list of challenges in Your games: those awaiting this player's answer (Needs you), or those
+ * they sent or accepted that wait for others (Waiting). `shown` opens it a few at a time (#156).
+ */
+export default function ChallengeList({
   identity,
-  incoming,
-  outgoing,
+  challenges,
+  shown,
+  label,
+  listRef,
   onChanged,
   onIdentityRejected,
 }: {
   identity: Identity;
-  incoming: Challenge[];
-  outgoing: Challenge[];
+  challenges: Challenge[];
+  shown: number;
+  label: string;
+  listRef?: Ref<HTMLUListElement>;
   onChanged: () => void;
   onIdentityRejected: () => void;
 }) {
-  const section = (title: string, label: string, list: Challenge[], note: ReactNode) =>
-    list.length > 0 && (
-      <>
-        <h3 className="list-title">{title}</h3>
-        {note}
-        <ul className="challenges" aria-label={label}>
-          {list.map((challenge) =>
-            challenge.yourResponse === 'host' ? (
-              <HostChallenge key={challenge.id} identity={identity} challenge={challenge} onChanged={onChanged} onIdentityRejected={onIdentityRejected} />
-            ) : (
-              <GuestChallenge key={challenge.id} identity={identity} challenge={challenge} onChanged={onChanged} onIdentityRejected={onIdentityRejected} />
-            ),
-          )}
-        </ul>
-      </>
-    );
   return (
-    <>
-      {section('Invitations for you', 'Invitations for you', incoming, null)}
-      {section('Waiting for others', 'Challenges waiting for others', outgoing, null)}
-    </>
+    <ul className="challenges" aria-label={label} ref={listRef}>
+      {challenges.slice(0, shown).map((challenge) =>
+        challenge.yourResponse === 'host' ? (
+          <HostChallenge key={challenge.id} identity={identity} challenge={challenge} onChanged={onChanged} onIdentityRejected={onIdentityRejected} />
+        ) : (
+          <GuestChallenge key={challenge.id} identity={identity} challenge={challenge} onChanged={onChanged} onIdentityRejected={onIdentityRejected} />
+        ),
+      )}
+    </ul>
   );
 }

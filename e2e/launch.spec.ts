@@ -2,7 +2,7 @@
 // background keep their place; only an iPhone Home Screen icon that was made on a game is sent to
 // Your games. Real backend, throwaway players.
 import type { BrowserContext } from '@playwright/test';
-import { expect, openLobby, openTable, test, uniqueName } from './fixtures';
+import { expect, ongoingGame, openLobby, openTable, showGame, test, uniqueName } from './fixtures';
 
 const ALL = '?types=chess,chess960,yatzy';
 
@@ -86,8 +86,9 @@ test('an iPhone Home Screen icon made while a game was open starts on Your games
   await expect(launch.getByRole('heading', { name: 'Your games' })).toBeVisible();
   expect(new URL(launch.url()).hash).toBe('#/');
   // The game is untouched and one tap away.
-  const listed = launch.getByRole('list', { name: 'Games in progress' }).locator(`a[href="#/game/${created.game.id}"]`);
-  await expect(listed).toBeVisible();
+  const listed = ongoingGame(launch, created.game.id);
+  await expect(listed).toHaveCount(1);
+  await showGame(launch, listed);
   await listed.click();
   await openTable(launch);
   expect(launch.url()).toContain(gameUrl);

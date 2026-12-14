@@ -2,7 +2,7 @@
 // players and games only. Any participant may delete; the game is then gone for everyone.
 import type { BrowserContext, Page } from '@playwright/test';
 import { ROWS } from '../supabase/functions/_shared/yatzy/rules';
-import { expect, openLobby, openTable, test, uniqueName } from './fixtures';
+import { expect, finishedWith, lobbyLoaded, lobbyTab, ongoingGame, openLobby, openTable, showGame, showTab, test, uniqueName } from './fixtures';
 
 const ALL = '?types=chess,chess960,yatzy';
 type Api = (method: 'GET' | 'POST' | 'DELETE', path: string, options?: { credential?: string; data?: unknown; expect?: number }) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -67,7 +67,7 @@ test('a chess game: only when finished, cancelled first, then deleted by the pla
 
   // Finished: both see it in their history. It is the only game they share.
   await openLobby(arne.page);
-  await expect(arne.page.getByRole('list', { name: `Finished games with ${harald.name}` }).getByRole('listitem')).toHaveCount(1);
+  await expect((await finishedWith(arne.page, `With ${harald.name}`)).getByRole('listitem')).toHaveCount(1);
   await openTable(arne.page, `/#/game/${going}`);
   await harald.page.reload();
   await openTable(harald.page);
@@ -99,8 +99,9 @@ test('a chess game: only when finished, cancelled first, then deleted by the pla
   await expect(harald.page.getByRole('heading', { name: 'Your games' })).toBeVisible();
   await expect(harald.page.getByRole('status')).toHaveText(new RegExp(`^Deleted: Chess game with ${LONG}, finished .*\\.$`));
   await fits(harald.page, 320);
-  await expect(harald.page.getByText('Looking for your games…')).toBeHidden();
-  await expect(harald.page.getByRole('list', { name: `Finished games with ${LONG}` })).toHaveCount(0);
+  await lobbyLoaded(harald.page);
+  await expect(harald.page.locator('details.finished-friend')).toHaveCount(0);
+  await expect(lobbyTab(harald.page, 'Finished')).toHaveAccessibleName(/, 0 games$/);
   await expect(harald.page.getByText('Looking for people you can play with…')).toBeHidden();
   await expect(harald.page.getByRole('group', { name: 'Play with' })).toHaveCount(0);
 
@@ -109,7 +110,8 @@ test('a chess game: only when finished, cancelled first, then deleted by the pla
   await expect(arne.page.getByRole('heading', { name: 'Game not found' })).toBeVisible();
   await expect(arne.page.getByText('This game doesn’t exist, was deleted, or isn’t one of yours.')).toBeVisible();
   await openLobby(arne.page);
-  await expect(arne.page.getByRole('list', { name: `Finished games with ${harald.name}` })).toHaveCount(0);
+  await expect(arne.page.locator('details.finished-friend')).toHaveCount(0);
+  await expect(lobbyTab(arne.page, 'Finished')).toHaveAccessibleName(/, 0 games$/);
   await expect(arne.page.getByRole('group', { name: 'Play with' })).toHaveCount(0);
   await api('GET', `/games/${going}${ALL}`, { credential: arne.credential, expect: 404 });
   await api('DELETE', `/games/${going}${ALL}`, { credential: arne.credential, expect: 404 });
@@ -145,7 +147,8 @@ test('a Fischer Random game with a rematch under way: the rematch stays playable
   await expect(arne.page.getByRole('status')).toHaveText(/^Deleted: Fischer Random game with /);
 
   // The rematch is in both lobbies and still plays; Harald is still in Arne's Play with.
-  await expect(arne.page.getByRole('list', { name: 'Games in progress' }).locator(`a[href="#/game/${rematchId}"]`)).toBeVisible();
+  await expect(ongoingGame(arne.page, rematchId)).toHaveCount(1);
+  await showGame(arne.page, ongoingGame(arne.page, rematchId));
   await expect(arne.page.getByRole('group', { name: 'Play with' }).getByRole('radio', { name: harald.name, exact: true })).toBeVisible();
   const before = (await api('GET', `/games/${rematchId}${ALL}`, { credential: harald.credential, expect: 200 })).game;
   expect(before).toMatchObject({ type: 'chess960', status: 'active', revision: 0 });
@@ -200,6 +203,7 @@ test('a Yatzy table deleted by a guest: gone from everyone’s results, naming o
   }
 
   await openLobby(host.page);
+  await showTab(host.page, 'Finished');
   await expect(host.page.getByRole('list', { name: 'Finished Yatzy tables' }).getByRole('listitem')).toHaveCount(1);
 
   await ben.page.reload();
@@ -217,7 +221,7 @@ test('a Yatzy table deleted by a guest: gone from everyone’s results, naming o
   await expect(picker.getByRole('radio', { name: anna.name, exact: true })).toHaveCount(0);
 
   await openLobby(host.page);
-  await expect(host.page.getByRole('heading', { name: 'Yatzy results' })).toHaveCount(0);
+  await expect(host.page.locator('ol[aria-label="Finished Yatzy tables"]')).toHaveCount(0);
   await anna.page.goto(`/#/game/${tableId}`);
   await expect(anna.page.getByRole('heading', { name: 'Game not found' })).toBeVisible();
 });

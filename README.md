@@ -24,8 +24,10 @@ new* keeps the email-and-link invitation for anyone you haven't played yet.
 
 **Everyone accepts first.** Starting a game sends a challenge: nothing starts until everyone
 invited has accepted, whether you picked a friend by name, sent a link, seated a Yatzy table or
-asked for a rematch. *Your games* keeps *Invitations for you* (Accept or Decline, with an
-optional reason) apart from *Waiting for others* and the games you can play. Declining a Yatzy
+asked for a rematch. *Your games* has three views. *Needs you* holds the games on your turn and
+the challenges to answer (Accept or Decline, with an optional reason); *Waiting* holds the games
+on someone else's turn and the challenges you sent or accepted; *Finished* holds the rest. Each
+shows how many games and challenges it holds. Declining a Yatzy
 table cancels it for everyone invited; the host can cancel a challenge until it starts. Whoever
 hosted or had accepted is told in *Your games* who declined or cancelled, and why if a reason was
 given, until they dismiss it. Games already under way are untouched, and a game from before that

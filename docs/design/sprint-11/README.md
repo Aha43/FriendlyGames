@@ -1,8 +1,11 @@
 # Sprint 11 layouts and specification (#155)
 
 Proposed layouts for [Sprint 11](../../sprint-11.md), v0.8.0 — Less scrolling, easier play.
-**Status: proposed, waiting for Codex's feasibility review and the owner's acceptance.** Nothing
-here is application code, and no application file changes in #155.
+**Status: accepted.** Codex approved the layouts at `71075fb` and the owner accepted them on
+2026-12-14; they were merged as `6e137f2`. The issues build from this document in order:
+#156 (Your games) first. One gate is still open and belongs to #159: the pinned Yatzy bar has to
+be tried in Safari on a real phone before #159 is accepted (section 8). Nothing here is
+application code.
 
 - [`prototype.html`](prototype.html) is one self-contained page: open it in a browser. A dark
   bar at the top switches screen and state. It uses invented data and sends nothing anywhere.
@@ -266,8 +269,9 @@ has scrolled out of sight it shows five small dice with Keep, and always **Throw
   action on the page is disabled until it is resolved. The recovery controls therefore stay
   on screen wherever the card is scrolled. Where no bar is pinned (wide screens, screens
   under 520 px tall, Forced mode) the same outcome and controls sit directly under the dice.
-- Risks to check on a real phone before #159 is accepted: Safari's moving toolbar, and that
-  the bar never hides a focused control (the page keeps scroll padding of the bar's height).
+- **Gate for #159: a trial in Safari on a real phone.** #159 is not accepted until the owner
+  has tried the pinned bar there: that it stays put under Safari's moving toolbar, and that it
+  never hides a focused control (the page keeps scroll padding of the bar's height).
 - **If A fails the phone trial, #159 stops.** It returns to Codex and the owner with a
   revised design for approval. B is not a fallback and is not implemented in its place.
 

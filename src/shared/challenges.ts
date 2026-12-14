@@ -43,6 +43,13 @@ export function setup(challenge: Challenge, me: string): string {
   return `${challenge.seats.length} players. Turn order: ${order.join(', ')}.`;
 }
 
+/** A notice in a few words, for its one line in Your games: who did what. */
+export function noticeHeadline(notice: Notice): string {
+  const game = challengeGame(notice);
+  if (!notice.actor) return `A ${game} challenge ended without a game`;
+  return `${notice.actor.displayName} ${notice.kind === 'challenge_declined' ? 'declined' : 'cancelled'} the ${game} challenge`;
+}
+
 /** What a notice says, in one sentence, with the reason if one was given. */
 export function noticeText(notice: Notice): string {
   const game = challengeGame(notice);

@@ -1,7 +1,7 @@
 // Challenges in the site (#134): the lobby's lists and notices, sending one, the link page,
 // rematches, and cancelling a waiting game from before challenges. The backend is mocked; its
 // own behaviour is tested in tests/backend/challenges.test.ts.
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -125,8 +125,13 @@ async function lobby() {
   await waitFor(() => expect(gameApi.listChallenges).toHaveBeenCalled());
   return userEvent.setup();
 }
-const incoming = () => screen.getByRole('list', { name: 'Invitations for you' });
-const outgoing = () => screen.getByRole('list', { name: 'Challenges waiting for others' });
+const incoming = () => screen.getByRole('list', { name: 'Challenges to answer' });
+/** Challenges waiting for others are in the Waiting view (#156): open it, then find the list. */
+const openWaiting = () => fireEvent.click(screen.getByRole('tab', { name: /^Waiting/ }));
+const outgoing = () => {
+  openWaiting();
+  return screen.getByRole('list', { name: 'Challenges waiting for others' });
+};
 
 describe('Your games, with challenges', () => {
   it('keeps invitations to answer, challenges waiting for others and playable games apart', async () => {
@@ -134,27 +139,32 @@ describe('Your games, with challenges', () => {
     vi.mocked(gameApi.listGames).mockResolvedValue({ games: [game({ players: { white: MYSELF, black: INGRID }, yourSeat: 'white' })] });
     await lobby();
 
-    const forMe = await screen.findByRole('list', { name: 'Invitations for you' });
+    const forMe = await screen.findByRole('list', { name: 'Challenges to answer' });
     expect(within(forMe).getByText('Harald challenges you to Chess')).toBeInTheDocument();
     expect(within(forMe).getByText('You play Black. Harald plays White.')).toBeInTheDocument();
     expect(within(forMe).getByText('Waiting for: you. The game starts when everyone has accepted.')).toBeInTheDocument();
     expect(within(forMe).getByRole('button', { name: 'Accept' })).toBeEnabled();
     expect(within(forMe).getByRole('button', { name: 'Decline…' })).toBeEnabled();
 
+    // A challenge is not a game: only the real game is a link to a table.
+    const playable = screen.getByRole('list', { name: 'Games where it is your turn' });
+    expect(within(playable).getAllByRole('link')).toHaveLength(1);
+    expect(within(forMe).queryByRole('link')).not.toBeInTheDocument();
+    // Needs you counts the game and the challenge to answer; the one sent is counted under Waiting only.
+    expect(screen.getByRole('tab', { name: /^Needs you/ })).toHaveAccessibleName(/, 2 games and challenges$/);
+    expect(screen.getByRole('tab', { name: /^Waiting/ })).toHaveAccessibleName(/, 1 game or challenge$/);
+    expect(within(forMe).queryByText('Your Chess challenge to Harald')).not.toBeInTheDocument();
+
     expect(within(outgoing()).getByText('Your Chess challenge to Harald')).toBeInTheDocument();
     expect(within(outgoing()).getByText('Waiting for: Harald. The game starts when everyone has accepted.')).toBeInTheDocument();
     expect(within(outgoing()).queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
-
-    // A challenge is not a game: only the real game is a link to a table.
-    const playable = screen.getByRole('list', { name: 'Games in progress' });
-    expect(within(playable).getAllByRole('link')).toHaveLength(1);
-    expect(within(forMe).queryByRole('link')).not.toBeInTheDocument();
+    expect(within(outgoing()).queryByText('Harald challenges you to Chess')).not.toBeInTheDocument();
   });
 
   it('shows a Yatzy table’s mode, turn order and who has accepted, and says declining cancels it for everyone', async () => {
     vi.mocked(gameApi.listChallenges).mockResolvedValue(lists([table()]));
     const user = await lobby();
-    const forMe = await screen.findByRole('list', { name: 'Invitations for you' });
+    const forMe = await screen.findByRole('list', { name: 'Challenges to answer' });
     expect(within(forMe).getByText('Harald challenges you to Yatzy (Forced)')).toBeInTheDocument();
     expect(within(forMe).getByText('4 players. Turn order: Harald, Ingrid, you, Sigrid.')).toBeInTheDocument();
     expect(within(forMe).getByText('Accepted: Ingrid. Waiting for: you and Sigrid. The game starts when everyone has accepted.')).toBeInTheDocument();
@@ -169,7 +179,7 @@ describe('Your games, with challenges', () => {
     const accept = vi.spyOn(gameApi, 'acceptChallenge').mockResolvedValue({ challenge: challenge({ state: 'started', gameId: GAME_ID }), game: game() });
     vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: game() });
     const user = await lobby();
-    await screen.findByRole('list', { name: 'Invitations for you' });
+    await screen.findByRole('list', { name: 'Challenges to answer' });
     expect(accept).not.toHaveBeenCalled(); // seeing it accepts nothing
 
     await user.dblClick(within(incoming()).getByRole('button', { name: 'Accept' }));
@@ -187,10 +197,15 @@ describe('Your games, with challenges', () => {
     });
     vi.spyOn(gameApi, 'acceptChallenge').mockResolvedValue({ challenge: accepted, game: null });
     const user = await lobby();
-    await screen.findByRole('list', { name: 'Invitations for you' });
+    await screen.findByRole('list', { name: 'Challenges to answer' });
     vi.mocked(gameApi.listChallenges).mockResolvedValue(lists([], [accepted]));
     await user.click(within(incoming()).getByRole('button', { name: 'Accept' }));
 
+    // It moved to Waiting. The player is not moved with it: Needs you stays selected, now empty.
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Waiting/ })).toHaveAccessibleName(/, 1 game or challenge$/));
+    expect(screen.getByRole('tab', { name: /^Needs you/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Nothing needs you right now.')).toBeInTheDocument();
+    openWaiting();
     const waiting = await screen.findByRole('list', { name: 'Challenges waiting for others' });
     expect(within(waiting).getByText('Harald’s Yatzy (Forced) challenge')).toBeInTheDocument();
     expect(within(waiting).getByText('You accepted. Accepted: Ingrid and you. Waiting for: Sigrid. The game starts when everyone has accepted.')).toBeInTheDocument();
@@ -204,7 +219,7 @@ describe('Your games, with challenges', () => {
     vi.mocked(gameApi.listChallenges).mockResolvedValue(lists([challenge()]));
     const decline = vi.spyOn(gameApi, 'declineChallenge').mockResolvedValue({ challenge: challenge({ state: 'declined' }) });
     const user = await lobby();
-    await screen.findByRole('list', { name: 'Invitations for you' });
+    await screen.findByRole('list', { name: 'Challenges to answer' });
 
     const open = () => user.click(within(incoming()).getByRole('button', { name: 'Decline…' }));
     await open();
@@ -237,7 +252,7 @@ describe('Your games, with challenges', () => {
       .mockResolvedValue({ challenge: challenge({ state: 'started', gameId: GAME_ID }), game: game() });
     vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: game() });
     const user = await lobby();
-    await screen.findByRole('list', { name: 'Invitations for you' });
+    await screen.findByRole('list', { name: 'Challenges to answer' });
     await user.click(within(incoming()).getByRole('button', { name: 'Accept' }));
     expect(await within(incoming()).findByRole('alert')).toHaveTextContent(
       'Couldn’t confirm that you accepted: the game server didn’t answer. Trying again is safe; nothing is done twice.',
@@ -254,10 +269,10 @@ describe('Your games, with challenges', () => {
       new ApiError(410, 'challenge_closed', 'Closed.', undefined, undefined, challenge({ state: 'cancelled' })),
     );
     const user = await lobby();
-    await screen.findByRole('list', { name: 'Invitations for you' });
+    await screen.findByRole('list', { name: 'Challenges to answer' });
     await user.click(within(incoming()).getByRole('button', { name: 'Accept' }));
     // The list is loaded again and no longer has it.
-    await waitFor(() => expect(screen.queryByRole('list', { name: 'Invitations for you' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Challenges to answer' })).not.toBeInTheDocument());
     expect(window.location.hash).toBe('');
   });
 
@@ -270,6 +285,8 @@ describe('Your games, with challenges', () => {
     vi.mocked(gameApi.listChallenges).mockResolvedValueOnce(lists([], [sent]));
     const cancel = vi.spyOn(gameApi, 'cancelChallenge').mockResolvedValue({ challenge: { ...sent, state: 'cancelled' } });
     const user = await lobby();
+    await waitFor(() => expect(screen.getByRole('tab', { name: /^Waiting/ })).toHaveAccessibleName(/, 1 game or challenge$/));
+    openWaiting();
     const waiting = await screen.findByRole('list', { name: 'Challenges waiting for others' });
     expect(within(waiting).getByText('Your Yatzy (Forced) challenge to Ingrid and Sigrid')).toBeInTheDocument();
     await user.click(within(waiting).getByRole('button', { name: 'Cancel challenge…' }));
@@ -327,7 +344,7 @@ describe('answers that arrive after the player has left Your games', () => {
     const accept = vi.spyOn(gameApi, 'acceptChallenge').mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const getGame = vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: game() });
     const user = await lobby();
-    await user.click(within(await screen.findByRole('list', { name: 'Invitations for you' })).getByRole('button', { name: 'Accept' }));
+    await user.click(within(await screen.findByRole('list', { name: 'Challenges to answer' })).getByRole('button', { name: 'Accept' }));
     expect(accept).toHaveBeenCalledTimes(1);
     await leave();
     await screen.findByRole('grid', { name: 'Chess board' });
@@ -341,7 +358,7 @@ describe('answers that arrive after the player has left Your games', () => {
     let refuse!: (error: unknown) => void;
     vi.spyOn(gameApi, 'acceptChallenge').mockReturnValue(new Promise((_, reject) => (refuse = reject)));
     const user = await lobby();
-    await user.click(within(await screen.findByRole('list', { name: 'Invitations for you' })).getByRole('button', { name: 'Accept' }));
+    await user.click(within(await screen.findByRole('list', { name: 'Challenges to answer' })).getByRole('button', { name: 'Accept' }));
     await leave();
     await screen.findByRole('grid', { name: 'Chess board' });
     const calls = vi.mocked(gameApi.listChallenges).mock.calls.length;

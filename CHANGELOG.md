@@ -6,7 +6,24 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ## Unreleased
 
+### Added
+
+- *Your games* has three views: **Needs you** (games on your turn and challenges to answer),
+  **Waiting** (games on someone else's turn, challenges you sent or accepted) and **Finished**.
+  It opens on Needs you. Each view shows how many games and challenges it holds; a count that
+  could not be loaded shows "?" or "at least", never 0. Long lists open a few at a time with
+  *Show more*, and coming back from a table shows the view you left (#156).
+- **Start a game** and **Invite a friend** are at the top of *Your games* and take you to their
+  forms further down the page (#156).
+
 ### Changed
+
+- Finished chess games are one row per friend and game type, with the tally on the row; open a
+  row to see its games. Finished Yatzy tables keep their own list (#156).
+- News about a declined or cancelled challenge is one line; open it to read the reason. It stays
+  until you dismiss it (#156).
+- A Yatzy table you resigned from, while the others play on, is listed under Waiting as one to
+  watch (#156).
 
 - Games now start only through challenges. On 2026-12-14 the owner cut over, so a browser tab
   from before v0.7.0 that was never reloaded can no longer start a game without the other

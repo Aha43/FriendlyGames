@@ -214,7 +214,8 @@ describe('who you invited to a game that is still waiting', () => {
     });
     vi.mocked(gameApi.listGames).mockResolvedValue({ games: [waitingGame(), joined] });
     await lobby();
-    const games = screen.getByRole('list', { name: 'Games in progress' });
+    // Nobody has joined and the opening move is still open: it is under Needs you (#156).
+    const games = screen.getByRole('list', { name: 'Games where it is your turn' });
     const note = await within(games).findByText(INVITED);
     expect(note.closest('p')).toHaveTextContent(`You invited ${INVITED}. Only you see this.`);
     expect(note.closest('a')).toBeNull(); // beside the link to the game, not inside it

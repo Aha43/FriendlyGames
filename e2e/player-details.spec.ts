@@ -2,7 +2,7 @@
 // with throwaway players only. A player's email is shown to that player alone; the email typed
 // into a game invitation is shown to the game's creator alone, while nobody has joined.
 import type { BrowserContext, Locator, Page } from '@playwright/test';
-import { expect, openLobby, openTable, test, uniqueName } from './fixtures';
+import { expect, ongoingGames, openLobby, openTable, test, uniqueName, yourTurn } from './fixtures';
 
 const ALL = '?types=chess,chess960,yatzy';
 type Api = (method: 'GET' | 'POST' | 'DELETE', path: string, options?: { credential?: string; data?: unknown; expect?: number }) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -149,7 +149,8 @@ test('who you invited: shown to the creator on the waiting game, on any of their
   const tablet = await (await openContext('arne-tablet', arne.identity)).newPage();
   await tablet.setViewportSize({ width: 320, height: 700 });
   await openLobby(tablet);
-  const waiting = tablet.getByRole('list', { name: 'Games in progress' }).getByRole('listitem');
+  // Nobody has joined and Arne's opening move is open: it is under Needs you (#156).
+  const waiting = yourTurn(tablet).getByRole('listitem');
   await expect(waiting).toHaveCount(1);
   await expect(waiting.locator('.invited-email')).toHaveText(`You invited ${invited}. Only you see this.`);
   await fits(tablet);
@@ -172,14 +173,14 @@ test('who you invited: shown to the creator on the waiting game, on any of their
   await expect(harald.page.locator('body')).not.toContainText(invited);
   await api('GET', `/games/${gameId}/invitation${ALL}`, { credential: harald.identity.credential, expect: 403 });
   await openLobby(harald.page);
-  await expect(harald.page.getByRole('list', { name: 'Games in progress' }).getByRole('listitem')).toHaveCount(1);
+  await expect(ongoingGames(harald.page)).toHaveCount(1);
   await expect(harald.page.locator('body')).not.toContainText(invited);
 
   // Once someone has joined there is no invitation left to show, on either of Arne's devices.
   await api('GET', `/games/${gameId}/invitation${ALL}`, { credential: arne.identity.credential, expect: 409 });
   for (const page of [arne.page, tablet]) {
     await openLobby(page);
-    await expect(page.getByRole('list', { name: 'Games in progress' }).getByRole('listitem')).toHaveCount(1);
+    await expect(ongoingGames(page)).toHaveCount(1);
     await expect(page.getByText(/You invited/)).toHaveCount(0);
     await expect(page.locator('body')).not.toContainText(invited);
   }

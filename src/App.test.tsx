@@ -1,4 +1,4 @@
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -39,6 +39,17 @@ function signIn() {
 }
 
 const consoleCalls: unknown[][] = [];
+
+/** Opens one of the three views of Your games (#156). The other two stay in the page, hidden. */
+async function openTab(name: 'Needs you' | 'Waiting' | 'Finished') {
+  fireEvent.click(await screen.findByRole('tab', { name: new RegExp(`^${name}`) }));
+}
+/** Opens a friend's row in Finished and returns it: its tally is on the row, its games inside. */
+async function openFriend(title: string) {
+  const row = (await screen.findByText(title)).closest('details')!;
+  row.open = true;
+  return row;
+}
 
 beforeEach(() => {
   localStorage.clear();
@@ -230,11 +241,12 @@ describe('lobby', () => {
       ],
     });
     render(<App />);
-    const tally = await screen.findByLabelText('Tally with Harald');
-    expect(within(tally).getByText('You').nextSibling).toHaveTextContent('2');
-    expect(within(tally).getByText('Draws').nextSibling).toHaveTextContent('1');
-    expect(within(tally).getByText('Harald').nextSibling).toHaveTextContent('1');
-    const games = within(screen.getByRole('list', { name: 'Finished games with Harald' })).getAllByRole('link');
+    await openTab('Finished');
+    const row = await openFriend('With Harald');
+    expect(within(row).getByText('You 2 · Draws 1 · Harald 1')).toBeInTheDocument();
+    // The count is of games, each once, and says its unit.
+    expect(screen.getByRole('tab', { name: /^Finished/ })).toHaveAccessibleName(/, 2 games$/);
+    const games = within(within(row).getByRole('list', { name: 'Finished games with Harald' })).getAllByRole('link');
     expect(games[0]).toHaveTextContent('11 Oct 2026');
     expect(games[0]).toHaveTextContent('You won by resignation · 1 moves');
     expect(games[0]).toHaveAttribute('href', `#/game/${GAME_ID}`);
@@ -246,8 +258,14 @@ describe('lobby', () => {
     vi.spyOn(gameApi, 'listGames').mockResolvedValue({ games: [game()] });
     vi.mocked(gameApi.history).mockRejectedValue(new NetworkError('offline'));
     render(<App />);
-    expect(await screen.findByRole('list', { name: 'Games in progress' })).toHaveTextContent('vs Harald');
-    expect(screen.getByText(/Couldn’t load everything/)).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Games where it is your turn' })).toHaveTextContent('vs Harald');
+    expect(screen.getByText(/Couldn’t load your finished games\. The rest is shown/)).toBeInTheDocument();
+    // What did not load is never counted as none.
+    expect(screen.getByRole('tab', { name: /^Finished/ })).toHaveAccessibleName(/count could not be loaded$/);
+    expect(screen.getByRole('tab', { name: /^Finished/ })).toHaveTextContent('Finished?');
+    await openTab('Finished');
+    expect(screen.getByText('Your finished games could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText('Finished games will be kept here.')).not.toBeInTheDocument();
   });
 
   it('lists games with whose move it is', async () => {
@@ -269,13 +287,21 @@ describe('lobby', () => {
       ],
     });
     render(<App />);
-    const inProgress = await screen.findByRole('list', { name: 'Games in progress' });
-    const links = within(inProgress).getAllByRole('link');
-    expect(links[0]).toHaveTextContent('vs Harald');
-    expect(links[0]).toHaveTextContent('Your move');
-    expect(links[0]).toHaveAttribute('href', `#/game/${GAME_ID}`);
-    expect(links[1]).toHaveTextContent('Harald’s move');
-    expect(links).toHaveLength(2); // finished games appear in the history instead
+    // The game to move in is under Needs you, the view that opens first.
+    const yours = within(await screen.findByRole('list', { name: 'Games where it is your turn' })).getAllByRole('link');
+    expect(yours).toHaveLength(1);
+    expect(yours[0]).toHaveTextContent('vs Harald');
+    expect(yours[0]).toHaveTextContent('Your move');
+    expect(yours[0]).toHaveAttribute('href', `#/game/${GAME_ID}`);
+    expect(screen.getByRole('tab', { name: /^Needs you/ })).toHaveAccessibleName(/, 1 game or challenge$/);
+    // The one waiting for Harald is under Waiting, and in neither view twice.
+    expect(screen.getByRole('tab', { name: /^Waiting/ })).toHaveAccessibleName(/, 1 game or challenge$/);
+    await openTab('Waiting');
+    const theirs = within(screen.getByRole('list', { name: 'Games waiting for someone else' })).getAllByRole('link');
+    expect(theirs).toHaveLength(1);
+    expect(theirs[0]).toHaveTextContent('Harald’s move');
+    // The finished one is in neither: it belongs to the history.
+    expect(screen.queryByRole('list', { name: 'Games where it is your turn' })).not.toBeInTheDocument();
   });
 
   it('creates a game and offers the invitation link to copy', async () => {
@@ -407,15 +433,16 @@ describe('lobby', () => {
         ],
       });
       render(<App />);
-      const links = within(await screen.findByRole('list', { name: 'Games in progress' })).getAllByRole('link');
+      const links = within(await screen.findByRole('list', { name: 'Games where it is your turn' })).getAllByRole('link');
       expect(links[0]).toHaveTextContent('Chess · You play White');
       expect(links[1]).toHaveTextContent('Fischer Random · You play White');
 
-      expect(await screen.findByRole('heading', { name: 'With Harald' })).toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'Fischer Random with Harald' })).toBeInTheDocument();
-      const tally = screen.getByLabelText('Fischer Random tally with Harald');
-      expect(within(tally).getByText('Harald').nextSibling).toHaveTextContent('1');
-      expect(within(screen.getByLabelText('Tally with Harald')).getByText('You').nextSibling).toHaveTextContent('1');
+      await openTab('Finished');
+      // One row per friend and game type, each with its own tally.
+      expect(within(await openFriend('With Harald')).getByText('You 1 · Draws 0 · Harald 0')).toBeInTheDocument();
+      const fischer = await openFriend('Fischer Random with Harald');
+      expect(within(fischer).getByText('You 0 · Draws 0 · Harald 1')).toBeInTheDocument();
+      expect(within(fischer).getByRole('list', { name: 'Finished Fischer Random games with Harald' })).toBeInTheDocument();
     });
   });
 
@@ -870,13 +897,15 @@ describe('lobby', () => {
       const waiting = table('forced', 3, [{ throw: [1, 2, 3, 4, 6] }, { score: 'ones' }], { id: '99999999-0000-4000-8000-000000000001' });
       vi.mocked(gameApi.listGames).mockResolvedValue({ games: [table('free', 4), waiting, game()] });
       render(<App />);
-      const links = within(await screen.findByRole('list', { name: 'Games in progress' })).getAllByRole('link');
+      const links = within(await screen.findByRole('list', { name: 'Games where it is your turn' })).getAllByRole('link');
       expect(links.map((l) => l.textContent)).toEqual([
         'with Harald, William and ØysteinYour turnYatzy · Free · 4 players',
-        'with Harald and WilliamHarald’s turnYatzy · Forced · 3 players',
         'vs HaraldYour moveChess · You play White · 0 moves',
       ]);
       expect(links[0]).toHaveAttribute('href', `#/game/${TABLE_ID}`);
+      await openTab('Waiting');
+      const theirs = within(screen.getByRole('list', { name: 'Games waiting for someone else' })).getAllByRole('link');
+      expect(theirs.map((l) => l.textContent)).toEqual(['with Harald and WilliamHarald’s turnYatzy · Forced · 3 players']);
     });
 
     it('keeps finished tables in their own list, apart from the chess tallies', async () => {
@@ -886,15 +915,17 @@ describe('lobby', () => {
         tables: [{ id: TABLE_ID, gameType: 'yatzy', finishedAt: '2026-11-12T11:00:00Z', yourSeat: 'p1', players: finished.players, result: { yatzy: finished.yatzy } }],
       });
       render(<App />);
+      await openTab('Finished');
       const results = within(await screen.findByRole('list', { name: 'Finished Yatzy tables' })).getAllByRole('link');
       expect(results).toHaveLength(1);
       expect(results[0]).toHaveTextContent('12 Nov 2026With Harald and William2ndHarald wins · You scored 280 · Free');
       expect(results[0]).toHaveAttribute('href', `#/game/${TABLE_ID}`);
       // Chess keeps its per-opponent tally, untouched by the table.
-      const tally = screen.getByLabelText('Tally with Harald');
-      expect(tally).toHaveTextContent('You1');
-      expect(screen.getByRole('heading', { name: 'Chess history' })).toBeInTheDocument();
-      expect(screen.getByRole('heading', { name: 'Yatzy results' })).toBeInTheDocument();
+      expect(within(await openFriend('With Harald')).getByText('You 1 · Draws 0 · Harald 0')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Chess, by friend' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Yatzy tables (1)' })).toBeInTheDocument();
+      // A table counts once, and is not folded into a chess tally.
+      expect(screen.getByRole('tab', { name: /^Finished/ })).toHaveAccessibleName(/, 1 game$/);
     });
 
     it('lists a table you resigned from as such, in progress and finished, with no place made up for you (#136)', async () => {
@@ -914,8 +945,12 @@ describe('lobby', () => {
         ],
       });
       render(<App />);
-      const inProgress = within(await screen.findByRole('list', { name: 'Games in progress' })).getAllByRole('link');
-      expect(inProgress.map((l) => l.textContent)).toEqual(['with Harald and WilliamYou resigned. Harald’s turnYatzy · Free · 3 players']);
+      // Still going for the others: under Waiting, marked as one to watch, and never under Needs you.
+      await openTab('Waiting');
+      const inProgress = within(await screen.findByRole('list', { name: 'Games waiting for someone else' })).getAllByRole('link');
+      expect(inProgress.map((l) => l.textContent)).toEqual(['with Harald and WilliamYou resigned. Harald’s turnYatzy · Free · 3 players · Watch the table']);
+      expect(screen.getByRole('tab', { name: /^Needs you/ })).toHaveAccessibleName(/, 0 games and challenges$/);
+      await openTab('Finished');
       const results = within(await screen.findByRole('list', { name: 'Finished Yatzy tables' })).getAllByRole('link');
       expect(results[0]).toHaveTextContent('With Harald');
       expect(results[0]).toHaveTextContent('Resigned');
@@ -926,11 +961,12 @@ describe('lobby', () => {
       expect(results[1]).not.toHaveTextContent('You scored');
     });
 
-    it('shows no Yatzy results card from a backend that sends none', async () => {
+    it('shows no Yatzy tables list from a backend that sends none', async () => {
       vi.spyOn(gameApi, 'history').mockResolvedValue({ history: [] });
       render(<App />);
-      expect(await screen.findByRole('heading', { name: 'Chess history' })).toBeInTheDocument();
-      expect(screen.queryByRole('heading', { name: 'Yatzy results' })).not.toBeInTheDocument();
+      await openTab('Finished');
+      expect(await screen.findByText('Finished games will be kept here.')).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: /Yatzy tables/ })).not.toBeInTheDocument();
     });
 
     it('opens a finished table from the lobby with its scorecard and result', async () => {

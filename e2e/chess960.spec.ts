@@ -3,7 +3,7 @@
 // after which White may castle, and the castle itself is made through the real controls.
 import type { Page } from '@playwright/test';
 import { planCastle } from './chess960Setup';
-import { acceptOnPage, expect, LOAD_BUDGET, openLobby, openTable, test, uniqueName } from './fixtures';
+import { acceptOnPage, expect, LOAD_BUDGET, openLobby, openTable, test, uniqueName, yourTurn } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
@@ -57,7 +57,8 @@ test('Fischer Random: create, join, castle through the controls, recover a lost 
 
   // Mixed lobby: both games labelled.
   await openLobby(arne);
-  const inProgress = arne.getByRole('list', { name: 'Games in progress' });
+  // Both are Arne's to move in, so both are under Needs you (#156).
+  const inProgress = yourTurn(arne);
   await expect(inProgress.getByRole('link')).toHaveCount(2);
   await expect(inProgress).toContainText('Fischer Random · You play White');
   await expect(inProgress).toContainText('Chess · You play White');

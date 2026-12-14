@@ -225,7 +225,7 @@ export default function NewTable({
 
       {sent && (
         <p className="banner flash" role="status">
-          Challenge sent to {sent}. The table starts when everyone has accepted; until then you’ll find it under Waiting for others.
+          Challenge sent to {sent}. The table starts when everyone has accepted; until then you’ll find it under Waiting.
         </p>
       )}
       <p className="form-error" role="alert">

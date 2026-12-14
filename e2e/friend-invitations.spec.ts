@@ -1,7 +1,7 @@
 // Inviting a friend before choosing a game (#111): independent browsers against the real backend,
 // with throwaway players only. A link connects one friend; no game is made by accepting it.
 import type { BrowserContext, Page } from '@playwright/test';
-import { expect, openLobby, openTable, test, uniqueName } from './fixtures';
+import { expect, ongoingGames, openLobby, openTable, test, uniqueName } from './fixtures';
 
 const ALL = '?types=chess,chess960,yatzy';
 type Api = (method: 'GET' | 'POST' | 'DELETE', path: string, options?: { credential?: string; data?: unknown; expect?: number }) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -109,7 +109,7 @@ test('a new friend: a link made by keyboard, the inviter shown before onboarding
   const haraldPicker = harald.getByRole('group', { name: 'Play with' });
   await expect(haraldPicker.getByRole('radio', { name: LONG, exact: true })).toBeVisible();
   await expect(haraldPicker.locator('.opponent-option', { hasText: LONG })).toContainText('No games together yet');
-  await expect(harald.getByText('No games in progress. Start one below.')).toBeVisible();
+  await expect(harald.getByText('Nothing needs you. You have no games yet:', { exact: false })).toBeVisible();
   await fits(harald);
   for (const who of [arne.credential]) expect((await api('GET', `/games${ALL}`, { credential: who, expect: 200 })).games).toEqual([]);
 
@@ -127,11 +127,11 @@ test('a new friend: a link made by keyboard, the inviter shown before onboarding
   await expect(arne.page.getByText(`Challenge sent to ${HARALD}.`, { exact: false })).toBeVisible();
   // Harald finds the challenge and accepts it (#134); the game starts and the picker now counts it.
   await openLobby(harald);
-  await harald.getByRole('list', { name: 'Invitations for you' }).getByRole('button', { name: 'Accept' }).click();
+  await harald.getByRole('list', { name: 'Challenges to answer' }).getByRole('button', { name: 'Accept' }).click();
   await openTable(harald);
   await expect(harald.getByRole('region', { name: `Fischer Random: you vs ${LONG}` })).toBeVisible();
   await openLobby(harald);
-  await expect(harald.getByRole('list', { name: 'Games in progress' }).getByRole('listitem')).toHaveCount(1);
+  await expect(ongoingGames(harald)).toHaveCount(1);
   await expect(harald.getByRole('group', { name: 'Play with' }).locator('.opponent-option', { hasText: LONG })).toContainText('1 game together');
 });
 
