@@ -2,7 +2,7 @@
 // real backend, on desktop and phone. Players are made through the API; everything a player
 // does about a challenge is done in the page.
 import type { BrowserContext, Page } from '@playwright/test';
-import { expect, LOAD_BUDGET, openLobby, openTable, test, uniqueName } from './fixtures';
+import { expect, LOAD_BUDGET, lobbyLoaded, lobbyTab, ongoingGame, ongoingGames, openLobby, openTable, showTab, test, uniqueName } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 // Setup calls speak as a site from before challenges (no contract level): legacy starts.
@@ -33,10 +33,12 @@ async function connect(api: Api, host: Friend, guests: Friend[]) {
 
 const challengesOf = async (api: Api, who: Friend) => api('GET', `/challenges${NEW}`, { credential: who.credential, expect: 200 });
 const gamesOf = async (api: Api, who: Friend) => (await api('GET', `/games${NEW}`, { credential: who.credential, expect: 200 })).games as { id: string; type: string; status: string }[];
-const forMe = (page: Page) => page.getByRole('list', { name: 'Invitations for you' });
-const waiting = (page: Page) => page.getByRole('list', { name: 'Challenges waiting for others' });
+// The two challenge lists are in different views of Your games (#156): to answer under Needs you,
+// waiting for others under Waiting. Found whether shown or not, so "it is gone" means gone from
+// the page; to see or use one, show its view first.
+const forMe = (page: Page) => page.locator('ul.challenges[aria-label="Challenges to answer"]');
+const waiting = (page: Page) => page.locator('ul.challenges[aria-label="Challenges waiting for others"]');
 const news = (page: Page) => page.getByRole('list', { name: 'News about your challenges' });
-const playable = (page: Page) => page.getByRole('list', { name: 'Games in progress' });
 // Emails must differ between tests that start in the same millisecond on other workers.
 const runId = (project: string) => `${Date.now()}-${project}-${crypto.randomUUID().slice(0, 8)}`;
 const fits = async (page: Page, width: number) => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
@@ -74,9 +76,15 @@ test('chess by name: nothing starts until the friend accepts; refresh keeps it; 
 
   // After a refresh it is still there, as a challenge and not as a game.
   await arne.page.reload();
+  await lobbyLoaded(arne.page);
+  // It waits for Harald, so it is under Waiting and counted there, and nothing needs Arne.
+  await expect(lobbyTab(arne.page, 'Waiting')).toHaveAccessibleName(/, 1 game or challenge$/);
+  await expect(lobbyTab(arne.page, 'Needs you')).toHaveAccessibleName(/, 0 games and challenges$/);
+  await expect(waiting(arne.page).getByText(`Your Chess challenge to ${harald.name}`)).toBeHidden();
+  await showTab(arne.page, 'Waiting');
   await expect(waiting(arne.page).getByText(`Your Chess challenge to ${harald.name}`)).toBeVisible();
   await expect(waiting(arne.page).getByText(`Waiting for: ${harald.name}.`, { exact: false })).toBeVisible();
-  await expect(playable(arne.page)).toHaveCount(0);
+  await expect(ongoingGames(arne.page)).toHaveCount(0);
 
   // Harald finds it apart from his games; looking at it, and refreshing, accepts nothing.
   await openLobby(harald.page);
@@ -101,9 +109,14 @@ test('chess by name: nothing starts until the friend accepts; refresh keeps it; 
   expect(harald.page.url()).toContain(`/game/${games[0].id}`);
 
   // Arne's lobby catches up by itself (polling), and the game is playable there.
-  await expect(playable(arne.page).getByRole('link')).toHaveCount(1, { timeout: 30_000 });
+  // It is his move, so it arrives under Needs you; he is still looking at Waiting and is not moved.
+  await expect(ongoingGames(arne.page)).toHaveCount(1, { timeout: 30_000 });
   await expect(waiting(arne.page)).toHaveCount(0);
-  await playable(arne.page).getByRole('link').click();
+  await expect(lobbyTab(arne.page, 'Waiting')).toHaveAttribute('aria-selected', 'true');
+  await expect(lobbyTab(arne.page, 'Needs you')).toHaveAccessibleName(/, 1 game or challenge$/);
+  await expect(ongoingGames(arne.page)).toBeHidden();
+  await showTab(arne.page, 'Needs you');
+  await ongoingGames(arne.page).click();
   await openTable(arne.page);
   await expect(arne.page.getByRole('status')).toHaveText('Your move');
 });
@@ -123,12 +136,14 @@ test('Fischer Random by link: a new visitor sees who invites, signs up without a
   await arne.page.getByLabel('Friend’s email').fill(`guest-${run}@example.test`);
   await expect(arne.page.getByText('The game starts when they accept.', { exact: false })).toBeVisible();
   await arne.page.getByRole('button', { name: 'Create challenge link' }).click();
-  // (The same link is also listed under Waiting for others once the lobby has refreshed.)
+  // (The same link is also listed under Waiting once the lobby has refreshed.)
   const link = await arne.page.getByRole('region', { name: 'Start a game' }).getByLabel('Invitation link', { exact: true }).inputValue();
   expect(link).toMatch(/#\/challenge\/[A-Za-z0-9_-]{43}$/);
 
   // The host sees it waiting, with the address only they see, and the link again on this device.
   await arne.page.reload();
+  await lobbyLoaded(arne.page);
+  await showTab(arne.page, 'Waiting');
   await expect(waiting(arne.page).getByText('Your Fischer Random challenge to a friend, by link')).toBeVisible();
   await expect(waiting(arne.page).getByText(`guest-${run}@example.test`)).toBeVisible();
   await expect(waiting(arne.page).getByLabel('Invitation link', { exact: true })).toHaveValue(link);
@@ -168,7 +183,11 @@ test('Fischer Random by link: a new visitor sees who invites, signs up without a
   // The host is told who and why, at 320px too; a refresh keeps it; Dismiss removes it for good.
   await arne.page.setViewportSize({ width: 320, height: 800 });
   await arne.page.reload();
+  // One line says who and what; the reason opens on request (#156).
   await expect(news(arne.page).getByRole('listitem')).toContainText(`${GUEST} declined the Fischer Random challenge: “${REASON}”`, SYNC);
+  await expect(news(arne.page).getByText(`“${REASON}”`, { exact: false })).toBeHidden();
+  await news(arne.page).locator('summary').click();
+  await expect(news(arne.page).getByText(`“${REASON}”`, { exact: false })).toBeVisible();
   await expect(waiting(arne.page)).toHaveCount(0);
   await fits(arne.page, 320);
   await arne.page.reload();
@@ -176,7 +195,7 @@ test('Fischer Random by link: a new visitor sees who invites, signs up without a
   await news(arne.page).getByRole('button', { name: 'Dismiss' }).click();
   await expect(news(arne.page)).toHaveCount(0);
   await arne.page.reload();
-  await expect(arne.page.getByText('Looking for your games…')).toBeHidden();
+  await lobbyLoaded(arne.page);
   await expect(news(arne.page)).toHaveCount(0);
   expect(await gamesOf(api, arne)).toHaveLength(0);
 });
@@ -210,8 +229,11 @@ test('Yatzy for four: one declines after another accepted and it is cancelled fo
   await expect(forMe(ingrid.page).getByText(`${host.name} challenges you to Yatzy (Forced)`)).toBeVisible();
   await expect(forMe(ingrid.page).getByText(`4 players. Turn order: ${host.name}, you, ${harald.name}, ${sigrid.name}.`)).toBeVisible();
   await forMe(ingrid.page).getByRole('button', { name: 'Accept' }).click();
-  await expect(waiting(ingrid.page).getByText('You accepted.', { exact: false })).toBeVisible();
+  // Having accepted, it waits for the others: it moves to Waiting, and she stays where she was.
   await expect(forMe(ingrid.page)).toHaveCount(0);
+  await expect(lobbyTab(ingrid.page, 'Needs you')).toHaveAttribute('aria-selected', 'true');
+  await showTab(ingrid.page, 'Waiting');
+  await expect(waiting(ingrid.page).getByText('You accepted.', { exact: false })).toBeVisible();
   expect(ingrid.page.url()).not.toContain('/game/');
 
   // Harald is told that declining ends it for everyone, and declines with a preset.
@@ -241,6 +263,7 @@ test('Yatzy for four: one declines after another accepted and it is cancelled fo
   for (const guest of [ingrid, harald]) {
     await guest.page.reload();
     await forMe(guest.page).getByRole('button', { name: 'Accept' }).click();
+    await showTab(guest.page, 'Waiting');
     await expect(waiting(guest.page).getByRole('button', { name: 'Decline after all…' })).toBeVisible();
   }
   expect(await gamesOf(api, host)).toHaveLength(0);
@@ -253,7 +276,7 @@ test('Yatzy for four: one declines after another accepted and it is cancelled fo
   expect(sigrid.page.url()).toContain(`/game/${table.id}`);
   for (const other of [host, ingrid, harald]) {
     await other.page.reload();
-    await expect(playable(other.page).locator(`a[href="#/game/${table.id}"]`)).toBeVisible(SYNC);
+    await expect(ongoingGame(other.page, table.id)).toHaveCount(1, SYNC);
     await expect(waiting(other.page)).toHaveCount(0);
     expect(await gamesOf(api, other)).toHaveLength(1);
   }
@@ -276,6 +299,7 @@ test('the host cancels after a guest accepted: the guest is told, and nobody can
   await openLobby(harald.page);
   await expect(forMe(harald.page).getByRole('button', { name: 'Accept' })).toBeVisible();
   await openLobby(host.page);
+  await showTab(host.page, 'Waiting');
   await expect(waiting(host.page).getByText(`Accepted: ${ingrid.name}. Waiting for: ${harald.name}.`, { exact: false })).toBeVisible();
   await waiting(host.page).getByRole('button', { name: 'Cancel challenge…' }).click();
   const confirm = host.page.getByRole('group', { name: 'Confirm cancelling the challenge' });
@@ -355,7 +379,7 @@ test('games from before challenges: an old link still joins at once, and a waiti
 
   // In Arne's lobby the joined game cannot be cancelled; the waiting one can.
   await openLobby(arne.page);
-  await expect(playable(arne.page).getByRole('link')).toHaveCount(2);
+  await expect(ongoingGames(arne.page)).toHaveCount(2);
   await expect(arne.page.getByRole('button', { name: 'Cancel invitation…' })).toHaveCount(1);
   // He saves an opening move on the waiting game, then cancels from its page.
   await openTable(arne.page, `/#/game/${second.game.id}`);
@@ -368,7 +392,7 @@ test('games from before challenges: an old link still joins at once, and a waiti
   await expect(confirm).toContainText('together with the opening move you saved, and the link stops working. Nothing is recorded as a win or a loss.');
   await confirm.getByRole('button', { name: 'Cancel invitation' }).click();
   await expect(arne.page.getByText('Invitation cancelled. The game is removed and its link no longer works.')).toBeVisible(SYNC);
-  await expect(playable(arne.page).getByRole('link')).toHaveCount(1);
+  await expect(ongoingGames(arne.page)).toHaveCount(1);
   await expect(arne.page.getByRole('button', { name: 'Cancel invitation…' })).toHaveCount(0);
 
   // Its link is dead, the joined game is untouched, and nothing went into anyone's history.

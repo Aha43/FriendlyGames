@@ -1,6 +1,6 @@
 // Two players in independent browser contexts, against the real local backend (`supabase start`).
 import type { Page } from '@playwright/test';
-import { acceptLink, acceptOnPage, expect, LOAD_BUDGET, openLobby, openOnlyGame, openTable, test, uniqueName } from './fixtures';
+import { acceptLink, acceptOnPage, expect, finishedWith, LOAD_BUDGET, lobbyTab, ongoingGames, openLobby, openOnlyGame, openTable, showTab, test, theirTurn, uniqueName } from './fixtures';
 
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
 
@@ -79,8 +79,9 @@ test('two players create, join, play, refresh, recover from a failed send and re
   await arne.getByRole('button', { name: 'Try again' }).click();
   const link = await arne.getByLabel('Invitation link', { exact: true }).first().inputValue();
   expect(link).toMatch(/#\/challenge\/[A-Za-z0-9_-]{43}$/);
+  await showTab(arne, 'Waiting');
   await expect(arne.getByRole('list', { name: 'Challenges waiting for others' }).getByRole('listitem')).toHaveCount(1);
-  await expect(arne.getByRole('list', { name: 'Games in progress' })).toHaveCount(0);
+  await expect(ongoingGames(arne)).toHaveCount(0);
 
   // Harald opens the link on his own device, sees who invites him, introduces himself, accepts
   // (#134) and lands at the table as Black.
@@ -132,8 +133,11 @@ test('two players create, join, play, refresh, recover from a failed send and re
 
   // Both lobbies list the game.
   await openLobby(arne);
-  await expect(arne.getByRole('list', { name: 'Games in progress' })).toContainText(`vs ${HARALD}`);
-  await expect(arne.getByRole('list', { name: 'Games in progress' })).toContainText(`${HARALD}’s move`);
+  // It is Harald's move, so Arne finds it under Waiting, and only there (#156).
+  await expect(ongoingGames(arne)).toHaveCount(1);
+  await showTab(arne, 'Waiting');
+  await expect(theirTurn(arne)).toContainText(`vs ${HARALD}`);
+  await expect(theirTurn(arne)).toContainText(`${HARALD}’s move`);
   await arne.goBack();
 
   // Harald resigns after confirming; Arne sees the result.
@@ -281,12 +285,12 @@ test('finished games become shared history: checkmate, resignation, review and p
   // After a refresh, both histories show both games and an exact tally.
   for (const [page, opponent] of [[arne, HARALD], [harald, ARNE]] as const) {
     await openLobby(page);
-    const tally = page.getByLabel(`Tally with ${opponent}`);
-    await expect(tally).toContainText('You1');
-    await expect(tally).toContainText('Draws0');
-    await expect(tally).toContainText(`${opponent}1`);
-    const games = page.getByRole('list', { name: `Finished games with ${opponent}` }).getByRole('link');
+    const row = await finishedWith(page, `With ${opponent}`);
+    await expect(row.locator('.finished-friend-tally')).toHaveText(`You 1 · Draws 0 · ${opponent} 1`);
+    const games = row.getByRole('list', { name: `Finished games with ${opponent}` }).getByRole('link');
     await expect(games).toHaveCount(2);
+    // Finished counts games, each once.
+    await expect(lobbyTab(page, 'Finished')).toHaveAccessibleName(/, 2 games$/);
   }
   const arneGames = arne.getByRole('list', { name: `Finished games with ${HARALD}` }).getByRole('link');
   await expect(arneGames.nth(0)).toContainText('You won by resignation · 1 moves');

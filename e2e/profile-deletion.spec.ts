@@ -3,7 +3,7 @@
 // typed-email confirmation; leaving without deleting; an impact that changed while deciding; a
 // lost answer; and the player's other device.
 import type { BrowserContext, Locator, Page } from '@playwright/test';
-import { expect, openLobby, openTable, test, uniqueName } from './fixtures';
+import { expect, lobbyLoaded, openLobby, openTable, test, uniqueName } from './fixtures';
 
 const ALL = '?types=chess,chess960,yatzy';
 const NEW = `${ALL}&contract=3`;
@@ -190,8 +190,8 @@ test('a real deletion: confirmed by typed email, the others keep chess, Fischer 
   const fresh = uniqueName('Arne');
   await arne.page.getByLabel('Your name').fill(fresh);
   await arne.page.getByRole('button', { name: 'Create my player' }).click();
-  await expect(arne.page.getByRole('heading', { name: 'Chess history' })).toBeVisible();
-  await expect(arne.page.getByText('Looking for your games…')).toBeHidden();
+  await expect(arne.page.getByRole('heading', { name: 'Your games' })).toBeVisible();
+  await lobbyLoaded(arne.page);
   await expect(arne.page.getByRole('status')).toHaveCount(0); // the farewell is not said to the newcomer
   await expect(arne.page.locator('main')).not.toContainText(harald.name);
   const newcomer = JSON.parse((await stored(arne.page, 'friendlygames.identity'))!);

@@ -1895,3 +1895,59 @@ button.topbar-player:focus-visible { outline: 3px solid #2f6fd6; outline-offset:
 .resign-table { margin: 0.9rem 0 0; }
 .resign-table.confirm { display: block; overflow-wrap: anywhere; }
 .resign-table.confirm p { margin: 0 0 0.4rem; }
+
+/* ---- Your games: actions, tabs and bounded lists (#156) ---- */
+.your-games-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin-bottom: 0.6rem; }
+.your-games-head h2 { margin: 0; flex: 1 1 auto; }
+.your-games-actions { display: flex; gap: 0.5rem; flex: 1 1 16rem; }
+.your-games-actions .button { flex: 1 1 0; min-height: 2.75rem; padding-inline: 0.5rem; }
+.your-games-paste { flex-basis: 100%; text-align: left; }
+/* A heading or field reached from the buttons above shows that it was reached. */
+h2[tabindex='-1']:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 4px; border-radius: 6px; }
+
+.tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.25rem; margin: 0.75rem 0 0; border-bottom: 2px solid var(--paper-edge); }
+.tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  min-height: 3.1rem;
+  padding: 0.4rem 0.2rem 0.35rem;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+.tab[aria-selected='true'] { position: relative; top: 2px; background: #fffaf0; border-color: var(--paper-edge); color: var(--ink); box-shadow: 0 2px 0 #fffaf0; }
+.tab:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 2px; }
+.tab-label { white-space: nowrap; }
+.tab-count { min-width: 1.6rem; padding: 0 0.4rem; border-radius: 999px; background: rgba(90, 60, 30, 0.12); font-size: 0.82rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tab[aria-selected='true'] .tab-count { background: var(--wood-dark); color: #fff; }
+.tab-attention .tab-count,
+.tab-attention[aria-selected='true'] .tab-count { background: #a8431f; color: #fff; }
+@media (max-width: 400px) { .tab { font-size: 0.88rem; } }
+.tabpanel { padding-top: 0.4rem; }
+.tabpanel:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 4px; border-radius: 6px; }
+.tabpanel > .list-title:first-child { margin-top: 0.5rem; }
+.more { margin: 0.2rem 0 0.4rem; }
+.empty { margin: 0.9rem 0; }
+.watch-tag { padding: 0.05rem 0.4rem; border-radius: 999px; background: rgba(90, 60, 30, 0.14); font-size: 0.78rem; font-weight: 700; }
+
+/* Finished: one row per friend and game, opened to see its games. */
+.finished-friend { border-bottom: 1px solid var(--paper-edge); }
+.finished-friend > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15rem 0.6rem; min-height: 2.75rem; padding: 0.6rem 0.2rem; cursor: pointer; }
+.finished-friend-name { flex: 1 1 9rem; min-width: 0; font-weight: 700; overflow-wrap: anywhere; }
+.finished-friend-tally { color: var(--ink-soft); font-size: 0.9rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.finished-friend[open] > summary { border-bottom: 1px dashed var(--paper-edge); }
+
+/* A notice is one line; its reason opens on request. */
+.notice { align-items: center; gap: 0.2rem 0.6rem; padding: 0.45rem 0.7rem; }
+.notice-more { flex: 1 1 12rem; min-width: 0; }
+.notice-more > summary { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; min-height: 2rem; font-weight: 600; cursor: pointer; overflow-wrap: anywhere; }
+.notice-more > summary::after { content: 'Read'; flex: none; font-weight: 400; text-decoration: underline; white-space: nowrap; }
+.notice-more[open] > summary::after { content: 'Hide'; }
+.notice-more > p { margin: 0.3rem 0 0.2rem; }

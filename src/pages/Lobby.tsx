@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import CancelWaitingGame from '../components/CancelWaitingGame';
-import ChallengeLists, { Notices } from '../components/Challenges';
+import ChallengeList, { Notices } from '../components/Challenges';
 import ChessHistory from '../components/ChessHistory';
 import InvitationShare, { LinkShare } from '../components/InvitationShare';
 import InvitedEmail from '../components/InvitedEmail';
 import InviteFriend from '../components/InviteFriend';
+import { ShowMore, TabRow, type TabInfo } from '../components/LobbyTabs';
 import PlayerDetails from '../components/PlayerDetails';
 import NewTable, { type UncertainTable } from '../components/NewTable';
 import YatzyHistory from '../components/YatzyHistory';
@@ -27,6 +28,9 @@ import {
   type TableResult,
 } from '../shared/gameApi';
 import { challengeLink, forgetInvitation, rememberInvitation, routeFromInvitation, type Identity } from '../shared/identity';
+import { finishedCount, GAMES_LIMIT, needsYou, splitOngoing, tabCount, watching, type Source } from '../shared/lobbyLists';
+import { panelId, tabId, useFocusFallback, useShown } from '../shared/lobbyParts';
+import { rememberedTab, rememberTab, type LobbyTab } from '../shared/lobbyView';
 import { navigate } from '../shared/route';
 import { newRequestId } from '../shared/requestId';
 
@@ -37,21 +41,40 @@ interface LobbyProps {
   onIdentityRejected: () => void;
 }
 
+/** A source that has never loaded: the count says so, and the tab says what is missing. */
+interface Failed {
+  games: boolean;
+  challenges: boolean;
+  history: boolean;
+}
+
+const gamesUnit = (n: number) => `${n} ${n === 1 ? 'game' : 'games'}`;
+const gamesAndChallenges = (n: number) => `${n} ${n === 1 ? 'game or challenge' : 'games and challenges'}`;
+
 export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
-  const [games, setGames] = useState<AnyGame[] | null>(null);
+  const [loaded, setGames] = useState<AnyGame[] | null>(null);
+  // How many games the backend sent, before any this client cannot read are left out.
+  const [returned, setReturned] = useState(0);
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [tables, setTables] = useState<TableResult[]>([]);
   // A one-off message from the page the player just left, e.g. after deleting a game (#93).
   const [flash, setShownFlash] = useState(takeFlash);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [failed, setFailed] = useState<Failed>({ games: false, challenges: false, history: false });
+  const [stale, setStale] = useState(false);
   // Challenges and notices (#134), from a backend that has them.
   const { starts, ask: askStarts } = useStarts();
   const [challenges, setChallenges] = useState<{ incoming: Challenge[]; outgoing: Challenge[] } | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
+  // Which view is shown (#156). Remembered for the life of the page, never in the address.
+  const [tab, setTab] = useState<LobbyTab>(() => rememberedTab(identity.playerId));
   // An answer that arrives after the lobby has closed is ignored (its timers are already cleared).
   const open = useRef(false);
+  const looked = useRef(0);
 
   const refresh = useCallback(async () => {
+    // What this backend offers was asked when the page opened. If that got no answer, challenges
+    // are not known and their counts say so; ask again with each later look, so it clears by itself.
+    if (starts === 'unknown' && looked.current++ > 0) void askStarts();
     // Games and history load independently, so one failing does not hide the other.
     const [games, history, pending, news] = await Promise.allSettled([
       gameApi.listGames(identity.credential),
@@ -63,6 +86,7 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
     if (pending.status === 'fulfilled' && pending.value) setChallenges({ incoming: pending.value.incoming, outgoing: pending.value.outgoing });
     if (news.status === 'fulfilled' && news.value) setNotices(news.value.notices);
     if (games.status === 'fulfilled') {
+      setReturned(games.value.games.length);
       // A table in a schema this client cannot read is left out, like any unknown game.
       setGames(games.value.games.filter((game) => !isTable(game) || tableView(game)));
       for (const game of games.value.games) if (game.status !== 'waiting') forgetInvitation(game.id);
@@ -73,9 +97,10 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
     }
 
     const failure = [games, history, pending, news].find((r) => r.status === 'rejected')?.reason;
-    if (failure instanceof ApiError && failure.status === 401) onIdentityRejected();
-    else setLoadError(failure ? 'Couldn’t load everything. Showing what we had; we’ll keep trying.' : null);
-  }, [identity.credential, onIdentityRejected, starts]);
+    if (failure instanceof ApiError && failure.status === 401) return onIdentityRejected();
+    setFailed({ games: games.status === 'rejected', challenges: pending.status === 'rejected', history: history.status === 'rejected' });
+    setStale(Boolean(failure));
+  }, [identity.credential, onIdentityRejected, starts, askStarts]);
 
   useEffect(() => {
     open.current = true;
@@ -93,50 +118,114 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
     };
   }, [refresh]);
 
-  const ongoing = games?.filter((g) => g.status !== 'finished') ?? [];
-  const waitingChallenges = challenges !== null && challenges.incoming.length + challenges.outgoing.length > 0;
+  function select(next: LobbyTab) {
+    rememberTab(identity.playerId, next);
+    setTab(next);
+  }
+
+  const { yours, theirs } = splitOngoing(loaded ?? []);
+  // A backend from before challenges has none: that is an answer, not something missing.
+  const withChallenges = starts !== 'legacy';
+  const incoming = challenges?.incoming ?? [];
+  const outgoing = challenges?.outgoing ?? [];
+  // Never loaded and the last try failed: say so, and never count it as none.
+  const missing = {
+    games: loaded === null && failed.games,
+    challenges: withChallenges && challenges === null && failed.challenges,
+    history: history === null && failed.history,
+  };
+  const gamesSource = (count: number): Source => ({ count: loaded === null ? null : count, failed: failed.games, name: 'games' });
+  const challengesSource = (count: number): Source =>
+    withChallenges ? { count: challenges === null ? null : count, failed: failed.challenges, name: 'challenges' } : { count: 0, failed: false, name: 'challenges' };
+  const tabs: TabInfo[] = [
+    { id: 'needs', label: 'Needs you', unit: gamesAndChallenges, count: tabCount([gamesSource(yours.length), challengesSource(incoming.length)]) },
+    { id: 'waiting', label: 'Waiting', unit: gamesAndChallenges, count: tabCount([gamesSource(theirs.length), challengesSource(outgoing.length)]) },
+    {
+      id: 'finished',
+      label: 'Finished',
+      unit: gamesUnit,
+      count: tabCount([{ count: history === null ? null : finishedCount(history, tables), failed: failed.history, name: 'finished games' }]),
+    },
+  ];
+  const nothingYet = loaded !== null && challenges !== null && loaded.length === 0 && history !== null && history.length === 0 && tables.length === 0 && incoming.length + outgoing.length === 0;
+  // Whether there are challenges is known: they loaded, or this backend has none.
+  const challengesKnown = challenges !== null || !withChallenges;
+  const lists = { identity, onIdentityRejected, onChanged: refresh, onMessage: setShownFlash };
 
   return (
     <div className="page">
-      <section className="card" aria-labelledby="games-title">
-        <h2 id="games-title">Your games</h2>
+      <section className="card your-games" aria-labelledby="games-title">
+        <div className="your-games-head">
+          <h2 id="games-title">Your games</h2>
+          {/* Until the forms get views of their own (#157) these take the player down to them. */}
+          <div className="your-games-actions">
+            <button type="button" className="button button-primary" onClick={() => goTo('new-game-title')}>
+              Start a game <span aria-hidden="true">↓</span>
+            </button>
+            <button type="button" className="button" onClick={() => goTo('invite-friend-title')}>
+              Invite a friend <span aria-hidden="true">↓</span>
+            </button>
+          </div>
+          <button type="button" className="text-button your-games-paste" onClick={() => goTo('join-link')}>
+            Got an invitation link?
+          </button>
+        </div>
         {flash && (
           <p className="banner flash" role="status">
             {flash}
           </p>
         )}
-        {loadError && <p className="banner banner-warning">{loadError}</p>}
+        {stale && (
+          <p className="banner banner-warning" role="status">
+            {loadProblem(missing)}
+          </p>
+        )}
+        {returned >= GAMES_LIMIT && (
+          <p className="banner banner-warning">
+            These are your {GAMES_LIMIT} most recently active games. Older games, also ones still going, may be missing from the lists and
+            counts below.
+          </p>
+        )}
         <Notices identity={identity} notices={notices} onChanged={refresh} onIdentityRejected={onIdentityRejected} />
-        {challenges && (
-          <ChallengeLists
-            identity={identity}
-            incoming={challenges.incoming}
-            outgoing={challenges.outgoing}
-            onChanged={refresh}
-            onIdentityRejected={onIdentityRejected}
-          />
-        )}
-        {games === null && !loadError && <p className="muted">Looking for your games…</p>}
-        {games !== null && ongoing.length === 0 && (
-          <p className="muted">{waitingChallenges ? 'No games in progress yet.' : 'No games in progress. Start one below.'}</p>
-        )}
-        {ongoing.length > 0 && (
-          <>
-            {waitingChallenges && <h3 className="list-title">Games in progress</h3>}
-            <GameLinks
-              games={ongoing}
-              label="Games in progress"
-              identity={identity}
-              onIdentityRejected={onIdentityRejected}
-              onChanged={refresh}
-              onMessage={setShownFlash}
-            />
-          </>
-        )}
-      </section>
 
-      {history && <ChessHistory history={history} />}
-      <YatzyHistory tables={tables} />
+        <TabRow tabs={tabs} selected={tab} onSelect={select} />
+        {/* All three stay in the page: what is typed or open in one survives looking at another. */}
+        <TabPanel tab="needs" selected={tab}>
+          {loaded === null && !failed.games && <p className="muted">Looking for your games…</p>}
+          {missing.games && <p className="muted">Your games could not be loaded, so there may be more here than you see.</p>}
+          <GameList title="Your turn" label="Games where it is your turn" list="yours" games={yours} {...lists} />
+          {missing.challenges && <p className="muted">Challenges to answer could not be loaded, so there may be more here than you see.</p>}
+          <ChallengeSection title="Challenges to answer" label="Challenges to answer" list="incoming" challenges={incoming} {...lists} />
+          {loaded !== null && challengesKnown && yours.length + incoming.length === 0 && (
+            <p className="muted empty">
+              {nothingYet ? (
+                <>
+                  Nothing needs you. You have no games yet: <strong>Invite a friend</strong> to connect, then <strong>Start a game</strong>.
+                </>
+              ) : (
+                'Nothing needs you right now.'
+              )}
+            </p>
+          )}
+        </TabPanel>
+        <TabPanel tab="waiting" selected={tab}>
+          {loaded === null && !failed.games && <p className="muted">Looking for your games…</p>}
+          {missing.games && <p className="muted">Your games could not be loaded, so there may be more here than you see.</p>}
+          <GameList title="Their turn" label="Games waiting for someone else" list="theirs" games={theirs} {...lists} />
+          {missing.challenges && <p className="muted">Challenges waiting for others could not be loaded.</p>}
+          <ChallengeSection title="Challenges waiting for others" label="Challenges waiting for others" list="outgoing" challenges={outgoing} {...lists} />
+          {loaded !== null && challengesKnown && theirs.length + outgoing.length === 0 && (
+            <p className="muted empty">Nothing is waiting for anyone else.</p>
+          )}
+        </TabPanel>
+        <TabPanel tab="finished" selected={tab}>
+          {history === null && !failed.history && <p className="muted">Looking for your finished games…</p>}
+          {missing.history && <p className="muted">Your finished games could not be loaded.</p>}
+          {history !== null && history.length === 0 && tables.length === 0 && <p className="muted empty">Finished games will be kept here.</p>}
+          {history && <ChessHistory history={history} playerId={identity.playerId} />}
+          <YatzyHistory tables={tables} playerId={identity.playerId} />
+        </TabPanel>
+      </section>
 
       <NewGame identity={identity} starts={starts} askStarts={askStarts} onCreated={refresh} onIdentityRejected={onIdentityRejected} />
       <InviteFriend identity={identity} onIdentityRejected={onIdentityRejected} />
@@ -150,28 +239,105 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
   );
 }
 
+/** Takes the player to a part further down the page and puts focus there, so they see they arrived. */
+function goTo(id: string) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  target.scrollIntoView?.({ block: 'start' });
+  target.focus({ preventScroll: true });
+}
+
+/** What could not be loaded, in words. Stale lists are kept; what never loaded is named. */
+function loadProblem(missing: { games: boolean; challenges: boolean; history: boolean }): string {
+  const names = [missing.games && 'your games', missing.challenges && 'your challenges', missing.history && 'your finished games'].filter(Boolean);
+  if (names.length === 0) return 'Couldn’t load everything. Showing what we had; we’ll keep trying.';
+  const list = names.length === 3 ? `${names[0]}, ${names[1]} and ${names[2]}` : names.join(' and ');
+  return `Couldn’t load ${list}. ${names.length === 3 ? 'We’ll keep trying.' : 'The rest is shown; counts may be short. We’ll keep trying.'}`;
+}
+
+/** One of the three views. Hidden, not removed, while another is shown. */
+function TabPanel({ tab, selected, children }: { tab: LobbyTab; selected: LobbyTab; children: ReactNode }) {
+  const panel = useRef<HTMLDivElement>(null);
+  // When what had focus is removed by a refresh, focus goes to the view, not to the top of the page.
+  useFocusFallback(panel, panel);
+  return (
+    <div className="tabpanel" role="tabpanel" id={panelId(tab)} aria-labelledby={tabId(tab)} tabIndex={-1} hidden={tab !== selected} ref={panel}>
+      {children}
+    </div>
+  );
+}
+
+interface ListProps {
+  identity: Identity;
+  onIdentityRejected: () => void;
+  /** Something changed on the server: load the lists again. */
+  onChanged: () => void;
+  /** Say what just happened, above the lists. */
+  onMessage: (message: string) => void;
+}
+
+/** Game lists open this many first; challenge cards are taller, so fewer. */
+const FIRST_GAMES = 5;
+const FIRST_CHALLENGES = 3;
+
+function GameList({ title, label, list, games, ...rest }: ListProps & { title: string; label: string; list: string; games: AnyGame[] }) {
+  const { visible, next, showMore, ref } = useShown(rest.identity.playerId, list, games.length, FIRST_GAMES);
+  if (games.length === 0) return null;
+  return (
+    <>
+      <h3 className="list-title">
+        {title} ({games.length})
+      </h3>
+      <GameLinks games={games.slice(0, visible)} label={label} listRef={(el) => void (ref.current = el)} {...rest} />
+      <ShowMore count={next} what="games" onClick={showMore} />
+    </>
+  );
+}
+
+function ChallengeSection({
+  title,
+  label,
+  list,
+  challenges,
+  identity,
+  onChanged,
+  onIdentityRejected,
+}: ListProps & { title: string; label: string; list: string; challenges: Challenge[] }) {
+  const { visible, next, showMore, ref } = useShown(identity.playerId, list, challenges.length, FIRST_CHALLENGES);
+  if (challenges.length === 0) return null;
+  return (
+    <>
+      <h3 className="list-title">
+        {title} ({challenges.length})
+      </h3>
+      <ChallengeList
+        identity={identity}
+        challenges={challenges}
+        shown={visible}
+        label={label}
+        listRef={(el) => void (ref.current = el)}
+        onChanged={onChanged}
+        onIdentityRejected={onIdentityRejected}
+      />
+      <ShowMore count={next} what="challenges" onClick={showMore} />
+    </>
+  );
+}
+
 function GameLinks({
   games,
   label,
+  listRef,
   identity,
   onIdentityRejected,
   onChanged,
   onMessage,
-}: {
-  games: AnyGame[];
-  label: string;
-  identity: Identity;
-  onIdentityRejected: () => void;
-  /** A game was cancelled or joined: load the list again. */
-  onChanged: () => void;
-  /** Say what just happened, above the lists. */
-  onMessage: (message: string) => void;
-}) {
+}: ListProps & { games: AnyGame[]; label: string; listRef: (el: HTMLUListElement | null) => void }) {
   return (
-    <ul className="game-links" aria-label={label}>
+    <ul className="game-links" aria-label={label} ref={listRef}>
       {games.map((game) => {
         if (isTable(game)) {
-          const yourTurn = game.turn === game.yourSeat;
+          const yourTurn = needsYou(game);
           return (
             <li key={game.id}>
               <a href={`#/game/${game.id}`} className={`game-link${yourTurn ? ' game-link-your-turn' : ''}`}>
@@ -180,13 +346,20 @@ function GameLinks({
                 <span className="game-link-meta">
                   <span className="game-link-type game-link-type-yatzy">Yatzy</span> · {MODE_LABELS[game.yatzy.mode]} ·{' '}
                   {seated(game.players).length} players
+                  {/* Still listed so it can be watched, and plainly not the player's to act on (#156). */}
+                  {watching(game) && (
+                    <>
+                      {' '}
+                      · <span className="watch-tag">Watch the table</span>
+                    </>
+                  )}
                 </span>
               </a>
             </li>
           );
         }
         const opponent = opponentName(game);
-        const yourTurn = game.status !== 'finished' && game.turn === game.yourSeat;
+        const yourTurn = needsYou(game);
         return (
           <li key={game.id}>
             <a href={`#/game/${game.id}`} className={`game-link${yourTurn ? ' game-link-your-turn' : ''}`}>
@@ -422,7 +595,9 @@ function NewGame({
       {details && (
         <PlayerDetails identity={identity} subject={{ kind: 'other', player: details }} onClose={() => setDetails(null)} onIdentityRejected={onIdentityRejected} />
       )}
-      <h2 id="new-game-title">Start a game</h2>
+      <h2 id="new-game-title" tabIndex={-1}>
+        Start a game
+      </h2>
       {type === 'yatzy' ? (
         <NewTable
           identity={identity}
@@ -451,7 +626,7 @@ function NewGame({
           ) : (
             <p role="status">
               Challenge sent to {sent.name}. The {GAME_TYPES[sent.type].label} game starts when {sent.name} accepts; until then you’ll find
-              it under Waiting for others. You play White.
+              it under Waiting. You play White.
             </p>
           )}
           <div className="button-row">
@@ -614,7 +789,7 @@ function JoinByLink() {
       <form onSubmit={submit} className="form form-inline">
         <label>
           Paste an invitation link
-          <input value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} />
+          <input id="join-link" value={text} onChange={(e) => setText(e.target.value)} autoComplete="off" spellCheck={false} />
         </label>
         <button type="submit" className="button">
           Join

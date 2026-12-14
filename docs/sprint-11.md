@@ -25,9 +25,10 @@ Issue acceptance criteria are the detailed contract; this document records order
 
 ## Design and acceptance gate (#155)
 
-Proposed layouts, the prototype and the specification are in
-[design/sprint-11](design/sprint-11/README.md), waiting for Codex's feasibility review and
-the owner's acceptance.
+The layouts, the prototype and the specification are in
+[design/sprint-11](design/sprint-11/README.md). Codex approved them and the owner accepted
+them on 2026-12-14 (PR #164). #159 keeps one gate of its own: the pinned Yatzy bar tried in
+Safari on a real phone before it is accepted.
 
 Present before/after layouts for Your games, start/invite, chess and Yatzy at desktop and
 320px. Use mock/disposable busy accounts, long names/messages, empty/loading/error states

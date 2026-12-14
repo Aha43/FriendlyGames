@@ -2,7 +2,7 @@
 // and phone. Players and tables are made through the API; resigning, playing on and deleting
 // are done in the page.
 import type { BrowserContext, Page } from '@playwright/test';
-import { expect, LOAD_BUDGET, openLobby, openTable, test, uniqueName } from './fixtures';
+import { expect, LOAD_BUDGET, lobbyLoaded, openLobby, openTable, showTab, test, uniqueName } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 const POLLED = { timeout: 20_000 }; // a table refreshes every 4 s while visible
@@ -165,8 +165,10 @@ test('two players: resigning on your turn ends the table at once; the other wins
 
   // Both find it among their Yatzy results, worded for each.
   await openLobby(guest.page);
+  await showTab(guest.page, 'Finished');
   await expect(guest.page.getByRole('list', { name: 'Finished Yatzy tables' }).getByRole('link')).toContainText(['Won']);
   await openLobby(host.page);
+  await showTab(host.page, 'Finished');
   const mine = host.page.getByRole('list', { name: 'Finished Yatzy tables' }).getByRole('link');
   await expect(mine).toContainText(['Resigned']);
   await expect(mine).not.toContainText(/1st|2nd|You scored/);
@@ -182,7 +184,8 @@ test('two players: resigning on your turn ends the table at once; the other wins
   await expect(ask.getByRole('button', { name: 'Delete game', exact: true })).toBeEnabled();
   await ask.getByRole('button', { name: 'Delete game', exact: true }).click();
   await expect(host.page.getByRole('status')).toHaveText(/^Deleted: Yatzy table with /, SYNC);
-  await expect(host.page.getByRole('heading', { name: 'Yatzy results' })).toHaveCount(0);
+  await lobbyLoaded(host.page);
+  await expect(host.page.locator('ol[aria-label="Finished Yatzy tables"]')).toHaveCount(0);
   await guest.page.goto(`/#/game/${id}`);
   await expect(guest.page.getByRole('heading', { name: 'Game not found' })).toBeVisible(SYNC);
   await api('GET', `/games/${id}${NEW}`, { credential: guest.credential, expect: 404 });
@@ -226,12 +229,14 @@ test('four players with 40-character names at 320px: the confirmation, the card 
   await expect(page.getByRole('list', { name: 'Resigned, without a place:' }).getByRole('listitem')).toHaveCount(3);
   await fits(page, 'result by resignation');
   await openLobby(page);
+  await showTab(page, 'Finished');
   await expect(page.getByRole('list', { name: 'Finished Yatzy tables' }).getByRole('link')).toContainText(['Won']);
   await fits(page, 'lobby with the result');
   // A resigned player's lobby and result, with the long winner's name.
   const other = guests[0].page;
   await other.setViewportSize({ width: 320, height: 720 });
   await openLobby(other);
+  await showTab(other, 'Finished');
   await expect(other.getByRole('list', { name: 'Finished Yatzy tables' }).getByRole('link')).toContainText(['Resigned']);
   await fits(other, 'a resigned player’s lobby');
 });

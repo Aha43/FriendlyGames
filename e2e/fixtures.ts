@@ -8,7 +8,7 @@
 //   E2E_API_TIMINGS=1 (used to measure the API while investigating #21).
 // - `api` makes setup calls straight to the API and fails at once, with the call that failed,
 //   if the server does not answer as expected.
-import { test as base, expect as baseExpect, type APIRequestContext, type BrowserContext, type Page } from '@playwright/test';
+import { test as base, expect as baseExpect, type APIRequestContext, type BrowserContext, type Locator, type Page } from '@playwright/test';
 
 export const API_URL = process.env.FG_API_URL ?? 'http://localhost:56321/functions/v1/game-api';
 
@@ -148,8 +148,7 @@ export async function openTable(page: Page, url?: string, budget = Number(proces
 export async function openLobby(page: Page, budget = Number(process.env.E2E_LOAD_BUDGET ?? LOAD_BUDGET)) {
   const started = Date.now();
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Chess history' })).toBeVisible({ timeout: budget });
-  await expect(page.getByText('Looking for your games…')).toBeHidden({ timeout: budget });
+  await lobbyLoaded(page, budget);
   if (process.env.E2E_API_TIMINGS) console.log(`[load-timing] lobby ${Date.now() - started}ms`);
 }
 
@@ -177,9 +176,57 @@ export async function acceptLink(api: ApiCall, credential: string, link: string)
 
 /** The host's page, in the lobby, goes to the one game in progress once the lobby has learnt of it. */
 export async function openOnlyGame(page: Page) {
-  const games = page.getByRole('list', { name: 'Games in progress' }).getByRole('link');
+  const games = ongoingGames(page);
   // The lobby looks again every 15 s while visible.
   await expect(games).toHaveCount(1, { timeout: 30_000 });
+  await showGame(page, games);
   await games.click();
   await openTable(page);
+}
+
+// ---------- Your games as three views (#156) ----------
+
+export const LOBBY_TABS = ['Needs you', 'Waiting', 'Finished'] as const;
+
+/** Games, challenges and finished games have all loaded: every view's count is a number (#156). */
+export async function lobbyLoaded(page: Page, budget = Number(process.env.E2E_LOAD_BUDGET ?? LOAD_BUDGET)) {
+  for (const name of LOBBY_TABS) await expect(lobbyTab(page, name)).toHaveAccessibleName(/, \d+ games?( (or|and) challenges?)?$/, { timeout: budget });
+}
+
+/** The link to one game in progress, in whichever view it is. */
+export const ongoingGame = (page: Page, gameId: string) => page.locator(`.tabpanel .game-links a.game-link[href="#/game/${gameId}"]`);
+export type LobbyTabName = (typeof LOBBY_TABS)[number];
+
+export const lobbyTab = (page: Page, name: LobbyTabName) => page.getByRole('tab', { name: new RegExp(`^${name}`) });
+
+/** Shows one of the three views. The other two stay in the page, hidden, so only this one can be used. */
+export async function showTab(page: Page, name: LobbyTabName) {
+  await lobbyTab(page, name).click();
+  await expect(lobbyTab(page, name)).toHaveAttribute('aria-selected', 'true');
+}
+
+/** Games on the player's turn (Needs you) and games waiting for someone else (Waiting). */
+export const yourTurn = (page: Page) => page.getByRole('list', { name: 'Games where it is your turn' });
+export const theirTurn = (page: Page) => page.getByRole('list', { name: 'Games waiting for someone else' });
+
+/**
+ * Every game in progress, whichever of the two views it is in, shown or not: for checks that a
+ * game is listed at all, and exactly once. To use one, show its view first with `showGame`.
+ */
+export const ongoingGames = (page: Page) => page.locator('.tabpanel .game-links a.game-link');
+
+/** Shows the view that lists this game, so it can be seen and used. */
+export async function showGame(page: Page, link: Locator) {
+  const tabId = await link.locator('xpath=ancestor::*[@role="tabpanel"]').getAttribute('aria-labelledby');
+  await page.locator(`#${tabId}`).click();
+  await expect(link).toBeVisible();
+}
+
+/** A friend's row under Finished, opened: its tally is on the row, its games inside. */
+export async function finishedWith(page: Page, title: string) {
+  await showTab(page, 'Finished');
+  const row = page.locator('details.finished-friend').filter({ has: page.locator('.finished-friend-name', { hasText: new RegExp(`^${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) }) });
+  await expect(row).toHaveCount(1);
+  if (!(await row.evaluate((el) => (el as HTMLDetailsElement).open))) await row.locator('summary').click();
+  return row;
 }

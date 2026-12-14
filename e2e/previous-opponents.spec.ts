@@ -2,7 +2,7 @@
 // Two players in independent browsers against the real backend; the first game uses the usual
 // email invitation, every later one only the picker.
 import type { Page } from '@playwright/test';
-import { acceptOnPage, expect, LOAD_BUDGET, openLobby, openTable, test, uniqueName } from './fixtures';
+import { acceptOnPage, expect, LOAD_BUDGET, lobbyLoaded, ongoingGames, openLobby, openTable, showTab, test, uniqueName } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
@@ -53,13 +53,14 @@ test('play again by name: both game types, no email, a lost reply retried into o
   await expect(arne.getByText(`You play White and ${HARALD} plays Black`, { exact: false })).toBeVisible();
   await arne.getByRole('button', { name: 'Send challenge' }).click();
   await expect(arne.getByText(`Challenge sent to ${HARALD}.`, { exact: false })).toBeVisible();
+  await showTab(arne, 'Waiting');
+  await expect(arne.getByRole('list', { name: 'Challenges waiting for others' }).getByRole('listitem')).toHaveCount(1, { timeout: 30_000 });
   await expect(arne.getByRole('list', { name: 'Challenges waiting for others' }).getByLabel('Invitation link')).toHaveCount(0);
 
   // Harald finds it in his lobby without any link, accepts, and is at the table as Black.
   await openLobby(harald);
-  const haraldGames = harald.getByRole('list', { name: 'Games in progress' });
-  await expect(haraldGames.getByRole('link')).toHaveCount(1);
-  await harald.getByRole('list', { name: 'Invitations for you' }).getByRole('button', { name: 'Accept' }).click();
+  await expect(ongoingGames(harald)).toHaveCount(1);
+  await harald.getByRole('list', { name: 'Challenges to answer' }).getByRole('button', { name: 'Accept' }).click();
   await openTable(harald);
   await expect(harald.getByRole('region', { name: `Chess: you vs ${ARNE}` })).toBeVisible();
   const chessId = harald.url().split('/game/')[1];
@@ -79,7 +80,7 @@ test('play again by name: both game types, no email, a lost reply retried into o
   // trying again with the same choice finds that one challenge.
   await openLobby(arne);
   await arne.reload();
-  await expect(arne.getByText('Looking for your games…')).toBeHidden();
+  await lobbyLoaded(arne);
   await arne.getByRole('radio', { name: 'Fischer Random (Chess960)' }).check();
   await expect(picker.getByRole('radio', { name: HARALD, exact: true })).toHaveAccessibleDescription(/^2 games together/);
   await picker.getByRole('radio', { name: HARALD, exact: true }).check();
@@ -101,8 +102,8 @@ test('play again by name: both game types, no email, a lost reply retried into o
 
   // Harald sees it labelled, accepts, and gets Black.
   await openLobby(harald);
-  await expect(harald.getByRole('list', { name: 'Invitations for you' }).getByText(`${ARNE} challenges you to Fischer Random`)).toBeVisible();
-  await harald.getByRole('list', { name: 'Invitations for you' }).getByRole('button', { name: 'Accept' }).click();
+  await expect(harald.getByRole('list', { name: 'Challenges to answer' }).getByText(`${ARNE} challenges you to Fischer Random`)).toBeVisible();
+  await harald.getByRole('list', { name: 'Challenges to answer' }).getByRole('button', { name: 'Accept' }).click();
   await openTable(harald);
   await expect(harald.getByRole('region', { name: `Fischer Random: you vs ${ARNE}` })).toBeVisible();
   await expect(harald.getByRole('status')).toHaveText(`${ARNE}’s move`);

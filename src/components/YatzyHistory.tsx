@@ -2,16 +2,22 @@
 // tallies: a table has one result for everyone at it.
 import { decidedBy, hasResigned, wonByResignation, listNames, ordinal, resultLine, seated } from '../games/yatzy';
 import type { TableResult } from '../shared/gameApi';
+import { useShown } from '../shared/lobbyParts';
+import { ShowMore } from './LobbyTabs';
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
-export default function YatzyHistory({ tables }: { tables: TableResult[] }) {
+/** Tables shown before Show more. */
+const FIRST_TABLES = 5;
+
+export default function YatzyHistory({ tables, playerId }: { tables: TableResult[]; playerId: string }) {
+  const { visible, next, showMore, ref } = useShown(playerId, 'finished-tables', tables.length, FIRST_TABLES);
   if (tables.length === 0) return null;
   return (
-    <section className="card" aria-labelledby="yatzy-history-title">
-      <h2 id="yatzy-history-title">Yatzy results</h2>
-      <ol className="games" aria-label="Finished Yatzy tables">
-        {tables.map((table) => {
+    <>
+      <h3 className="list-title">Yatzy tables ({tables.length})</h3>
+      <ol className="games" aria-label="Finished Yatzy tables" ref={(el) => void (ref.current = el)}>
+        {tables.slice(0, visible).map((table) => {
           const game = { players: table.players, yourSeat: table.yourSeat, yatzy: table.result.yatzy };
           const standings = table.result.yatzy.standings ?? [];
           const mine = standings.find((s) => s.seat === table.yourSeat);
@@ -36,6 +42,7 @@ export default function YatzyHistory({ tables }: { tables: TableResult[] }) {
           );
         })}
       </ol>
-    </section>
+      <ShowMore count={next} what="tables" onClick={showMore} />
+    </>
   );
 }

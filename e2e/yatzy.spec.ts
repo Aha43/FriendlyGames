@@ -3,7 +3,7 @@
 // the shared rules; nothing here depends on particular dice.
 import type { BrowserContext, Page } from '@playwright/test';
 import { ROWS, scoreRow, type Die, type Row } from '../supabase/functions/_shared/yatzy/rules';
-import { expect, LOAD_BUDGET, openLobby, openTable, test, uniqueName } from './fixtures';
+import { expect, LOAD_BUDGET, ongoingGame, ongoingGames, openLobby, openTable, showGame, showTab, test, uniqueName } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 const ALL = '?types=chess,chess960,yatzy';
@@ -136,7 +136,8 @@ test('three friends play Free Yatzy: seated from the picker, a lost throw retrie
   // Ben finds the table in his lobby. His first throw is saved, but its answer is lost (reads
   // too, so a refresh cannot settle it first).
   await openLobby(ben.page);
-  await ben.page.getByRole('list', { name: 'Games in progress' }).locator(`a[href="#/game/${gameId}"]`).click();
+  await showGame(ben.page, ongoingGame(ben.page, gameId));
+  await ongoingGame(ben.page, gameId).click();
   await openTable(ben.page);
   await expect(ben.page.getByRole('status')).toHaveText('Your turn: throw the dice');
   await ben.page.route('**/game-api/games/*/actions?*', async (route) => {
@@ -216,11 +217,12 @@ test('three friends play Free Yatzy: seated from the picker, a lost throw retrie
 
   // In the lobby the table is a Yatzy result of its own; the chess tallies hold no Yatzy.
   await openLobby(host.page);
+  await showTab(host.page, 'Finished');
   const results = host.page.getByRole('list', { name: 'Finished Yatzy tables' }).getByRole('link');
   await expect(results).toHaveCount(1);
   await expect(results).toContainText(`With ${ben.name} and ${anna.name}`);
-  await expect(host.page.getByRole('heading', { name: /^Yatzy with/ })).toHaveCount(0);
-  await expect(host.page.getByRole('list', { name: 'Games in progress' }).getByRole('link')).toHaveCount(2); // the two chess games
+  await expect(host.page.locator('.finished-friend-name', { hasText: /^Yatzy with/ })).toHaveCount(0);
+  await expect(ongoingGames(host.page)).toHaveCount(2); // the two chess games
   await results.click();
   await openTable(host.page);
   await expect(host.page.getByRole('table', { name: 'Final scorecard' })).toBeVisible();
@@ -236,7 +238,7 @@ test('three friends play Free Yatzy: seated from the picker, a lost throw retrie
   await expect(ben.page.getByRole('region', { name: `Chess: you vs ${anna.name}` })).toBeVisible();
   await expect(ben.page.getByRole('status')).toHaveText('Your move');
   await openLobby(anna.page);
-  await expect(anna.page.getByRole('list', { name: 'Games in progress' })).toContainText(`vs ${ben.name}`);
+  await expect(ongoingGames(anna.page).filter({ hasText: `vs ${ben.name}` })).toHaveCount(1);
 });
 
 test('Forced Yatzy for two at 320px: the next row only, by keyboard, a banked throw spent, finished and reopened', async ({ openContext, api }, testInfo) => {
@@ -367,7 +369,7 @@ test('a full table of four fits a 320px phone, from the picker to the scorecard'
     expect((await table(api, guest, gameId)).yourSeat).toBe(`p${i + 2}`);
   }
   await openLobby(guests[2].page);
-  await expect(guests[2].page.getByRole('list', { name: 'Games in progress' })).toContainText('Yatzy · Forced · 4 players');
+  await expect(ongoingGames(guests[2].page).filter({ hasText: 'Yatzy · Forced · 4 players' })).toHaveCount(1);
 });
 
 test('a 40-character unbroken name never widens a 320px phone: lobby turn, waiting table, finished results', async ({ openContext, api }, testInfo) => {
@@ -411,7 +413,9 @@ test('a 40-character unbroken name never widens a 320px phone: lobby turn, waiti
   await openLobby(page);
   const link = page.locator(`a[href="#/game/${game.id}"]`);
   await expect(link).toContainText(`${LONG}’s turn`);
-  await inside('lobby game link', link, link.locator('.game-link-status'));
+  // It is their turn, so the table is under Waiting (#156). The three views fit beside each other too.
+  await showTab(page, 'Waiting');
+  await inside('lobby game link', link, link.locator('.game-link-status'), page.getByRole('tablist'), ...(await page.getByRole('tab').all()));
   await page.getByRole('radio', { name: 'Yatzy' }).check();
   await page.getByRole('checkbox', { name: LONG, exact: true }).check();
   await inside('turn order', page.getByRole('list', { name: 'Turn order' }));
@@ -430,6 +434,7 @@ test('a 40-character unbroken name never widens a 320px phone: lobby turn, waiti
   await inside('finished table', page.getByRole('status'), standings, ...(await standings.getByRole('listitem').all()), page.getByRole('table'));
   await fits('finished table');
   await openLobby(page);
+  await showTab(page, 'Finished');
   const result = page.getByRole('list', { name: 'Finished Yatzy tables' }).getByRole('link');
   await expect(result).toContainText(`With ${LONG}`);
   await inside('lobby result', result);

@@ -148,7 +148,9 @@ export default function InviteFriend({ identity, onIdentityRejected }: InviteFri
 
   return (
     <section className="card invite-friend" aria-labelledby="invite-friend-title">
-      <h2 id="invite-friend-title">Invite a friend</h2>
+      <h2 id="invite-friend-title" tabIndex={-1}>
+        Invite a friend
+      </h2>
       <p>
         Get a link to send to a friend, without choosing a game first. When they accept, you find each other under{' '}
         <strong>Play with</strong> and can start Chess, Fischer Random or Yatzy. One link is for one friend and works for{' '}
