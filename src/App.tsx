@@ -22,6 +22,7 @@ import {
   signedOutUnconfirmed,
   type Identity,
 } from './shared/identity';
+import { forgetRequests } from './shared/requests';
 import { navigate, useRoute } from './shared/route';
 
 /**
@@ -49,6 +50,11 @@ export default function App() {
     signedOutUnconfirmed() ? 'unconfirmed' : null,
   );
   const toldUnanswered = useRef(false);
+
+  // Requests in memory (a start, a friend invitation) belong to the player who made them: signing
+  // out, a deleted profile or another player entering forgets them, and their late answers with them.
+  const playerId = identity?.playerId;
+  useEffect(() => forgetRequests, [playerId]);
 
   // The profile is gone: forget this browser's account data (credential, invitation links, the
   // pending request) and go back to the start. Games saved under "Play on one device" belong to

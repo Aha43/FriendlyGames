@@ -41,6 +41,17 @@ function signIn() {
 const consoleCalls: unknown[][] = [];
 
 /** Opens one of the three views of Your games (#156). The other two stay in the page, hidden. */
+/** Start a game opens in place of the lists (#157). */
+async function openStart(user = userEvent.setup()) {
+  await user.click(await screen.findByRole('button', { name: 'Start a game' }));
+  await screen.findByRole('heading', { name: 'Start a game' });
+}
+/** Give up a start whose answer never came: asked once, then the form is back. */
+async function discardUnconfirmed(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Discard…' }));
+  expect(screen.getByText(/It may still have been sent/)).toHaveFocus();
+  await user.click(screen.getByRole('button', { name: 'Discard it' }));
+}
 async function openTab(name: 'Needs you' | 'Waiting' | 'Finished') {
   fireEvent.click(await screen.findByRole('tab', { name: new RegExp(`^${name}`) }));
 }
@@ -315,6 +326,7 @@ describe('lobby', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
     render(<App />);
+    await openStart(user); // the same user: a second one would put its own clipboard in place of the one watched here
 
     await user.type(screen.getByLabelText('Friend’s email'), 'harald@example.test');
     await user.click(screen.getByRole('button', { name: 'Create game' }));
@@ -337,6 +349,7 @@ describe('lobby', () => {
       .mockRejectedValueOnce(new NetworkError('lost'))
       .mockResolvedValueOnce({ game: game({ status: 'waiting', revision: 0 }), invitation: { token: TOKEN }, duplicate: true });
     render(<App />);
+    await openStart();
 
     await user.type(screen.getByLabelText('Friend’s email'), 'harald@example.test');
     await user.click(screen.getByRole('button', { name: 'Create game' }));
@@ -349,17 +362,26 @@ describe('lobby', () => {
     expect(await screen.findByLabelText('Invitation link')).toHaveValue(`http://localhost:3000/#/join/${TOKEN}`);
   });
 
-  it('uses a new request ID when the friend’s email is changed after an unconfirmed attempt', async () => {
+  it('holds an unconfirmed attempt as it was asked; once discarded, a changed email is a new request', async () => {
     const user = userEvent.setup();
     vi.spyOn(gameApi, 'listGames').mockResolvedValue({ games: [] });
     const create = vi.spyOn(gameApi, 'createGame').mockRejectedValue(new NetworkError('lost'));
     render(<App />);
+    await openStart();
     await user.type(screen.getByLabelText('Friend’s email'), 'harald@example.test');
     await user.click(screen.getByRole('button', { name: 'Create game' }));
     await screen.findByText(/Couldn’t confirm/);
+    // What was asked is read back, and cannot be changed into something else under the same request.
+    expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameChessWithSomeone new, by a link you send (harald@example.test)');
+    expect(screen.queryByLabelText('Friend’s email')).not.toBeInTheDocument();
+    expect(screen.getByText('To start something different, try again or discard this one first.')).toBeInTheDocument();
+
+    await discardUnconfirmed(user);
+    expect(screen.getByLabelText('Friend’s email')).toHaveValue('harald@example.test');
     await user.clear(screen.getByLabelText('Friend’s email'));
     await user.type(screen.getByLabelText('Friend’s email'), 'other@example.test');
     await user.click(screen.getByRole('button', { name: 'Create game' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
     expect(create.mock.calls[1][2]).not.toBe(create.mock.calls[0][2]);
   });
 
@@ -375,6 +397,7 @@ describe('lobby', () => {
         .spyOn(gameApi, 'createGame')
         .mockResolvedValue({ game: fischerGame({ status: 'waiting', revision: 0 }), invitation: { token: TOKEN }, duplicate: false });
       render(<App />);
+      await openStart();
 
       expect(screen.getByRole('radio', { name: 'Chess' })).toBeChecked();
       expect(screen.queryByText(/one of 960 arrangements/)).not.toBeInTheDocument();
@@ -397,6 +420,7 @@ describe('lobby', () => {
         .mockRejectedValueOnce(new NetworkError('lost'))
         .mockResolvedValueOnce({ game: fischerGame({ status: 'waiting', revision: 0 }), invitation: { token: TOKEN }, duplicate: true });
       render(<App />);
+      await openStart();
       await user.click(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' }));
       await user.type(screen.getByLabelText('Friend’s email'), 'harald@example.test');
       await user.click(screen.getByRole('button', { name: 'Create game' }));
@@ -406,17 +430,20 @@ describe('lobby', () => {
       expect(create.mock.calls[1][3]).toBe('chess960');
     });
 
-    it('uses a new request ID when the type is changed after an unconfirmed attempt', async () => {
+    it('uses a new request ID when the type is changed after an unconfirmed attempt was discarded', async () => {
       const user = userEvent.setup();
       vi.spyOn(gameApi, 'listGames').mockResolvedValue({ games: [] });
       const create = vi.spyOn(gameApi, 'createGame').mockRejectedValue(new NetworkError('lost'));
       render(<App />);
+      await openStart();
       await user.type(screen.getByLabelText('Friend’s email'), 'harald@example.test');
       await user.click(screen.getByRole('button', { name: 'Create game' }));
       await screen.findByText(/Couldn’t confirm/);
+      expect(screen.queryByRole('radio', { name: 'Fischer Random (Chess960)' })).not.toBeInTheDocument();
+      await discardUnconfirmed(user);
       await user.click(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' }));
-      expect(screen.getByRole('button', { name: 'Create game' })).toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Create game' }));
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
       expect(create.mock.calls[1][2]).not.toBe(create.mock.calls[0][2]);
       expect(create.mock.calls.map((call) => call[3])).toEqual(['chess', 'chess960']);
     });
@@ -459,6 +486,7 @@ describe('lobby', () => {
 
     it('lists previous opponents with truthful context and nobody chosen', async () => {
       render(<App />);
+      await openStart();
       const picker = await screen.findByRole('group', { name: 'Play with' });
       const harald = within(picker).getByRole('radio', { name: 'Harald' });
       expect(harald).toHaveAccessibleDescription('3 games together · Last shared game 9 Nov 2026');
@@ -477,6 +505,7 @@ describe('lobby', () => {
       const createWith = vi.spyOn(gameApi, 'createGameWith').mockResolvedValue(direct());
       const create = vi.spyOn(gameApi, 'createGame');
       render(<App />);
+      await openStart();
       await user.click(await screen.findByRole('radio', { name: 'Harald' }));
       expect(screen.getByText('You play White. Harald plays Black and sees the game in their lobby.')).toBeInTheDocument();
       expect(screen.queryByLabelText('Friend’s email')).not.toBeInTheDocument();
@@ -492,6 +521,7 @@ describe('lobby', () => {
       const user = userEvent.setup();
       const createWith = vi.spyOn(gameApi, 'createGameWith').mockResolvedValue(direct({ type: 'chess960' }));
       render(<App />);
+      await openStart();
       await user.click(await screen.findByRole('radio', { name: 'Øystein' }));
       await user.click(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' }));
       expect(screen.getByRole('radio', { name: 'Øystein' })).toBeChecked();
@@ -506,6 +536,7 @@ describe('lobby', () => {
         .spyOn(gameApi, 'createGame')
         .mockResolvedValue({ game: game({ status: 'waiting', revision: 0 }), invitation: { token: TOKEN }, duplicate: false });
       render(<App />);
+      await openStart();
       await user.click(await screen.findByRole('radio', { name: 'Harald' }));
       await user.click(screen.getByRole('radio', { name: 'Invite someone new' }));
       expect(screen.queryByText(/plays Black/)).not.toBeInTheDocument();
@@ -519,6 +550,7 @@ describe('lobby', () => {
     it('shows only the invitation form when nobody has been played yet', async () => {
       vi.mocked(gameApi.listOpponents).mockResolvedValue({ opponents: [] });
       render(<App />);
+      await openStart();
       await waitFor(() => expect(gameApi.listOpponents).toHaveBeenCalled());
       await waitFor(() => expect(screen.queryByText(/Looking for people/)).not.toBeInTheDocument());
       expect(screen.queryByRole('group', { name: 'Play with' })).not.toBeInTheDocument();
@@ -533,6 +565,7 @@ describe('lobby', () => {
         .mockReturnValueOnce(new Promise((_, reject) => (fail = reject)))
         .mockResolvedValueOnce({ opponents: [HARALD] });
       render(<App />);
+      await openStart();
       expect(await screen.findByText('Looking for people you can play with…')).toBeInTheDocument();
       expect(screen.getByLabelText('Friend’s email')).toBeInTheDocument();
 
@@ -551,6 +584,7 @@ describe('lobby', () => {
       let resolve!: (v: { opponents: (typeof HARALD)[] }) => void;
       vi.mocked(gameApi.listOpponents).mockReturnValueOnce(new Promise((r) => (resolve = r)));
       render(<App />);
+      await openStart();
       await user.type(await screen.findByLabelText('Friend’s email'), 'new@example.test');
       resolve({ opponents: [HARALD] });
       expect(await screen.findByRole('radio', { name: 'Invite someone new' })).toBeChecked();
@@ -568,42 +602,53 @@ describe('lobby', () => {
         .mockRejectedValueOnce(new NetworkError('lost'))
         .mockResolvedValueOnce({ ...direct(), duplicate: true });
       render(<App />);
+      await openStart();
       await user.click(await screen.findByRole('radio', { name: 'Harald' }));
       await user.click(screen.getByRole('button', { name: 'Start game' }));
       expect(await screen.findByText(/Couldn’t confirm whether the game was created/)).toBeInTheDocument();
+      expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameChessWithHarald');
       await user.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(createWith).toHaveBeenCalledTimes(2));
       expect(createWith.mock.calls[1]).toEqual(createWith.mock.calls[0]);
 
-      // Another opponent: a new request.
+      // Another opponent: the unconfirmed one is discarded first, and this is a new request.
+      await discardUnconfirmed(user);
+      expect(screen.getByRole('radio', { name: 'Harald' })).toBeChecked(); // the form comes back as it was
       await user.click(screen.getByRole('radio', { name: 'Øystein' }));
-      await user.click(await screen.findByRole('button', { name: 'Start game' }));
+      await user.click(screen.getByRole('button', { name: 'Start game' }));
       await waitFor(() => expect(createWith).toHaveBeenCalledTimes(3));
       expect(createWith.mock.calls[2][2]).not.toBe(createWith.mock.calls[0][2]);
 
       // Another type: a new request again.
+      await discardUnconfirmed(user);
       await user.click(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' }));
-      await user.click(await screen.findByRole('button', { name: 'Start game' }));
+      await user.click(screen.getByRole('button', { name: 'Start game' }));
       await waitFor(() => expect(createWith).toHaveBeenCalledTimes(4));
       expect(createWith.mock.calls[3][2]).not.toBe(createWith.mock.calls[2][2]);
       expect(createWith.mock.calls[3].slice(1, 2).concat(createWith.mock.calls[3][3])).toEqual([OYSTEIN.id, 'chess960']);
 
       // The same intent again finds the game the lost reply was about.
-      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await user.click(await screen.findByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(window.location.hash).toBe(`#/game/${GAME_ID}`));
       expect(createWith.mock.calls[4]).toEqual(createWith.mock.calls[3]);
     });
 
-    it('sends one request however often Start game is pressed', async () => {
+    it('sends one request however often Start game is pressed, and stays open until it is answered', async () => {
       const user = userEvent.setup();
       let finish!: (v: ReturnType<typeof direct>) => void;
       const createWith = vi.spyOn(gameApi, 'createGameWith').mockReturnValue(new Promise((r) => (finish = r)));
       render(<App />);
+      await openStart();
       await user.click(await screen.findByRole('radio', { name: 'Harald' }));
       const start = screen.getByRole('button', { name: 'Start game' });
       await user.dblClick(start);
-      expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
-      await user.keyboard('{Enter}');
+      expect(screen.getByText(/Creating…/)).toHaveAttribute('role', 'status');
+      expect(screen.queryByRole('button', { name: 'Start game' })).not.toBeInTheDocument();
+      // Focus is not dropped when the form goes; closing waits for the answer, by button and by Escape.
+      expect(screen.getByRole('heading', { name: 'Start a game' })).toHaveFocus();
+      expect(screen.getByRole('button', { name: 'Your games' })).toBeDisabled();
+      await user.keyboard('{Enter}{Escape}');
+      expect(screen.getByRole('heading', { name: 'Start a game' })).toBeInTheDocument();
       expect(createWith).toHaveBeenCalledTimes(1);
       finish(direct());
       await waitFor(() => expect(window.location.hash).toBe(`#/game/${GAME_ID}`));
@@ -613,6 +658,7 @@ describe('lobby', () => {
       const user = userEvent.setup();
       const createWith = vi.spyOn(gameApi, 'createGameWith').mockResolvedValue(direct());
       render(<App />);
+      await openStart();
       const harald = await screen.findByRole('radio', { name: 'Harald' });
       harald.focus();
       expect(harald).not.toBeChecked(); // focus alone chooses nobody
@@ -631,6 +677,7 @@ describe('lobby', () => {
         .mockRejectedValueOnce(new ApiError(404, 'opponent_not_found', 'x'))
         .mockRejectedValueOnce(new ApiError(400, 'unsupported_game_type', 'x'));
       render(<App />);
+      await openStart();
       await user.click(await screen.findByRole('radio', { name: 'Harald' }));
       await user.click(screen.getByRole('button', { name: 'Start game' }));
       expect(await screen.findByText('You have no earlier game with that player. Invite them by email instead.')).toHaveAttribute('role', 'alert');
@@ -644,6 +691,7 @@ describe('lobby', () => {
       const many = Array.from({ length: 9 }, (_, i) => ({ ...HARALD, id: `00000000-0000-4000-8000-0000000001${i}0`, displayName: `Friend ${i + 1}` }));
       vi.mocked(gameApi.listOpponents).mockResolvedValue({ opponents: many });
       render(<App />);
+      await openStart();
       const picker = await screen.findByRole('group', { name: 'Play with' });
       expect(within(picker).getAllByRole('radio')).toHaveLength(7); // six names and Invite someone new
       await user.click(screen.getByRole('button', { name: 'Show all 9' }));
@@ -673,6 +721,7 @@ describe('lobby', () => {
     it('offers Yatzy next to the chess games, explains it, and seats nobody until picked', async () => {
       const user = userEvent.setup();
       render(<App />);
+      await openStart();
       await chooseYatzy(user);
       expect(screen.getByText(/Yatzy for two to four players, with people you’ve already played/)).toBeInTheDocument();
       expect(screen.getByText(/Score on your first throw to bank two extra throws/)).toBeInTheDocument();
@@ -693,6 +742,7 @@ describe('lobby', () => {
     it('shows the turn order, host first and guests as picked, before starting; a table holds four', async () => {
       const user = userEvent.setup();
       render(<App />);
+      await openStart();
       await chooseYatzy(user);
       await user.click(screen.getByRole('checkbox', { name: 'William' }));
       await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
@@ -714,6 +764,7 @@ describe('lobby', () => {
       const create = vi.spyOn(gameApi, 'createTable').mockResolvedValue(made('free', 3));
       vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: table('free', 3) });
       render(<App />);
+      await openStart();
       await chooseYatzy(user);
       await user.click(screen.getByRole('radio', { name: 'Free' }));
       await user.click(screen.getByRole('checkbox', { name: 'William' }));
@@ -732,6 +783,7 @@ describe('lobby', () => {
       const create = vi.spyOn(gameApi, 'createTable').mockResolvedValue(made('forced', 2));
       vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: table('forced', 2) });
       render(<App />);
+      await openStart();
       await chooseYatzy(user);
       screen.getByRole('checkbox', { name: 'Harald' }).focus();
       await user.keyboard(' ');
@@ -744,39 +796,45 @@ describe('lobby', () => {
       const user = userEvent.setup();
       const create = vi.spyOn(gameApi, 'createTable').mockRejectedValue(new NetworkError('lost'));
       render(<App />);
+      await openStart();
       await chooseYatzy(user);
       await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
       await user.click(screen.getByRole('checkbox', { name: 'William' }));
       await user.click(screen.getByRole('button', { name: 'Start Yatzy' }));
       expect(await screen.findByText(/Couldn’t confirm whether the table was created/)).toBeInTheDocument();
+      expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameYatzyOrderForcedPlayers, in turn orderYou, Harald and William');
       await user.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
       expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
       const ids = new Set([create.mock.calls[0][3]]);
 
-      // A different mode.
+      // A different mode: discard first, and the form is back with the same people in the same order.
+      await discardUnconfirmed(user);
+      expect(turnOrder()).toEqual(['You (host)', 'Harald', 'William']);
       await user.click(screen.getByRole('radio', { name: 'Free' }));
-      await user.click(await screen.findByRole('button', { name: 'Start Yatzy' }));
+      await user.click(screen.getByRole('button', { name: 'Start Yatzy' }));
       await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
       // The same two guests in the other order.
+      await discardUnconfirmed(user);
       await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
       await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
-      await user.click(await screen.findByRole('button', { name: 'Start Yatzy' }));
+      await user.click(screen.getByRole('button', { name: 'Start Yatzy' }));
       await waitFor(() => expect(create).toHaveBeenCalledTimes(4));
       expect(create.mock.calls[3][2]).toEqual([WILLIAM.id, HARALD.id]);
       // One guest fewer.
+      await discardUnconfirmed(user);
       await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
-      await user.click(await screen.findByRole('button', { name: 'Start Yatzy' }));
+      await user.click(screen.getByRole('button', { name: 'Start Yatzy' }));
       await waitFor(() => expect(create).toHaveBeenCalledTimes(5));
       for (const call of create.mock.calls.slice(2)) ids.add(call[3]);
       expect(ids.size).toBe(4);
       // The same intent again keeps its ID.
-      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      await user.click(await screen.findByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(create).toHaveBeenCalledTimes(6));
       expect(create.mock.calls[5]).toEqual(create.mock.calls[4]);
     });
 
-    it('keeps the request of an unconfirmed start while another game is chosen and Yatzy chosen again (review of af58355)', async () => {
+    it('keeps an unconfirmed table exactly as asked while the view is closed, and retries the same request from the lists (#157)', async () => {
       const user = userEvent.setup();
       // The table was created, but its reply was lost; the retry must find it, not make another.
       const create = vi
@@ -785,6 +843,7 @@ describe('lobby', () => {
         .mockResolvedValueOnce({ ...made('free', 3), duplicate: true });
       vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: table('free', 3) });
       render(<App />);
+      await openStart();
       await chooseYatzy(user);
       await user.click(screen.getByRole('radio', { name: 'Free' }));
       await user.click(screen.getByRole('checkbox', { name: 'William' }));
@@ -792,27 +851,23 @@ describe('lobby', () => {
       await user.click(screen.getByRole('button', { name: 'Start Yatzy' }));
       expect(await screen.findByText(/Couldn’t confirm whether the table was created/)).toBeInTheDocument();
 
-      // Away to Chess (and Fischer Random), then back: the form starts empty again.
-      await user.click(screen.getByRole('radio', { name: 'Chess' }));
-      expect(screen.queryByRole('checkbox', { name: 'William' })).not.toBeInTheDocument();
-      await user.click(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' }));
-      await user.click(screen.getByRole('radio', { name: 'Yatzy' }));
-      expect(screen.getByRole('button', { name: 'Start Yatzy' })).toBeDisabled();
-      // A different table is an ordinary new start…
-      await user.click(screen.getByRole('checkbox', { name: 'William' }));
-      expect(screen.getByRole('button', { name: 'Start Yatzy' })).toBeEnabled();
-      expect(screen.queryByText(/Couldn’t confirm/)).not.toBeInTheDocument();
-      // …but the same mode and guests in the same order is the unconfirmed one: same request.
-      await user.click(screen.getByRole('radio', { name: 'Free' }));
-      await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
-      expect(screen.getByText(/Couldn’t confirm whether the table was created/)).toBeInTheDocument();
+      // Back to the lists: it is not hidden there, and one step away.
+      await user.click(screen.getByRole('button', { name: 'Your games' }));
+      const strip = screen.getByText('Your request to start Yatzy (Free) with William and Harald couldn’t be confirmed. It may or may not have been sent.');
+      expect(strip.closest('[role="alert"]')).not.toBeNull();
+      // Start a game opens the same thing: nothing else can be started in its place.
+      await user.click(screen.getByRole('button', { name: 'Start a game' }));
+      expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameYatzyOrderFreePlayers, in turn orderYou, William and Harald');
+      expect(screen.queryByRole('button', { name: 'Start Yatzy' })).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Your games' }));
+      await user.click(screen.getByRole('button', { name: 'Open it' }));
       await user.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
       expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
       await waitFor(() => expect(window.location.hash).toBe(`#/game/${TABLE_ID}`));
     });
 
-    it('holds the game choice still while a start is on its way, so it cannot be sent twice (review of 1345127)', async () => {
+    it('holds the whole start still while it is on its way, so it cannot be sent twice (review of 1345127)', async () => {
       const user = userEvent.setup();
       let lose!: (e: unknown) => void;
       const create = vi
@@ -821,42 +876,39 @@ describe('lobby', () => {
         .mockResolvedValueOnce({ ...made('forced', 2), duplicate: true });
       vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: table('forced', 2) });
       render(<App />);
+      await openStart();
       await chooseYatzy(user);
       await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
       await user.click(screen.getByRole('button', { name: 'Start Yatzy' }));
 
-      // The request is in flight: no other game can be chosen, by pointer or keyboard.
-      expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
-      for (const name of ['Chess', 'Fischer Random (Chess960)', 'Yatzy']) expect(screen.getByRole('radio', { name })).toBeDisabled();
-      await user.click(screen.getByRole('radio', { name: 'Chess' }));
-      screen.getByRole('radio', { name: 'Yatzy' }).focus();
-      await user.keyboard('{ArrowUp}');
-      expect(screen.getByRole('radio', { name: 'Yatzy' })).toBeChecked();
-      expect(screen.getByRole('checkbox', { name: 'Harald' })).toBeChecked();
+      // The request is in flight: there is no game to choose and nothing to send, by pointer or keyboard.
+      expect(screen.getByText(/Creating…/)).toBeInTheDocument();
+      expect(screen.queryByRole('radio')).not.toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Your games' })).toBeDisabled();
+      await user.keyboard('{Enter}{Escape}');
+      expect(screen.getByLabelText('What you asked for')).toHaveTextContent('Players, in turn orderYou and Harald');
       expect(create).toHaveBeenCalledTimes(1);
 
-      // Its reply is lost. The choice is free again, and the same table retries the same request.
+      // Its reply is lost. The view can be left again, and the same table retries the same request.
       lose(new NetworkError('lost'));
       expect(await screen.findByText(/Couldn’t confirm whether the table was created/)).toBeInTheDocument();
-      expect(screen.getByRole('radio', { name: 'Chess' })).toBeEnabled();
-      await user.click(screen.getByRole('radio', { name: 'Chess' }));
-      await user.click(screen.getByRole('radio', { name: 'Yatzy' }));
-      await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
+      expect(screen.getByRole('button', { name: 'Your games' })).toBeEnabled();
       await user.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
       expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
     });
 
-    it('holds the game choice still while a chess start is on its way too', async () => {
+    it('holds a chess start still while it is on its way too', async () => {
       const user = userEvent.setup();
       let finish!: (v: { game: SharedGame; invitation: null; duplicate: boolean }) => void;
       const createWith = vi.spyOn(gameApi, 'createGameWith').mockReturnValue(new Promise((resolve) => (finish = resolve)));
       render(<App />);
+      await openStart();
       await user.click(await screen.findByRole('radio', { name: 'Harald' }));
       await user.click(screen.getByRole('button', { name: 'Start game' }));
-      expect(screen.getByRole('radio', { name: 'Yatzy' })).toBeDisabled();
-      await user.click(screen.getByRole('radio', { name: 'Yatzy' }));
-      expect(screen.getByRole('radio', { name: 'Chess' })).toBeChecked();
+      expect(screen.queryByRole('radio', { name: 'Yatzy' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Your games' })).toBeDisabled();
       expect(createWith).toHaveBeenCalledTimes(1);
       finish({ game: game({ revision: 0 }), invitation: null, duplicate: false });
       await waitFor(() => expect(window.location.hash).toBe(`#/game/${GAME_ID}`));
@@ -867,26 +919,36 @@ describe('lobby', () => {
       let fail!: (e: unknown) => void;
       const create = vi.spyOn(gameApi, 'createTable').mockReturnValue(new Promise((_, reject) => (fail = reject)));
       render(<App />);
+      await openStart();
       await chooseYatzy(user);
       await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
       await user.dblClick(screen.getByRole('button', { name: 'Start Yatzy' }));
-      expect(screen.getByRole('button', { name: 'Creating…' })).toBeDisabled();
+      expect(screen.getByText(/Creating…/)).toBeInTheDocument();
       expect(create).toHaveBeenCalledTimes(1);
       fail(new ApiError(404, 'opponent_not_found', 'x'));
       expect(await screen.findByText('You can only seat people you’ve already played a game with.')).toHaveAttribute('role', 'alert');
+      // Nothing was started: the form is back as it was, to change or send again.
+      expect(screen.getByRole('checkbox', { name: 'Harald' })).toBeChecked();
+      expect(screen.getByRole('button', { name: 'Start Yatzy' })).toBeEnabled();
     });
 
     it('says how to get someone to seat when nobody has been played yet, and a load failure is not that', async () => {
       const user = userEvent.setup();
       vi.mocked(gameApi.listOpponents).mockResolvedValueOnce({ opponents: [] }).mockRejectedValue(new NetworkError('offline'));
+      vi.spyOn(gameApi, 'listFriendInvitations').mockResolvedValue({ invitations: [], limit: 20, validDays: 30 });
       const first = render(<App />);
+      await openStart();
       await waitFor(() => expect(screen.queryByText(/Looking for people/)).not.toBeInTheDocument());
       await user.click(screen.getByRole('radio', { name: 'Yatzy' }));
-      expect(screen.getByText(/Nobody to seat yet\. Yatzy is for your friends: use/)).toBeInTheDocument();
+      expect(screen.getByText(/Nobody to seat yet\. Yatzy is for your friends:/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Start Yatzy' })).toBeDisabled();
+      // The way to get someone is one step from here.
+      await user.click(screen.getByRole('button', { name: 'invite a friend' }));
+      expect(screen.getByRole('heading', { name: 'Invite a friend' })).toHaveFocus();
       first.unmount();
 
       render(<App />);
+      await openStart();
       await user.click(await screen.findByRole('radio', { name: 'Yatzy' }));
       expect(await screen.findByText(/Couldn’t load the people you can play with\./)).toBeInTheDocument();
       expect(screen.queryByText(/Nobody to seat yet/)).not.toBeInTheDocument();
@@ -1182,6 +1244,7 @@ describe('lobby', () => {
         .mockRejectedValueOnce(new ApiError(410, 'game_deleted', 'x'))
         .mockRejectedValueOnce(new NetworkError('offline'));
       render(<App />);
+      await openStart();
       await user.type(await screen.findByLabelText('Friend’s email'), 'harald@example.test');
       await user.click(screen.getByRole('button', { name: 'Create game' }));
       await screen.findByText(/Couldn’t confirm whether the game was created/);
@@ -1195,15 +1258,17 @@ describe('lobby', () => {
     });
   });
 
-  it('joins from a pasted invitation link', async () => {
+  it('joins from a pasted invitation link, one step from the lists', async () => {
     const user = userEvent.setup();
     vi.spyOn(gameApi, 'listGames').mockResolvedValue({ games: [] });
+    vi.spyOn(gameApi, 'listFriendInvitations').mockResolvedValue({ invitations: [], limit: 20, validDays: 30 });
     const redeem = vi.spyOn(gameApi, 'redeemInvitation').mockResolvedValue({ game: game({ yourSeat: 'black' }) });
     vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: game({ yourSeat: 'black' }) });
     render(<App />);
 
-    await user.type(screen.getByLabelText('Paste an invitation link'), `https://friends.example/#/join/${TOKEN}`);
-    await user.click(screen.getByRole('button', { name: 'Join' }));
+    await user.click(await screen.findByRole('button', { name: 'Got an invitation link?' }));
+    expect(screen.getByLabelText('Paste an invitation link')).toHaveFocus();
+    await user.keyboard(`https://friends.example/#/join/${TOKEN}{Enter}`);
 
     expect(await screen.findByRole('grid', { name: 'Chess board' })).toBeInTheDocument();
     expect(redeem).toHaveBeenCalledWith(CREDENTIAL, TOKEN);

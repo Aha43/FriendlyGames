@@ -43,9 +43,11 @@ const card = () => screen.getByRole('region', { name: 'Invite a friend' });
 async function lobby() {
   signIn();
   render(<App />);
-  await screen.findByRole('heading', { name: 'Your games' });
+  const user = userEvent.setup();
+  // Invite a friend opens in place of the lists (#157).
+  await user.click(await screen.findByRole('button', { name: 'Invite a friend' }));
   await waitFor(() => expect(gameApi.listFriendInvitations).toHaveBeenCalled());
-  return userEvent.setup();
+  return user;
 }
 
 describe('Invite a friend, on Your games', () => {
@@ -55,7 +57,9 @@ describe('Invite a friend, on Your games', () => {
       'Get a link to send to a friend, without choosing a game first. When they accept, you find each other under Play with and can start Chess, Fischer Random or Yatzy. One link is for one friend and works for 30 days.',
     );
     expect(within(card()).getByRole('button', { name: 'Create an invitation link' })).toBeEnabled();
-    expect(within(card()).queryByRole('textbox')).not.toBeInTheDocument(); // no email to type
+    expect(within(card()).queryByLabelText(/email/i)).not.toBeInTheDocument(); // no email to type
+    // The only field is for the other direction: a link someone sent you.
+    expect(within(card()).getByRole('textbox')).toHaveAccessibleName('Paste an invitation link');
     expect(within(card()).queryByRole('list')).not.toBeInTheDocument();
     expect(gameApi.listFriendInvitations).toHaveBeenCalledWith(CREDENTIAL);
   });
@@ -76,7 +80,7 @@ describe('Invite a friend, on Your games', () => {
 
     const shown = within(card()).getByRole('group', { name: 'The link to send' });
     expect(within(shown).getByLabelText('Invitation link')).toHaveValue(linkOf(TOKEN));
-    expect(shown).toHaveTextContent('It connects you with whoever accepts it first, so share it only with them. It is shown only now: if you lose it, replace the invitation below to get a new link.');
+    expect(shown).toHaveTextContent('It connects you with whoever accepts it first, so share it only with them. It stays here until you choose Done or reload the page, also if you close this view; after that it can’t be shown again, and you replace the invitation below to get a new link.');
     await user.click(within(shown).getByRole('button', { name: 'Copy link' }));
     expect(writeText).toHaveBeenCalledWith(linkOf(TOKEN));
     expect(within(shown).getByRole('button', { name: 'Copied!' })).toBeInTheDocument();
@@ -305,6 +309,7 @@ describe('a friend invitation link', () => {
     expect(window.location.hash).toBe('#/');
     expect(screen.getByText('You and Harald are connected. Find them under Play with.')).toHaveAttribute('role', 'status');
     // In Play with, without an invented date or count.
+    await user.click(screen.getByRole('button', { name: 'Start a game' }));
     const picker = await screen.findByRole('group', { name: 'Play with' });
     const harald = within(picker).getByRole('radio', { name: 'Harald' });
     expect(harald).toHaveAccessibleDescription('No games together yet');
@@ -414,6 +419,8 @@ describe('Play with', () => {
       ],
     });
     const user = await lobby();
+    await user.click(screen.getByRole('button', { name: 'Your games' }));
+    await user.click(screen.getByRole('button', { name: 'Start a game' }));
     const picker = await screen.findByRole('group', { name: 'Play with' });
     expect(within(picker).getByRole('radio', { name: 'Harald' })).toHaveAccessibleDescription('3 games together · Last shared game 9 Nov 2026');
     expect(within(picker).getByRole('radio', { name: 'Ingrid' })).toHaveAccessibleDescription('No games together yet');
