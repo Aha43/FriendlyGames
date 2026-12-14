@@ -2,7 +2,8 @@
 // that was never reloaded shows of a Yatzy table once a player has resigned from it. It must
 // never draw that table with a turn or a ranking it would get wrong. Throwaway players on the
 // local stack only; resignations are made through the API as a site that knows them would.
-import { API_URL, expect, openLobby, openTable, test, uniqueName } from '../e2e/fixtures';
+import { API_URL, expect, openTable, test, uniqueName } from '../e2e/fixtures';
+import { openLobby } from './old-site';
 
 if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(API_URL).hostname)) throw new Error('This check only runs against a local backend.');
 

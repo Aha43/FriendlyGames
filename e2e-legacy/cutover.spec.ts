@@ -4,7 +4,8 @@
 // and is always put back.
 import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
-import { API_URL, expect, openLobby, openTable, test, uniqueName } from '../e2e/fixtures';
+import { API_URL, expect, openTable, test, uniqueName } from '../e2e/fixtures';
+import { openLobby } from './old-site';
 
 const DB_URL = process.env.FG_DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:56322/postgres';
 // Never anything but a local stack: this spec changes a setting for every player of the backend.
