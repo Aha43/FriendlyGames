@@ -13,11 +13,12 @@ No app implementation starts before that. Layout acceptance under #155 is a seco
 | Plan | [#154](https://github.com/Aha43/FriendlyGames/issues/154) | This plan, Claude review, owner merge. |
 | 1 | [#155](https://github.com/Aha43/FriendlyGames/issues/155) | Reviewable desktop/320px layouts; Codex feasibility review and owner design acceptance before app changes. |
 | 2 | [#156](https://github.com/Aha43/FriendlyGames/issues/156) | Your games: Needs you / Waiting / Finished, counts, bounded lists, notices. |
-| 3 | [#157](https://github.com/Aha43/FriendlyGames/issues/157) | Focused starts/invites; family then variant/options, safe close/reopen recovery. |
-| 4 | [#158](https://github.com/Aha43/FriendlyGames/issues/158) | Chess/Chess960 board and current action central; secondary history/help/management. |
-| 5 | [#159](https://github.com/Aha43/FriendlyGames/issues/159) | Yatzy dice, throws and scoring together; full scorecard still easy to reach. |
-| 6 | [#160](https://github.com/Aha43/FriendlyGames/issues/160) | Cross-view navigation/accessibility consistency and integrated inspection. |
-| 7 | [#161](https://github.com/Aha43/FriendlyGames/issues/161) | Integrated qualification, owner phone trial, release preparation. |
+| 3 | [#157](https://github.com/Aha43/FriendlyGames/issues/157) | Focused start/invite panels and app-level memory recovery; retain today’s game choice. |
+| 4 | [#163](https://github.com/Aha43/FriendlyGames/issues/163) | Family then variant/options in the focused start view, building on #157. |
+| 5 | [#158](https://github.com/Aha43/FriendlyGames/issues/158) | Chess/Chess960 board and current action central; secondary history/help/management. |
+| 6 | [#159](https://github.com/Aha43/FriendlyGames/issues/159) | Yatzy dice, throws and scoring together; full scorecard still easy to reach. |
+| 7 | [#160](https://github.com/Aha43/FriendlyGames/issues/160) | Cross-view navigation/accessibility consistency and integrated inspection. |
+| 8 | [#161](https://github.com/Aha43/FriendlyGames/issues/161) | Integrated qualification, owner phone trial, release preparation. |
 
 One focused issue/branch/PR at a time, exact-head Codex review and owner shipping approval.
 Issue acceptance criteria are the detailed contract; this document records order and boundaries.
@@ -120,3 +121,70 @@ Package version stays 0.7.0 during feature work; #161 prepares 0.8.0 with its lo
 changelog, integrated evidence and actual site/backend commits. Verify release parsing
 without publishing. Owner accepts/merges and runs make release; record publication in a
 reviewed follow-up before owner milestone closure. No tags, deployment or release here.
+
+## Claude planning review alignment (2026-12-14)
+
+Claude reviewed c7258dc against main 7952f53. Scope and order accepted with these
+clarifications, also recorded in #155–#161 and the split catalogue issue #163.
+
+### UI state and unresolved actions
+
+Tabs and panels are in-memory page-local state, not hash/query/storage navigation.
+Switching them must not invalidate useStillHere guards or strand disabled controls.
+Back/Forward follows actual page routes and Home Screen launch keeps its existing rule.
+
+#155 specifies, and #157 implements, a small identity-scoped app-level in-memory request
+coordinator outside forms and lobby. It owns start/invite intent, request IDs, pending
+outcomes and newly returned friend links. It receives settlement after Back or close,
+survives navigation to a table and back, and reopens unresolved full intent prefilled
+(including ordered Yatzy guests/mode). A pending start cannot create a second request.
+Close may be held during sending, but Back must still be safe. Clear on sign-out,
+identity change and deletion; late callbacks cannot repopulate another identity.
+
+No new persistent storage of email/token-bearing drafts. Reload loses this memory;
+preserve existing persisted challenge recovery and friend-link replacement without
+claiming new reload durability. Fresh friend links survive close/reopen and a late reply
+in memory. #163 then adds family/variant choices with the same recovery contract.
+
+Inactive tabs preserve drafts, errors and unresolved outcomes (mounted panels or lifted
+state). Selected chess pieces stay on a mounted board when details open. Retry/offline
+banners remain in the primary table area. Got an invitation / paste link needs a visible
+home, as do pending friend invitations; #155 must show both.
+
+### Membership, counts and existing capabilities
+
+- A legacy waiting game goes in Needs you if the caller can legally make its opening;
+  otherwise Waiting. A resigned player’s ongoing Yatzy table is Waiting, marked for watching.
+- A rematch challenge is Needs you while its source game is Finished; those are distinct
+  records. Incoming acceptance-needed and host/accepted challenge roles already exist.
+- Count games/challenges, not grouped history rows. Finished counts individual returned
+  finished chess games plus Yatzy tables, once each. Failed/unloaded sources have unknown
+  or explicitly partial counts; never zero by default, including contract loading.
+- GET /games returns at most 200 updated games across all statuses and has no truncation
+  flag. At 200 say games and counts may be incomplete, including old ongoing games. This
+  frontend-only sprint does not fix server filtering/pagination. Other endpoint caps stay
+  documented; do not claim exhaustive history. #155 must show honest wording.
+- Replay/rematch/delete stay reachable through game pages where supported; no new list
+  buttons, no Yatzy rematch. Review positions in #158 mean finished shared games and
+  existing local review, not new live chess review.
+
+### Yatzy validity and the phone design gate
+
+Keep unsent choices across secondary views and benign revisions only while the active
+player/turn, dice/throw and legal row choices remain the same. An off-turn resignation
+that merely bumps revision should preserve valid choices. Detect genuine turn/throw/row
+changes and reset invalid choices. Seat and throw number alone are not a turn identity:
+they repeat in later rounds. Tests cover that recurrence and a benign revision change.
+Reload restores saved throws/dice/last kept set; unsent choices are lost, with no new
+persistent draft storage.
+
+#155 prototypes Free mode’s 15-row picker at 320px before #159: compare a usable pinned
+primary action area with a compact action area and card directly below. Do not promise
+all rows beside dice, shrink them into unreadable chips or silently reduce the goal.
+If neither works, return a concrete revised design/scope to Codex and the owner before
+implementation. Forced mode can put its single scoring action beside dice.
+
+#157 was split for review size: panels/recovery first with today’s three-way choice,
+then #163 catalogue. Accessibility is required in each step, not deferred to #160.
+Headings and browser fixtures will change; preserve meaningful production-path assertions.
+The owner’s phone qualification records scrolling tasks and these known limitations.
