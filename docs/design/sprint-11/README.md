@@ -260,25 +260,34 @@ has scrolled out of sight it shows five small dice with Keep, and always **Throw
 - The whole turn (keep, throw, read every row, pick, score) needs no scroll back to the top.
 - On screens under 520 px tall the bar is not pinned and sits under the card. On wide screens
   nothing is pinned: dice and both buttons are in the left column, the card on the right.
+- **An unconfirmed throw or score lives in the bar.** While one is unconfirmed the bar turns
+  into the outcome: what could not be confirmed, **Retry** and **Cancel**. Its dice are shown
+  and cannot be changed, and Throw and Score are gone. Keep, pick-a-row and every other new
+  action on the page is disabled until it is resolved. The recovery controls therefore stay
+  on screen wherever the card is scrolled. Where no bar is pinned (wide screens, screens
+  under 520 px tall, Forced mode) the same outcome and controls sit directly under the dice.
 - Risks to check on a real phone before #159 is accepted: Safari's moving toolbar, and that
   the bar never hides a focused control (the page keeps scroll padding of the bar's height).
+- **If A fails the phone trial, #159 stops.** It returns to Codex and the owner with a
+  revised design for approval. B is not a fallback and is not implemented in its place.
 
-**B. Compact top, card directly below.** The status, dice and Throw are tightened, about 40 px
-shorter than today, and the card follows. The Score bar stays pinned as today. This is safer
-and smaller, but the dice still leave the screen in the lower half of the card, so the
-repeated travel remains for throwing again. I do not think B meets #159 on its own.
+**B. Compact top, card directly below (shown for comparison, not proposed).** The status, dice
+and Throw are tightened, about 40 px shorter than today, and the card follows. The Score bar
+stays pinned as today. The dice still leave the screen in the lower half of the card, so the
+repeated travel remains for throwing again. B does not meet #159.
 
 Neither puts all 15 rows beside the dice, and neither shrinks the card or its numbers.
 
 ### Forced mode, watching, and wide screens
 
-![Yatzy: other states](img/yatzy-other-phone.png)
+![Yatzy: other states, with A's unconfirmed throw](img/yatzy-other-phone.png)
 
 - **Forced**: one row is possible, so **Throw** and **Score n in Row** sit side by side under
   the dice and the next row is marked on the card. No bar is needed.
 - **Watching**: the dice show what the player to move has, with no controls; the card below.
-- **Primary area**: the offline banner and an unconfirmed throw or score with Retry and
-  Cancel sit under the dice, never in a disclosure.
+- **Primary area**: the offline banner sits under the dice, never in a disclosure. An
+  unconfirmed throw or score is shown under the dice too, except where the turn bar is
+  pinned: there it is in the bar (above), so it cannot scroll away.
 - **Disclosures** under the card: **Table** (Resign from this table…) and **How this Yatzy
   works**. Results, resigned markers, standings and finished deletion are unchanged.
 
@@ -305,8 +314,9 @@ Your games keeps its single column. The tables keep two columns. Nothing is pinn
 
 ## 10. What the owner is asked to accept
 
-1. Yatzy Free on a phone: **A** (pinned turn bar), with B as the fallback if the phone trial
-   in #159 shows A is not comfortable.
+1. Yatzy Free on a phone: **A** (pinned turn bar), including its unconfirmed state. If the
+   phone trial in #159 shows A is not comfortable, the work stops and a revised design comes
+   back for approval; B is not built instead.
 2. Needs you lists "Your turn" before "Challenges to answer".
 3. Notices are one line each with Read and Dismiss, above the tabs.
 4. Finished shows one row per friend and game, opened to see its games; the count is games.

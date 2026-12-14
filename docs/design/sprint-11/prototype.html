@@ -2042,6 +2042,17 @@ button.topbar-player:focus-visible { outline: 3px solid #2f6fd6; outline-offset:
   .layout > .side { grid-row: 3; }
 }
 
+/* An unconfirmed throw or score: the pinned bar carries the outcome and its recovery; nothing new can be done. */
+.turn-bar-unconfirmed { border-color: #e3a195; background: #fbe1dc; }
+.turn-alert { margin: 0; font-size: 0.85rem; overflow-wrap: anywhere; }
+.mini-die:disabled { cursor: default; opacity: 0.7; }
+.unpinned-only { display: none; }
+@media (min-width: 960px), (max-height: 519px) { .unpinned-only { display: block; } }
+@media (min-width: 960px) { .turn-bar-unconfirmed { display: none; } }
+
+.yatzy-table .turn-actions .button:not(.button-primary) { background: #fffaf0; color: var(--ink); }
+.yatzy-table .turn-actions .button:disabled { opacity: 0.6; }
+
 </style>
 </head>
 <body>
@@ -2354,9 +2365,9 @@ button.topbar-player:focus-visible { outline: 3px solid #2f6fd6; outline-offset:
     const throwBtn = `<button type="button" class="button${row ? '' : ' button-primary'}" data-act="throw"${left <= 0 || Y.kept.length === 5 || Y.unconfirmed ? ' disabled' : ''}>${left <= 0 ? 'No throws left' : throwLabel}</button>`;
     const scoreBtn = row ? `<button type="button" class="button button-primary" data-act="score"${Y.unconfirmed ? ' disabled' : ''}>Score ${points(row, Y.dice)} in ${label(row)}</button>` : `<button type="button" class="button" disabled>Pick a row to score</button>`;
     const note = !myTurn ? '' : row ? `${left > 0 ? `Scoring now banks ${left} ${left === 1 ? 'throw' : 'throws'} for later.` : 'Banks no throws.'}${Y.forced ? ' Forced order: this is your next row.' : ''}` : 'Pick an empty row on your card. Each shows what these dice would give.';
-    const tray = `<div class="dice-tray" id="tray" role="group" aria-label="${myTurn ? 'Your dice' : esc(Y.names[0]) + '’s dice'}">${Y.dice.map((v, i) => `<button type="button" class="die${Y.kept.includes(i) ? ' die-kept' : ''}" aria-pressed="${Y.kept.includes(i)}" aria-label="Die ${i + 1}: ${v}" data-act="keep" data-i="${i}"${myTurn && !Y.unconfirmed ? '' : ' disabled'}>${face(v)}<span class="die-state">${Y.kept.includes(i) ? 'Kept' : myTurn ? 'Keep' : ''}</span></button>`).join('')}</div>`;
-    const status = Y.unconfirmed ? 'Throwing…' : myTurn ? 'Your turn: keep dice and throw again, or score' : `${Y.names[0]}’s turn`;
-    const banner = Y.unconfirmed ? `<div class="banner banner-error" role="alert"><p>Couldn’t confirm your throw: the game server didn’t answer. Trying again is safe; the dice are not thrown twice and no banked throw is spent twice.</p><div class="button-row"><button type="button" class="button button-primary" data-act="noop">Retry</button><button type="button" class="button" data-act="noop">Cancel</button></div></div>` : '';
+    const tray = `<div class="dice-tray" id="tray" role="group" aria-label="${myTurn ? 'Your dice' : esc(Y.names[0]) + '’s dice'}">${Y.dice.map((v, i) => `<button type="button" class="die${Y.kept.includes(i) ? ' die-kept' : ''}" aria-pressed="${Y.kept.includes(i)}" aria-label="Die ${i + 1}: ${v}" data-act="keep" data-i="${i}"${myTurn && !Y.unconfirmed ? '' : ' disabled'}>${face(v)}<span class="die-state">${Y.kept.includes(i) ? 'Kept' : myTurn && !Y.unconfirmed ? 'Keep' : ''}</span></button>`).join('')}</div>`;
+    const status = Y.unconfirmed ? 'Your throw is not confirmed' : myTurn ? 'Your turn: keep dice and throw again, or score' : `${Y.names[0]}’s turn`;
+    const banner = Y.unconfirmed ? `<div class="banner banner-error" role="alert"><p>Couldn’t confirm your throw: the game server didn’t answer. Trying again is safe; the dice are not thrown twice and no banked throw is spent twice.</p><div class="button-row"><button type="button" class="button button-primary" data-act="retry">Retry</button><button type="button" class="button" data-act="retry">Cancel</button></div></div>` : '';
     const inlineActions = myTurn ? `<div class="turn-actions">${throwBtn}${scoreBtn}</div><p class="turn-note">${note}</p>` : '';
     const cols = [{ name: 'You', me: 1, card: Y.mine }].concat(Y.names.map((n, i) => ({ name: n, card: Y.theirs[i] })));
     const cur = myTurn ? 0 : 1;
@@ -2368,7 +2379,7 @@ button.topbar-player:focus-visible { outline: 3px solid #2f6fd6; outline-offset:
       if (c.card[k] !== undefined) return `<td class="${cls(i)}">${c.card[k]}</td>`;
       if (!c.me || !myTurn || !open.includes(k)) return `<td class="${cls(i)}"></td>`;
       const p = points(k, Y.dice);
-      return `<td class="${cls(i)} scorecard-open">${Y.forced ? (open[0] === k ? `<span class="scorecard-preview">${p}</span>` : '') : `<button type="button" class="scorecard-pick" aria-pressed="${row === k}" aria-label="${name}: would score ${p}" data-act="pick" data-row="${k}">${p}</button>`}</td>`;
+      return `<td class="${cls(i)} scorecard-open">${Y.forced ? (open[0] === k ? `<span class="scorecard-preview">${p}</span>` : '') : `<button type="button" class="scorecard-pick" aria-pressed="${row === k}" aria-label="${name}: would score ${p}" data-act="pick" data-row="${k}"${Y.unconfirmed ? ' disabled' : ''}>${p}</button>`}</td>`;
     }).join('')}</tr>`;
     const sumRow = (name, fn, strong) => `<tr class="scorecard-sum${strong ? ' scorecard-total' : ''}"><th scope="row">${name}</th>${cols.map((c, i) => `<td class="${cls(i)}">${fn(c.card)}</td>`).join('')}</tr>`;
     const card = `<table class="scorecard scorecard-${cols.length}"><caption>${Y.forced ? 'Scorecard, filled top to bottom' : 'Scorecard'}</caption><thead><tr><th scope="col">Row</th>${cols.map((c, i) => `<th scope="col" class="${cls(i)}" title="${esc(c.name)}"><span class="scorecard-name">${esc(c.name)}</span></th>`).join('')}</tr></thead><tbody>${ROWS.slice(0, 6).map(tr).join('')}${sumRow('Sum', (c) => sumOf(c, upper))}${sumRow('Bonus (at 63)', (c) => (sumOf(c, upper) >= 63 ? 50 : 0))}${ROWS.slice(6).map(tr).join('')}</tbody><tfoot>${sumRow('Total', (c) => sumOf(c, all), 1)}${sumRow('Banked throws', () => 0)}</tfoot></table>`;
@@ -2377,13 +2388,16 @@ button.topbar-player:focus-visible { outline: 3px solid #2f6fd6; outline-offset:
     const barThrow = `<button type="button" class="button${row ? '' : ' button-primary'}" data-act="throw"${left <= 0 || Y.kept.length === 5 ? ' disabled' : ''}>${left <= 0 ? 'No throws left' : Y.kept.length ? `Keep ${Y.kept.length}, throw ${5 - Y.kept.length}` : 'Throw again'}</button>`;
     const barScore = row ? `<button type="button" class="button button-primary" data-act="score">Score ${points(row, Y.dice)}</button>` : `<button type="button" class="button" disabled>Pick a row</button>`;
     const barNote = row ? `${label(row)} · ${left > 0 ? `banks ${left} ${left === 1 ? 'throw' : 'throws'}` : 'banks no throws'}` : 'Tap a number on your card to choose a row.';
-    const bar = pinned ? `<div class="turn-bar" id="turn-bar"><div class="mini-dice" role="group" aria-label="Your dice">${Y.dice.map((v, i) => `<button type="button" class="mini-die" aria-pressed="${Y.kept.includes(i)}" aria-label="Die ${i + 1}: ${v}" data-act="keep" data-i="${i}">${face(v, '')}<span>${Y.kept.includes(i) ? 'Kept' : 'Keep'}</span></button>`).join('')}</div><div class="turn-actions">${barThrow}${barScore}</div><p class="turn-note">${barNote}</p></div>` : '';
+    const miniDice = `<div class="mini-dice" role="group" aria-label="Your dice">${Y.dice.map((v, i) => `<button type="button" class="mini-die" aria-pressed="${Y.kept.includes(i)}" aria-label="Die ${i + 1}: ${v}" data-act="keep" data-i="${i}"${Y.unconfirmed ? ' disabled' : ''}>${face(v, '')}<span>${Y.kept.includes(i) ? 'Kept' : Y.unconfirmed ? '' : 'Keep'}</span></button>`).join('')}</div>`;
+    const bar = !pinned ? '' : Y.unconfirmed
+      ? `<div class="turn-bar turn-bar-unconfirmed" id="turn-bar">${miniDice}<p class="turn-alert" role="alert">Couldn’t confirm your throw. Trying again is safe: nothing is thrown or spent twice.</p><div class="turn-actions"><button type="button" class="button button-primary" data-act="retry">Retry</button><button type="button" class="button" data-act="retry">Cancel</button></div></div>`
+      : `<div class="turn-bar" id="turn-bar">${miniDice}<div class="turn-actions">${barThrow}${barScore}</div><p class="turn-note">${barNote}</p></div>`;
     const stickyScore = Y.layout === 'compact' && myTurn ? `<div class="score-bar">${row ? `<button type="button" class="button button-primary" data-act="score">Score ${points(row, Y.dice)} in ${label(row)}</button>` : ''}<p class="score-bar-note">${note}</p></div>` : '';
     return `<section class="table yatzy-table${Y.layout === 'compact' ? ' compact' : ''}" aria-label="Yatzy">
         <div class="yatzy-head"><p class="yatzy-mode">Yatzy · ${Y.forced ? 'Forced' : 'Free'}</p><p class="yatzy-status" role="status">${esc(status)}</p></div>
         ${tray}
         <p class="throw-info">${myTurn ? `Throw ${Y.throws} of 3 · You have 0 banked throws.` : `Throw 2 of 3 · ${esc(Y.names[0])} kept two dice.`}</p>
-        ${banner}
+        ${pinned && banner ? `<div class="unpinned-only">${banner}</div>` : banner}
         ${Y.layout === 'forced' ? inlineActions : Y.layout === 'compact' && myTurn ? `<div class="turn-actions"><span class="wide">${throwBtn.replace('class="button', 'style="width:100%" class="button')}</span></div>` : ''}
         ${pinned ? `<div class="desk-actions">${inlineActions}</div>` : ''}
         ${Y.watching ? `<p class="proto-only">Prototype: <button type="button" data-act="myturn">skip to my next turn</button></p>` : ''}
@@ -2464,6 +2478,7 @@ button.topbar-player:focus-visible { outline: 3px solid #2f6fd6; outline-offset:
     else if (act === 'throw') { Y.dice = Y.dice.map((v, i) => (Y.kept.includes(i) ? v : 1 + Math.floor(Math.random() * 6))); Y.throws++; if (Y.picked && !openRows().includes(Y.picked)) Y.picked = null; rerenderY(); }
     else if (act === 'pick') { Y.picked = el.dataset.row; rerenderY(); }
     else if (act === 'score') { const open = openRows(); const k = Y.forced ? open[0] : Y.picked; Y.mine[k] = points(k, Y.dice); Y.watching = true; Y.picked = null; Y.kept = [3, 4]; Y.dice = [2, 2, 5, 6, 6]; rerenderY(); }
+    else if (act === 'retry') { Y.unconfirmed = false; rerenderY(); }
     else if (act === 'myturn') { Y.watching = false; Y.throws = 1; Y.kept = []; Y.dice = Y.dice.map(() => 1 + Math.floor(Math.random() * 6)); rerenderY(); }
   });
   document.addEventListener('change', (e) => {
