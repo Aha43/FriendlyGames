@@ -126,6 +126,8 @@ test('a new friend: a link made by keyboard, the inviter shown before onboarding
   // Yatzy can seat the friend, and Chess starts with them by name.
   await arne.page.getByRole('radio', { name: 'Yatzy' }).check();
   await expect(arne.page.getByRole('checkbox', { name: HARALD, exact: true })).toBeEnabled();
+  // Fischer Random is a variant of Chess: the game first, then the variant (#163).
+  await arne.page.getByRole('radio', { name: 'Chess', exact: true }).check();
   await arne.page.getByRole('radio', { name: 'Fischer Random (Chess960)' }).check();
   await arne.page.getByRole('radio', { name: HARALD, exact: true }).check();
   await arne.page.getByRole('button', { name: 'Send challenge' }).click();

@@ -2,8 +2,9 @@
 // the coordinator (shared/requests), so closing this view, going Back or opening a table never
 // loses it, and opening the view again shows where it stands.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { CATALOGUE, familyOf, optionTitle, type CatalogueOption, type FamilyId } from '../games/catalogue';
 import { CHESS960_CASTLING, CHESS960_SUMMARY, GAME_TYPES, type GameType } from '../games/registry';
-import { listNames, MODE_LABELS, MODE_SUMMARY, TOKENS_SUMMARY } from '../games/yatzy';
+import { listNames, TOKENS_SUMMARY } from '../games/yatzy';
 import type { Starts } from '../shared/contract';
 import { ApiError, gameApi, type PreviousOpponent } from '../shared/gameApi';
 import { challengeLink, type Identity } from '../shared/identity';
@@ -25,15 +26,8 @@ interface StartGameProps {
   onIdentityRejected: () => void;
 }
 
-type Game = GameType | 'yatzy';
 /** Who a chess game is with: someone already connected (by player ID, never by name) or someone new. */
 type Target = { kind: 'player'; playerId: string } | { kind: 'email' };
-
-const GAMES: { id: Game; name: string; title: string; players: string; line: string }[] = [
-  { id: 'chess', name: 'Chess', title: 'Chess', players: '2 players', line: 'Classic chess.' },
-  { id: 'chess960', name: 'Fischer Random (Chess960)', title: 'Fischer Random', players: '2 players', line: 'Chess960: a shuffled back row.' },
-  { id: 'yatzy', name: 'Yatzy', title: 'Yatzy', players: '2 to 4 players', line: 'Five dice, Forced or Free order.' },
-];
 
 const MAX_GUESTS = 3;
 /** People shown before "Show all": the most recent ones, keeping the list compact. */
@@ -50,7 +44,12 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
   const record = useStartRequest(identity.playerId);
   // What the form opens with: a start that is not finished is shown as it was asked.
   const [opened] = useState<StartIntent | null>(() => (record && record.state !== 'done' ? record.intent : null));
-  const [game, setGame] = useState<Game>(opened?.game ?? 'chess');
+  // The family, and each family's own choice (#163). They are kept apart, so looking at the
+  // other family and coming back finds the variant, the order and the people as they were left.
+  const [family, setFamily] = useState<FamilyId>(opened ? familyOf(opened.game) : 'chess');
+  const [variant, setVariant] = useState<GameType>(opened && opened.game !== 'yatzy' ? opened.game : 'chess');
+  // What is sent and saved: the stored type, never the family.
+  const game: GameType | 'yatzy' = family === 'yatzy' ? 'yatzy' : variant;
   // Nobody is chosen until the player picks someone (#73).
   const [choice, setChoice] = useState<Target | null>(() =>
     opened && opened.game !== 'yatzy' ? (opened.with.kind === 'player' ? { kind: 'player', playerId: opened.with.id } : { kind: 'email' }) : null,
@@ -192,31 +191,14 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
         <Unanswered record={record} viaChallenge={viaChallenge} onRetry={() => send(record.intent)} onDiscard={() => discardStart(identity.playerId)} />
       ) : (
         <form onSubmit={submit} className="form">
-          <fieldset className="choice-cards">
-            <legend>Game</legend>
-            {GAMES.map((option) => (
-              <label key={option.id} className="choice">
-                <input
-                  type="radio"
-                  name="game-type"
-                  value={option.id}
-                  checked={game === option.id}
-                  onChange={() => setGame(option.id)}
-                  aria-label={option.name}
-                  aria-describedby={`game-${option.id}-players game-${option.id}-line`}
-                />
-                <span className="choice-text">
-                  <span className="choice-title">{option.title}</span>
-                  <span id={`game-${option.id}-players`} className="choice-meta">
-                    {option.players}
-                  </span>
-                  <span id={`game-${option.id}-line`} className="choice-desc">
-                    {option.line}
-                  </span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          <Cards legend="Game" name="game-family" options={CATALOGUE.map((f) => ({ id: f.id, name: f.title, title: f.title, meta: f.players, line: f.line }))} value={family} onChange={setFamily} />
+          {CATALOGUE.map((entry) =>
+            entry.id !== family ? null : entry.id === 'chess' ? (
+              <Cards key={entry.id} legend={entry.choice.legend} name="game-type" options={entry.choice.options} value={variant} onChange={setVariant} />
+            ) : (
+              <Cards key={entry.id} legend={entry.choice.legend} name="yatzy-mode" options={entry.choice.options} value={mode} onChange={setMode} />
+            ),
+          )}
 
           {game === 'chess960' && (
             <div className="type-explainer">
@@ -225,25 +207,13 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
             </div>
           )}
           {game === 'yatzy' && (
-            <>
-              <div className="type-explainer">
-                <p>
-                  Yatzy for two to four players, with people you’ve already played or connected with. The server throws the dice.
-                  {viaChallenge && ' Everyone you seat has to accept before the table starts.'}
-                </p>
-                <p>{TOKENS_SUMMARY}</p>
-              </div>
-              <fieldset className="type-picker mode-picker">
-                <legend>Order</legend>
-                {(['forced', 'free'] as const).map((option) => (
-                  <label key={option} className="type-option">
-                    <input type="radio" name="yatzy-mode" value={option} checked={mode === option} onChange={() => setMode(option)} />
-                    {MODE_LABELS[option]}
-                  </label>
-                ))}
-              </fieldset>
-              <p className="fine-print-inline">{MODE_SUMMARY[mode]}</p>
-            </>
+            <div className="type-explainer">
+              <p>
+                Yatzy for two to four players, with people you’ve already played or connected with. The server throws the dice.
+                {viaChallenge && ' Everyone you seat has to accept before the table starts.'}
+              </p>
+              <p>{TOKENS_SUMMARY}</p>
+            </div>
           )}
 
           {opponentsStatus}
@@ -415,6 +385,49 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
   );
 }
 
+/** One choice as a row of cards: a radio group where each option says what it is before it is picked. */
+function Cards<Id extends string>({
+  legend,
+  name,
+  options,
+  value,
+  onChange,
+}: {
+  legend: string;
+  name: string;
+  options: readonly CatalogueOption<Id>[];
+  value: Id;
+  onChange: (id: Id) => void;
+}) {
+  return (
+    <fieldset className="choice-cards">
+      <legend>{legend}</legend>
+      {options.map((option) => (
+        <label key={option.id} className="choice">
+          <input
+            type="radio"
+            name={name}
+            value={option.id}
+            checked={value === option.id}
+            onChange={() => onChange(option.id)}
+            aria-label={option.name}
+            aria-describedby={`${name}-${option.id}-meta ${name}-${option.id}-line`}
+          />
+          <span className="choice-text">
+            <span className="choice-title">{option.title}</span>
+            <span id={`${name}-${option.id}-meta`} className="choice-meta">
+              {option.meta}
+            </span>
+            <span id={`${name}-${option.id}-line`} className="choice-desc">
+              {option.line}
+            </span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 const gameLabel = (intent: StartIntent) => (intent.game === 'yatzy' ? 'Yatzy' : GAME_TYPES[intent.game].label);
 
 /** What was asked for, read back: the request is on its way or unanswered, and cannot be changed. */
@@ -423,13 +436,13 @@ function Asked({ intent }: { intent: StartIntent }) {
     <dl className="asked summary-line" aria-label="What you asked for">
       <div>
         <dt>Game</dt>
-        <dd>{gameLabel(intent)}</dd>
+        <dd>{CATALOGUE.find((f) => f.id === familyOf(intent.game))?.title}</dd>
       </div>
       {intent.game === 'yatzy' ? (
         <>
           <div>
             <dt>Order</dt>
-            <dd>{MODE_LABELS[intent.mode]}</dd>
+            <dd>{optionTitle(intent.mode)}</dd>
           </div>
           <div>
             <dt>Players, in turn order</dt>
@@ -437,10 +450,16 @@ function Asked({ intent }: { intent: StartIntent }) {
           </div>
         </>
       ) : (
-        <div>
-          <dt>With</dt>
-          <dd>{intent.with.kind === 'player' ? intent.with.name : `Someone new, by a link you send (${intent.with.email})`}</dd>
-        </div>
+        <>
+          <div>
+            <dt>Variant</dt>
+            <dd>{optionTitle(intent.game)}</dd>
+          </div>
+          <div>
+            <dt>With</dt>
+            <dd>{intent.with.kind === 'player' ? intent.with.name : `Someone new, by a link you send (${intent.with.email})`}</dd>
+          </div>
+        </>
       )}
     </dl>
   );

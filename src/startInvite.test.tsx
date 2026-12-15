@@ -95,29 +95,109 @@ const comeBack = async () => {
 const closeButton = () => screen.getByRole('button', { name: 'Your games' });
 
 describe('Start a game', () => {
-  it('shows each game with what it is and how many play, before anything is chosen or sent', async () => {
+  it('offers the game first and then its one choice, each saying what it is, before anything is chosen or sent (#163)', async () => {
     const user = await lobby();
     await openStart(user);
-    const games = screen.getByRole('group', { name: 'Game' });
-    expect(within(games).getAllByRole('radio').map((radio) => radio.getAttribute('aria-label'))).toEqual(['Chess', 'Fischer Random (Chess960)', 'Yatzy']);
-    expect(within(games).getByRole('radio', { name: 'Chess' })).toHaveAccessibleDescription('2 players Classic chess.');
-    expect(within(games).getByRole('radio', { name: 'Fischer Random (Chess960)' })).toHaveAccessibleDescription('2 players Chess960: a shuffled back row.');
-    expect(within(games).getByRole('radio', { name: 'Yatzy' })).toHaveAccessibleDescription('2 to 4 players Five dice, Forced or Free order.');
+    const names = (group: string) => within(screen.getByRole('group', { name: group })).getAllByRole('radio').map((radio) => radio.getAttribute('aria-label'));
+    // Two families and nothing else: no game that cannot be played yet.
+    expect(names('Game')).toEqual(['Chess', 'Yatzy']);
+    expect(screen.getByRole('radio', { name: 'Chess' })).toHaveAccessibleDescription('2 players Standard or Fischer Random.');
+    expect(screen.getByRole('radio', { name: 'Yatzy' })).toHaveAccessibleDescription('2 to 4 players Five dice. The server throws them.');
+    expect(screen.queryByText(/Maxi/)).not.toBeInTheDocument();
+
+    // Chess, as before, is where the view starts; its variants are the two chess types.
+    expect(screen.getByRole('radio', { name: 'Chess' })).toBeChecked();
+    expect(names('Variant')).toEqual(['Standard', 'Fischer Random (Chess960)']);
+    expect(screen.getByRole('radio', { name: 'Standard' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Standard' })).toHaveAccessibleDescription('The usual start Classic chess.');
+    expect(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' })).toHaveAccessibleDescription(
+      'Shuffled back row Also called Chess960. Same rules, a new start each game.',
+    );
+    expect(screen.queryByRole('group', { name: 'Order' })).not.toBeInTheDocument();
     // Nobody is chosen for the player, and nothing can be sent yet.
     for (const radio of within(screen.getByRole('group', { name: 'Play with' })).getAllByRole('radio')) expect(radio).not.toBeChecked();
     expect(screen.getByRole('button', { name: 'Send challenge' })).toBeDisabled();
+
+    // Yatzy has an order instead of a variant, and seats instead of one opponent.
+    await user.click(screen.getByRole('radio', { name: 'Yatzy' }));
+    expect(names('Order')).toEqual(['Forced', 'Free']);
+    expect(screen.getByRole('radio', { name: 'Forced' })).toBeChecked();
+    expect(screen.queryByRole('group', { name: 'Variant' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Play with' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send Yatzy challenge' })).toBeDisabled();
     // Playing at one screen is named as its own thing.
     expect(screen.getByText(/Sitting together\?/)).toHaveTextContent('Play on one device is separate');
     expect(within(screen.getByText(/Sitting together\?/)).getByRole('link', { name: 'Play on one device' })).toHaveAttribute('href', '#/local');
   });
 
-  it('chooses the game from the keyboard, and Enter sends once somebody is picked', async () => {
+  it('sends the stored type and mode for every choice there is: chess, chess960, and yatzy forced and free', async () => {
     const create = vi.spyOn(gameApi, 'createChallenge').mockResolvedValue(sent());
     const user = await lobby();
     await openStart(user);
+    const another = () => user.click(screen.getByRole('button', { name: 'Start another' }));
+
+    await user.click(screen.getByRole('radio', { name: 'Harald' }));
+    await user.click(screen.getByRole('button', { name: 'Send challenge' }));
+    await another();
+    await user.click(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' }));
+    await user.click(screen.getByRole('radio', { name: 'Harald' }));
+    await user.click(screen.getByRole('button', { name: 'Send challenge' }));
+    await another();
+    for (const order of ['Forced', 'Free']) {
+      await user.click(screen.getByRole('radio', { name: 'Yatzy' }));
+      await user.click(screen.getByRole('radio', { name: order }));
+      await user.click(screen.getByRole('checkbox', { name: 'Ingrid' }));
+      await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
+      await user.click(screen.getByRole('button', { name: 'Send Yatzy challenge' }));
+      await another();
+    }
+
+    expect(create.mock.calls.map((call) => call[2])).toEqual([
+      { type: 'chess', friendPlayerId: HARALD.id },
+      { type: 'chess960', friendPlayerId: HARALD.id },
+      { type: 'yatzy', mode: 'forced', friendPlayerIds: [INGRID.id, HARALD.id] },
+      { type: 'yatzy', mode: 'free', friendPlayerIds: [INGRID.id, HARALD.id] },
+    ]);
+    expect(new Set(create.mock.calls.map((call) => call[1])).size).toBe(4);
+  });
+
+  it('keeps each family as it was left while the other is looked at: the variant, the order, and the guests in their order', async () => {
+    const create = vi.spyOn(gameApi, 'createChallenge').mockResolvedValue(sent());
+    const user = await lobby();
+    await openStart(user);
+    await user.click(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' }));
+    await user.click(screen.getByRole('radio', { name: 'Ingrid' }));
+    await user.click(screen.getByRole('radio', { name: 'Yatzy' }));
+    await user.click(screen.getByRole('radio', { name: 'Free' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Ingrid' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
+
+    await user.click(screen.getByRole('radio', { name: 'Chess' }));
+    expect(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Ingrid' })).toBeChecked();
+    expect(create).not.toHaveBeenCalled(); // looking is not sending
+    await user.click(screen.getByRole('radio', { name: 'Yatzy' }));
+    expect(screen.getByRole('radio', { name: 'Free' })).toBeChecked();
+    expect(within(screen.getByRole('list', { name: 'Turn order' })).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['You (host)', 'Ingrid', 'Harald']);
+    await user.click(screen.getByRole('button', { name: 'Send Yatzy challenge' }));
+    expect(create).toHaveBeenCalledWith(CREDENTIAL, expect.any(String), { type: 'yatzy', mode: 'free', friendPlayerIds: [INGRID.id, HARALD.id] });
+  });
+
+  it('chooses family and variant from the keyboard, and Enter sends once somebody is picked', async () => {
+    const create = vi.spyOn(gameApi, 'createChallenge').mockResolvedValue(sent());
+    const user = await lobby();
+    await openStart(user);
+    // Arrow keys move within one choice; they never spill from the game into its variant.
     screen.getByRole('radio', { name: 'Chess' }).focus();
     await user.keyboard('{ArrowRight}');
+    expect(screen.getByRole('radio', { name: 'Yatzy' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Forced' })).toBeChecked();
+    await user.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('radio', { name: 'Chess' })).toBeChecked();
+    screen.getByRole('radio', { name: 'Standard' }).focus();
+    await user.keyboard('{ArrowRight}');
     expect(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Chess' })).toBeChecked();
     expect(screen.getByText(/one of 960 arrangements/)).toBeInTheDocument();
     await user.keyboard('{Enter}');
     expect(create).not.toHaveBeenCalled(); // nobody picked: nothing to send
@@ -180,7 +260,7 @@ describe('an answer that comes when Start a game is not open', () => {
     await comeBack();
     expect(screen.getByText('Sending: Chess with Harald…').closest('[role="status"]')).not.toBeNull();
     await user.click(screen.getByRole('button', { name: 'Start a game' }));
-    expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameChessWithHarald');
+    expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameChessVariantStandardWithHarald');
     expect(screen.queryByRole('button', { name: 'Send challenge' })).not.toBeInTheDocument();
     expect(closeButton()).toBeDisabled();
 
@@ -235,7 +315,7 @@ describe('an answer that comes when Start a game is not open', () => {
     expect(strip).toHaveAttribute('role', 'alert');
     await user.click(within(strip).getByRole('button', { name: 'Open it' }));
     expect(screen.getByRole('heading', { name: 'Start a game' })).toHaveFocus();
-    expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameChessWithHarald');
+    expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameChessVariantStandardWithHarald');
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText(/Challenge sent to Harald\./)).toBeInTheDocument();
     expect(create).toHaveBeenCalledTimes(2);
@@ -259,6 +339,75 @@ describe('an answer that comes when Start a game is not open', () => {
     expect(screen.queryByText(/wasn’t started/)).not.toBeInTheDocument();
     await openStart(user);
     expect(screen.queryByRole('alert')).toBeEmptyDOMElement();
+  });
+
+  it('an unconfirmed start stays what it was through every family and variant: nothing else is sent until it is retried or discarded (#163)', async () => {
+    const create = vi.spyOn(gameApi, 'createChallenge').mockRejectedValue(new NetworkError('lost'));
+    const user = await lobby();
+    await openStart(user);
+    await user.click(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' }));
+    await user.click(screen.getByRole('radio', { name: 'Harald' }));
+    await user.click(screen.getByRole('button', { name: 'Send challenge' }));
+    await screen.findByText(/Couldn’t confirm whether the game was created/);
+    const lost = create.mock.calls[0][1];
+
+    // There is no catalogue to wander in while it is open: the view is that request, here and after coming back.
+    const readBack = () => screen.getByLabelText('What you asked for');
+    expect(readBack()).toHaveTextContent('GameChessVariantFischer RandomWithHarald');
+    expect(screen.queryByRole('group', { name: 'Game' })).not.toBeInTheDocument();
+    await user.click(closeButton());
+    await leave();
+    await comeBack();
+    await user.click(screen.getByRole('button', { name: 'Start a game' }));
+    expect(readBack()).toHaveTextContent('GameChessVariantFischer RandomWithHarald');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+    expect(create.mock.calls[1]).toEqual(create.mock.calls[0]);
+
+    // Discarded, the form is back on that family and variant. Another variant is another request…
+    await user.click(await screen.findByRole('button', { name: 'Discard…' }));
+    await user.click(screen.getByRole('button', { name: 'Discard it' }));
+    expect(screen.getByRole('radio', { name: 'Chess' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Harald' })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: 'Standard' }));
+    await user.click(screen.getByRole('button', { name: 'Send challenge' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(3));
+    expect(create.mock.calls[2][2]).toEqual({ type: 'chess', friendPlayerId: HARALD.id });
+    expect(create.mock.calls[2][1]).not.toBe(lost);
+
+    // …and so is the other family, and the other order within it.
+    const ids = [lost, create.mock.calls[2][1]];
+    for (const order of ['Forced', 'Free']) {
+      await user.click(await screen.findByRole('button', { name: 'Discard…' }));
+      await user.click(screen.getByRole('button', { name: 'Discard it' }));
+      await user.click(screen.getByRole('radio', { name: 'Yatzy' }));
+      await user.click(screen.getByRole('radio', { name: order }));
+      if (order === 'Forced') await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
+      await user.click(screen.getByRole('button', { name: 'Send Yatzy challenge' }));
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(ids.length + 2));
+      expect(create.mock.calls.at(-1)![2]).toEqual({ type: 'yatzy', mode: order.toLowerCase(), friendPlayerIds: [HARALD.id] });
+      ids.push(create.mock.calls.at(-1)![1]);
+      expect(screen.getByLabelText('What you asked for')).toHaveTextContent(`GameYatzyOrder${order}Players, in turn orderYou and Harald`);
+    }
+    expect(new Set(ids).size).toBe(4);
+    // The last one, tried again, is still itself.
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(6));
+    expect(create.mock.calls[5]).toEqual(create.mock.calls[4]);
+  });
+
+  it('a refused start leaves the form free: changing family or variant then is a new request, never the refused one again', async () => {
+    const create = vi.spyOn(gameApi, 'createChallenge').mockRejectedValueOnce(new ApiError(409, 'challenge_closed', 'x')).mockResolvedValue(sent());
+    const user = await lobby();
+    await challengeHarald(user);
+    expect(await screen.findByText('That challenge was declined or cancelled in the meantime. Send a new one if you still want to play.')).toHaveAttribute('role', 'alert');
+    await user.click(screen.getByRole('radio', { name: 'Yatzy' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Harald' }));
+    await user.click(screen.getByRole('button', { name: 'Send Yatzy challenge' }));
+    await screen.findByText(/Challenge sent to Harald\./);
+    expect(create.mock.calls[1][2]).toEqual({ type: 'yatzy', mode: 'forced', friendPlayerIds: [HARALD.id] });
+    expect(create.mock.calls[1][1]).not.toBe(create.mock.calls[0][1]);
   });
 
   it('discarding says what it does not do, and Keep it keeps the request', async () => {

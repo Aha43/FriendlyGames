@@ -97,17 +97,20 @@ test('by keyboard at 320px: Fischer Random with a connected friend, described be
   expect(page.url()).toBe(address);
   await fits(page);
 
-  // Each game says what it is and how many play. The way back comes first, then the games.
+  // The way back comes first, then the game, then its variant: each says what it is.
   await page.keyboard.press('Tab');
   await expect(closeView(page)).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('radio', { name: 'Chess', exact: true })).toBeFocused();
-  await expect(page.getByRole('radio', { name: 'Chess', exact: true })).toHaveAccessibleDescription('2 players Classic chess.');
-  await expect(page.getByRole('radio', { name: 'Yatzy' })).toHaveAccessibleDescription('2 to 4 players Five dice, Forced or Free order.');
+  await expect(page.getByRole('radio', { name: 'Chess', exact: true })).toHaveAccessibleDescription('2 players Standard or Fischer Random.');
+  await expect(page.getByRole('radio', { name: 'Yatzy' })).toHaveAccessibleDescription('2 to 4 players Five dice. The server throws them.');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('radio', { name: 'Standard' })).toBeFocused();
   await page.keyboard.press('ArrowRight');
   const fischer = page.getByRole('radio', { name: 'Fischer Random (Chess960)' });
   await expect(fischer).toBeChecked();
-  await expect(fischer).toHaveAccessibleDescription('2 players Chess960: a shuffled back row.');
+  await expect(fischer).toHaveAccessibleDescription('Shuffled back row Also called Chess960. Same rules, a new start each game.');
+  await expect(page.getByRole('radio', { name: 'Chess', exact: true })).toBeChecked();
   await expect(page.getByText(/one of 960 arrangements/)).toBeVisible();
 
   // Nobody is chosen for the player; Enter sends nothing until someone is.

@@ -372,7 +372,7 @@ describe('lobby', () => {
     await user.click(screen.getByRole('button', { name: 'Create game' }));
     await screen.findByText(/Couldn’t confirm/);
     // What was asked is read back, and cannot be changed into something else under the same request.
-    expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameChessWithSomeone new, by a link you send (harald@example.test)');
+    expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameChessVariantStandardWithSomeone new, by a link you send (harald@example.test)');
     expect(screen.queryByLabelText('Friend’s email')).not.toBeInTheDocument();
     expect(screen.getByText('To start something different, try again or discard this one first.')).toBeInTheDocument();
 
@@ -606,7 +606,7 @@ describe('lobby', () => {
       await user.click(await screen.findByRole('radio', { name: 'Harald' }));
       await user.click(screen.getByRole('button', { name: 'Start game' }));
       expect(await screen.findByText(/Couldn’t confirm whether the game was created/)).toBeInTheDocument();
-      expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameChessWithHarald');
+      expect(screen.getByLabelText('What you asked for')).toHaveTextContent('GameChessVariantStandardWithHarald');
       await user.click(screen.getByRole('button', { name: 'Try again' }));
       await waitFor(() => expect(createWith).toHaveBeenCalledTimes(2));
       expect(createWith.mock.calls[1]).toEqual(createWith.mock.calls[0]);
@@ -726,9 +726,9 @@ describe('lobby', () => {
       expect(screen.getByText(/Yatzy for two to four players, with people you’ve already played/)).toBeInTheDocument();
       expect(screen.getByText(/Score on your first throw to bank two extra throws/)).toBeInTheDocument();
       expect(screen.getByRole('radio', { name: 'Forced' })).toBeChecked();
-      expect(screen.getByText('Forced: fill the card from the top, one row after another.')).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'Forced' })).toHaveAccessibleDescription('Top to bottom Fill the card one row after another.');
       await user.click(screen.getByRole('radio', { name: 'Free' }));
-      expect(screen.getByText('Free: score any empty row you like.')).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: 'Free' })).toHaveAccessibleDescription('Any empty row Score any empty row you like.');
       const players = screen.getByRole('group', { name: 'Players (pick 1 to 3, in playing order)' });
       for (const box of within(players).getAllByRole('checkbox')) expect(box).not.toBeChecked();
       expect(turnOrder()).toEqual(['You (host)']);
