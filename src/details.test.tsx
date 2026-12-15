@@ -65,9 +65,11 @@ afterEach(() => {
 
 async function lobby() {
   render(<App />);
-  await screen.findByRole('heading', { name: 'Your games' });
+  const user = userEvent.setup();
+  // The people to play with are in Start a game, which opens in place of the lists (#157).
+  await user.click(await screen.findByRole('button', { name: 'Start a game' }));
   await screen.findByRole('group', { name: 'Play with' });
-  return userEvent.setup();
+  return user;
 }
 const mine = () => screen.getByRole('button', { name: 'Your details, Arne' });
 
@@ -213,7 +215,8 @@ describe('who you invited to a game that is still waiting', () => {
       players: { white: { id: 'p-arne', displayName: 'Arne' }, black: { id: HARALD.id, displayName: 'Harald' } },
     });
     vi.mocked(gameApi.listGames).mockResolvedValue({ games: [waitingGame(), joined] });
-    await lobby();
+    const user = await lobby();
+    await user.click(screen.getByRole('button', { name: 'Your games' })); // back from Start a game to the lists
     // Nobody has joined and the opening move is still open: it is under Needs you (#156).
     const games = screen.getByRole('list', { name: 'Games where it is your turn' });
     const note = await within(games).findByText(INVITED);

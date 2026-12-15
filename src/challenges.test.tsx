@@ -372,6 +372,7 @@ describe('answers that arrive after the player has left Your games', () => {
     let answer!: (value: Awaited<ReturnType<typeof gameApi.createChallenge>>) => void;
     vi.spyOn(gameApi, 'createChallenge').mockReturnValue(new Promise((resolve) => (answer = resolve)));
     const user = await lobby();
+    await user.click(screen.getByRole('button', { name: 'Start a game' }));
     await user.click(await screen.findByRole('radio', { name: 'Harald' }));
     await user.click(screen.getByRole('button', { name: 'Send challenge' }));
     await leave();
@@ -388,6 +389,7 @@ describe('sending a challenge', () => {
     const create = vi.spyOn(gameApi, 'createChallenge').mockResolvedValue({ challenge: mine(), link: null, duplicate: false });
     const legacy = vi.spyOn(gameApi, 'createGameWith');
     const user = await lobby();
+    await user.click(screen.getByRole('button', { name: 'Start a game' }));
     await user.click(await screen.findByRole('radio', { name: 'Harald' }));
     expect(screen.getByText('You play White and Harald plays Black. The game starts when Harald accepts your challenge.')).toBeInTheDocument();
     await user.dblClick(screen.getByRole('button', { name: 'Send challenge' }));
@@ -405,6 +407,7 @@ describe('sending a challenge', () => {
       .mockRejectedValueOnce(new NetworkError('lost'))
       .mockResolvedValue({ challenge: mine(), link: null, duplicate: true });
     const user = await lobby();
+    await user.click(screen.getByRole('button', { name: 'Start a game' }));
     await user.click(await screen.findByRole('radio', { name: 'Harald' }));
     await user.click(screen.getByRole('button', { name: 'Send challenge' }));
     await user.click(await screen.findByRole('button', { name: 'Try again' }));
@@ -417,6 +420,7 @@ describe('sending a challenge', () => {
     const byLink = mine({ seats: [seat(0, 'white', MYSELF, 'host'), seat(1, 'black', null, 'pending')], invitedEmail: 'harald@example.test' });
     const create = vi.spyOn(gameApi, 'createChallenge').mockResolvedValue({ challenge: byLink, link: { token: TOKEN }, duplicate: false });
     const user = await lobby();
+    await user.click(screen.getByRole('button', { name: 'Start a game' }));
     await user.type(await screen.findByLabelText('Friend’s email'), 'harald@example.test');
     expect(screen.getByText(/No email is sent\. The game starts when they accept\./)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Create challenge link' }));
@@ -433,6 +437,7 @@ describe('sending a challenge', () => {
     signIn();
     render(<App />);
     const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Start a game' }));
     await user.click(await screen.findByRole('radio', { name: 'Harald' }));
     await user.click(screen.getByRole('button', { name: 'Start game' }));
     expect(createWith).toHaveBeenCalledTimes(1);
@@ -449,6 +454,7 @@ describe('sending a challenge', () => {
     signIn();
     render(<App />);
     const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Start a game' }));
     await user.click(await screen.findByRole('radio', { name: 'Harald' }));
     await user.click(screen.getByRole('button', { name: /Start game|Send challenge/ }));
     expect(await screen.findByText('Couldn’t reach the game server. Try again.')).toBeInTheDocument();

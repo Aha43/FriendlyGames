@@ -341,14 +341,31 @@ describe('focus', () => {
     expect(selected()).toBe(tab('Needs you'));
   });
 
-  it('takes the player from the buttons at the top to the forms further down', async () => {
+  it('opens Start a game and Invite a friend in place of the lists, and comes back to where the player was (#157)', async () => {
+    vi.spyOn(gameApi, 'listOpponents').mockResolvedValue({ opponents: [] });
+    vi.spyOn(gameApi, 'listFriendInvitations').mockResolvedValue({ invitations: [], limit: 20, validDays: 30 });
     const user = await lobby();
-    await user.click(screen.getByRole('button', { name: /^Start a game/ }));
+    await user.click(tab('Waiting'));
+    const start = screen.getByRole('button', { name: 'Start a game' });
+    await user.click(start);
     expect(screen.getByRole('heading', { name: 'Start a game' })).toHaveFocus();
-    await user.click(screen.getByRole('button', { name: /^Invite a friend/ }));
+    // The lists are out of sight, not gone: nothing about them is in the address, and they come back as they were.
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(window.location.hash).toBe('');
+    await user.click(screen.getByRole('button', { name: 'Your games' }));
+    expect(start).toHaveFocus();
+    expect(selected()).toBe(tab('Waiting'));
+
+    const invite = screen.getByRole('button', { name: 'Invite a friend' });
+    await user.click(invite);
     expect(screen.getByRole('heading', { name: 'Invite a friend' })).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(invite).toHaveFocus();
+
     await user.click(screen.getByRole('button', { name: 'Got an invitation link?' }));
     expect(screen.getByLabelText('Paste an invitation link')).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Got an invitation link?' })).toHaveFocus();
   });
 });
 

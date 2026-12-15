@@ -1,7 +1,7 @@
 // Inviting a friend before choosing a game (#111): independent browsers against the real backend,
 // with throwaway players only. A link connects one friend; no game is made by accepting it.
 import type { BrowserContext, Page } from '@playwright/test';
-import { expect, ongoingGames, openLobby, openTable, test, uniqueName } from './fixtures';
+import { expect, inviteFriend, ongoingGames, openLobby, openTable, startGame, test, uniqueName } from './fixtures';
 
 const ALL = '?types=chess,chess960,yatzy';
 type Api = (method: 'GET' | 'POST' | 'DELETE', path: string, options?: { credential?: string; data?: unknown; expect?: number }) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -22,7 +22,7 @@ async function player(api: Api, openContext: OpenContext, who: string, base: str
 }
 
 const card = (page: Page) => page.getByRole('region', { name: 'Invite a friend' });
-const linkField = (page: Page) => card(page).getByRole('textbox', { name: 'Invitation link' });
+const linkField = (page: Page) => card(page).getByRole('textbox', { name: 'Invitation link', exact: true });
 const fits = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 const pendingCount = async (api: Api, who: Friend) => (await api('GET', '/friend-invitations', { credential: who.credential, expect: 200 })).invitations.length as number;
 const friendsOf = async (api: Api, who: Friend) =>
@@ -48,15 +48,16 @@ test('a new friend: a link made by keyboard, the inviter shown before onboarding
 
   // Arne makes a link without choosing a game or typing an email, using the keyboard only.
   await openLobby(arne.page);
+  await inviteFriend(arne.page);
   await expect(card(arne.page).getByText(/One link is for one friend and works for 30 days\./)).toBeVisible();
-  await expect(card(arne.page).getByRole('textbox')).toHaveCount(0);
+  await expect(card(arne.page).getByLabel(/email/i)).toHaveCount(0);
   const create = card(arne.page).getByRole('button', { name: 'Create an invitation link' });
   await create.focus();
   await arne.page.keyboard.press('Enter');
   await expect(linkField(arne.page)).toBeVisible();
   const link = await linkField(arne.page).inputValue();
   expect(link).toMatch(/#\/friend\/[A-Za-z0-9_-]{43}$/);
-  await expect(card(arne.page).getByText(/It is shown only now:/)).toBeVisible();
+  await expect(card(arne.page).getByText(/It stays here until you choose Done or reload the page/)).toBeVisible();
   await expect(card(arne.page).getByRole('list', { name: 'Waiting to be accepted (1 of 20)' }).getByRole('listitem')).toHaveCount(1);
   await fits(arne.page);
   // The field selects itself on focus, for copying by hand.
@@ -104,18 +105,22 @@ test('a new friend: a link made by keyboard, the inviter shown before onboarding
   // To the lobby: said once, the link gone from the address, the friend in Play with, no game.
   await harald.getByRole('button', { name: 'Go to your games' }).click();
   await expect(harald.getByRole('heading', { name: 'Your games' })).toBeVisible();
-  await expect(harald.getByText(`You and ${LONG} are connected. Find them under Play with.`)).toBeVisible();
+  await expect(harald.getByText(`You and ${LONG} are connected. Find them under Play with when you start a game.`)).toBeVisible();
   expect(harald.url()).not.toContain('friend');
+  await expect(harald.getByText('Nothing needs you. You have no games yet:', { exact: false })).toBeVisible();
+  await fits(harald);
+  await startGame(harald);
   const haraldPicker = harald.getByRole('group', { name: 'Play with' });
   await expect(haraldPicker.getByRole('radio', { name: LONG, exact: true })).toBeVisible();
   await expect(haraldPicker.locator('.opponent-option', { hasText: LONG })).toContainText('No games together yet');
-  await expect(harald.getByText('Nothing needs you. You have no games yet:', { exact: false })).toBeVisible();
   await fits(harald);
   for (const who of [arne.credential]) expect((await api('GET', `/games${ALL}`, { credential: who, expect: 200 })).games).toEqual([]);
 
   // Arne's side after a refresh: nothing waiting any more, Harald in Play with.
   await openLobby(arne.page);
+  await inviteFriend(arne.page);
   await expect(card(arne.page).getByRole('list')).toHaveCount(0);
+  await startGame(arne.page);
   const arnePicker = arne.page.getByRole('group', { name: 'Play with' });
   await expect(arnePicker.locator('.opponent-option', { hasText: HARALD })).toContainText('No games together yet');
   // Yatzy can seat the friend, and Chess starts with them by name.
@@ -132,6 +137,7 @@ test('a new friend: a link made by keyboard, the inviter shown before onboarding
   await expect(harald.getByRole('region', { name: `Fischer Random: you vs ${LONG}` })).toBeVisible();
   await openLobby(harald);
   await expect(ongoingGames(harald)).toHaveCount(1);
+  await startGame(harald);
   await expect(harald.getByRole('group', { name: 'Play with' }).locator('.opponent-option', { hasText: LONG })).toContainText('1 game together');
 });
 
@@ -146,6 +152,7 @@ test('an existing friend, a replaced link and a used link: the old link is dead,
   const other = await player(api, openContext, 'william', 'William', run);
 
   await openLobby(arne.page);
+  await inviteFriend(arne.page);
   await card(arne.page).getByRole('button', { name: 'Create an invitation link' }).click();
   const first = await linkField(arne.page).inputValue();
   await card(arne.page).getByRole('button', { name: 'Done' }).click();
@@ -196,10 +203,12 @@ test('an existing friend, a replaced link and a used link: the old link is dead,
   expect(await friendsOf(api, other)).toEqual([]);
   expect(await pendingCount(api, arne)).toBe(0);
 
-  // Pasting a friend link into "Got an invitation?" opens the same page.
+  // Pasting a friend link under "Got an invitation link?" opens the same page: one step from the lists, by keyboard.
   await openLobby(other.page);
+  await other.page.getByRole('button', { name: 'Got an invitation link?' }).click();
+  await expect(other.page.getByLabel('Paste an invitation link')).toBeFocused();
   await other.page.getByLabel('Paste an invitation link').fill(second);
-  await other.page.getByRole('button', { name: 'Join' }).click();
+  await other.page.keyboard.press('Enter');
   await expect(other.page.getByRole('heading', { name: 'This invitation isn’t available' })).toBeVisible();
 });
 
@@ -212,6 +221,7 @@ test('lost answers: creating, replacing and accepting each recover by trying aga
   const arne = await player(api, openContext, 'arne', 'Arne', run);
   const harald = await player(api, openContext, 'harald', 'Harald', run);
   await openLobby(arne.page);
+  await inviteFriend(arne.page);
 
   // Creation: saved on the server, the answer lost.
   await loseAnswers(arne.page, '**/game-api/friend-invitations?*');
@@ -269,6 +279,7 @@ test('at 20 waiting invitations: no new one is offered, the reason is given, and
 
   await arne.page.setViewportSize({ width: 320, height: 800 });
   await openLobby(arne.page);
+  await inviteFriend(arne.page);
   await expect(card(arne.page).getByRole('list', { name: 'Waiting to be accepted (20 of 20)' }).getByRole('listitem')).toHaveCount(20);
   await expect(card(arne.page).getByText('You have 20 invitations waiting, which is the most you can have. Replace one of them below to get a new link.')).toBeVisible();
   await expect(card(arne.page).getByRole('button', { name: 'Create an invitation link' })).toBeDisabled();
@@ -292,6 +303,7 @@ test('at 20 waiting invitations: no new one is offered, the reason is given, and
   await harald.page.getByRole('button', { name: `Accept and connect with ${arne.name}` }).click();
   await expect(harald.page.getByRole('heading', { name: `You and ${arne.name} are connected` })).toBeVisible();
   await openLobby(arne.page);
+  await inviteFriend(arne.page);
   await expect(card(arne.page).getByRole('list', { name: 'Waiting to be accepted (19 of 20)' })).toBeVisible();
   await expect(card(arne.page).getByRole('button', { name: 'Create an invitation link' })).toBeEnabled();
 });

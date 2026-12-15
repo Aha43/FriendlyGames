@@ -86,7 +86,7 @@ afterEach(() => {
 async function lobby() {
   render(<App />);
   await screen.findByRole('heading', { name: 'Your games' });
-  await screen.findByRole('group', { name: 'Play with' });
+  await screen.findByRole('tab', { name: /^Needs you/ });
   return userEvent.setup();
 }
 /** The player's own details, then "Delete profile…": the explanation, loaded. */
@@ -108,9 +108,13 @@ const signedOut = () => {
 describe('where it is offered', () => {
   it('in your own details only, and only when the backend can do it', async () => {
     const user = await lobby();
-    await user.click(screen.getByRole('button', { name: 'Details about Harald' }));
+    await user.click(screen.getByRole('button', { name: 'Start a game' }));
+    await user.click(await screen.findByRole('button', { name: 'Details about Harald' }));
     expect(screen.getByRole('dialog', { name: 'Harald' })).not.toHaveTextContent(/Delete profile/);
+    // Escape closes the details and nothing more: Start a game stays open behind them (#157).
     await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Start a game' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Your details, Arne' }));
     expect(await screen.findByRole('button', { name: 'Delete profile…' })).toBeInTheDocument();
     // Opening the details read nothing about deletion and deleted nothing.

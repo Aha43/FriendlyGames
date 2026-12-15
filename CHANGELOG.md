@@ -13,8 +13,20 @@ versions live in `package.json`; actual deployments are recorded separately in
   It opens on Needs you. Each view shows how many games and challenges it holds; a count that
   could not be loaded shows "?" or "at least", never 0. Long lists open a few at a time with
   *Show more*, and coming back from a table shows the view you left (#156).
-- **Start a game** and **Invite a friend** are at the top of *Your games* and take you to their
-  forms further down the page (#156).
+- **Start a game** and **Invite a friend** are at the top of *Your games* and each open in place
+  of the lists, with a way back to them; the long forms are gone from the bottom of the page.
+  Starting shows each game with what it is and how many play, then who to play with, then what
+  will be sent. A sent challenge is confirmed with where to find it (under Waiting).
+  *Got an invitation link?* opens the field to paste it in. Everything works by keyboard and on
+  a narrow phone (#156, #157).
+- A start or a friend invitation is no longer lost by leaving its form. While it is being sent
+  the view stays open; if you go elsewhere anyway, *Your games* tells you when you are back
+  whether it was sent, is still on its way, or could not be confirmed, and **Open it** shows it
+  exactly as you asked. **Try again** repeats the same request, so nothing is ever made twice;
+  **Discard…** gives it up and says plainly that it may still have been sent. A new friend link
+  stays in *Invite a friend* until you choose Done or reload the page, also if it arrives after
+  you left. All of this is kept only while the page is open: a reload forgets it, as before,
+  and nothing new is saved in the browser (#157).
 
 ### Changed
 

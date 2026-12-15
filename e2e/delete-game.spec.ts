@@ -2,7 +2,7 @@
 // players and games only. Any participant may delete; the game is then gone for everyone.
 import type { BrowserContext, Page } from '@playwright/test';
 import { ROWS } from '../supabase/functions/_shared/yatzy/rules';
-import { expect, finishedWith, lobbyLoaded, lobbyTab, ongoingGame, openLobby, openTable, showGame, showTab, test, uniqueName } from './fixtures';
+import { expect, finishedWith, lobbyLoaded, lobbyTab, ongoingGame, openLobby, openTable, showGame, showTab, test, uniqueName, startGame } from './fixtures';
 
 const ALL = '?types=chess,chess960,yatzy';
 type Api = (method: 'GET' | 'POST' | 'DELETE', path: string, options?: { credential?: string; data?: unknown; expect?: number }) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -102,6 +102,7 @@ test('a chess game: only when finished, cancelled first, then deleted by the pla
   await lobbyLoaded(harald.page);
   await expect(harald.page.locator('details.finished-friend')).toHaveCount(0);
   await expect(lobbyTab(harald.page, 'Finished')).toHaveAccessibleName(/, 0 games$/);
+  await startGame(harald.page);
   await expect(harald.page.getByText('Looking for people you can play with…')).toBeHidden();
   await expect(harald.page.getByRole('group', { name: 'Play with' })).toHaveCount(0);
 
@@ -112,6 +113,7 @@ test('a chess game: only when finished, cancelled first, then deleted by the pla
   await openLobby(arne.page);
   await expect(arne.page.locator('details.finished-friend')).toHaveCount(0);
   await expect(lobbyTab(arne.page, 'Finished')).toHaveAccessibleName(/, 0 games$/);
+  await startGame(arne.page);
   await expect(arne.page.getByRole('group', { name: 'Play with' })).toHaveCount(0);
   await api('GET', `/games/${going}${ALL}`, { credential: arne.credential, expect: 404 });
   await api('DELETE', `/games/${going}${ALL}`, { credential: arne.credential, expect: 404 });
@@ -149,6 +151,7 @@ test('a Fischer Random game with a rematch under way: the rematch stays playable
   // The rematch is in both lobbies and still plays; Harald is still in Arne's Play with.
   await expect(ongoingGame(arne.page, rematchId)).toHaveCount(1);
   await showGame(arne.page, ongoingGame(arne.page, rematchId));
+  await startGame(arne.page);
   await expect(arne.page.getByRole('group', { name: 'Play with' }).getByRole('radio', { name: harald.name, exact: true })).toBeVisible();
   const before = (await api('GET', `/games/${rematchId}${ALL}`, { credential: harald.credential, expect: 200 })).game;
   expect(before).toMatchObject({ type: 'chess960', status: 'active', revision: 0 });
@@ -215,6 +218,7 @@ test('a Yatzy table deleted by a guest: gone from everyone’s results, naming o
   await expect(ask.getByText(`This is the last game you share with ${anna.name}. You won’t find them in Play with until you share another game.`)).toBeVisible();
   await ask.getByRole('button', { name: 'Delete game' }).click();
   await expect(ben.page.getByRole('status')).toHaveText(/^Deleted: Yatzy table with /);
+  await startGame(ben.page);
   await expect(ben.page.getByText('Looking for people you can play with…')).toBeHidden();
   const picker = ben.page.getByRole('group', { name: 'Play with' });
   await expect(picker.getByRole('radio', { name: host.name, exact: true })).toBeVisible();
@@ -267,6 +271,7 @@ test('a start whose answer was lost is not made again once that game has been pl
   await chessGame(api, arne, harald, 'chess', false); // so Arne can start with Harald by name
 
   await openLobby(arne.page);
+  await startGame(arne.page);
   await arne.page.getByRole('group', { name: 'Play with' }).getByRole('radio', { name: harald.name, exact: true }).check();
   // The start is saved, but its answer never arrives.
   await arne.page.route('**/game-api/challenges?*', async (route) => {
