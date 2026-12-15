@@ -324,6 +324,48 @@ describe('another player in the same browser', () => {
   });
 });
 
+describe('the same player, signed in again', () => {
+  const AGAIN = { player: { id: ME.playerId, displayName: 'Arne', email: 'arne@example.test' }, deviceCredential: 'D'.repeat(43), created: false };
+
+  it('is not turned away, shown or handed anything by answers to what they asked before (review of 3f42a25)', async () => {
+    const start = held<Sent>();
+    const create = vi.spyOn(gameApi, 'createChallenge').mockReturnValue(start.promise);
+    const link = held<Awaited<ReturnType<typeof gameApi.createFriendInvitation>>>();
+    vi.spyOn(gameApi, 'createFriendInvitation').mockReturnValue(link.promise);
+    const user = await lobby();
+    await user.click(screen.getByRole('button', { name: 'Invite a friend' }));
+    await user.click(await screen.findByRole('button', { name: 'Create an invitation link' }));
+    await leave();
+    await comeBack();
+    await openStart(user);
+    await user.click(screen.getByRole('radio', { name: 'Invite someone new' }));
+    await user.type(screen.getByLabelText('Friend’s email'), 'new@example.test');
+    await user.click(screen.getByRole('button', { name: 'Create challenge link' }));
+
+    // The server stops knowing this browser, and Arne enters again with his email.
+    vi.mocked(gameApi.listGames).mockRejectedValueOnce(new ApiError(401, 'unauthenticated', 'no'));
+    await leave();
+    await goTo('#/');
+    await user.click(await screen.findByRole('button', { name: 'Enter my email' }));
+    vi.spyOn(gameApi, 'enterPlayer').mockResolvedValue(AGAIN);
+    await user.type(screen.getByLabelText('Your email'), 'arne@example.test');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('tab', { name: /^Needs you/ });
+
+    // The old browser's answers arrive: a challenge link, and a refusal of the old credential.
+    await start.resolve(sent({ id: 'ch-old' }, TOKEN));
+    await link.reject(new ApiError(401, 'unauthenticated', 'no'));
+    expect(screen.queryByRole('heading', { name: 'We don’t recognise this browser any more' })).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /^Needs you/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open it' })).not.toBeInTheDocument();
+    expect(JSON.stringify({ ...localStorage })).not.toContain(TOKEN);
+    expect(document.body.innerHTML).not.toContain(TOKEN);
+    await openStart(user);
+    expect(screen.getByRole('button', { name: 'Send challenge' })).toBeDisabled();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('Invite a friend', () => {
   it('keeps a new link across closing the view, switching to Start a game and leaving the page, until Done', async () => {
     vi.spyOn(gameApi, 'createFriendInvitation').mockResolvedValue({ invitation: { ...waiting(1), token: TOKEN }, duplicate: false });

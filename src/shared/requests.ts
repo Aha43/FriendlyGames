@@ -93,8 +93,20 @@ interface Store {
 let store: Store | null = null;
 const listeners = new Set<() => void>();
 
+/**
+ * Counts the sessions this page has held: it moves on whenever the store is emptied or taken
+ * over by another player. A request remembers the session it was made in, and everything it
+ * does after waiting (sending, saving a link, reporting a rejected browser, settling) is
+ * done only if that session is still the one. Signing out and in again as the same player is
+ * a new session too.
+ */
+let session = 0;
+
 function of(playerId: string): Store {
-  if (store?.playerId !== playerId) store = { playerId, start: null, invite: NO_INVITE };
+  if (store?.playerId !== playerId) {
+    session += 1;
+    store = { playerId, start: null, invite: NO_INVITE };
+  }
   return store;
 }
 function change(playerId: string, next: Partial<Omit<Store, 'playerId'>>) {
@@ -108,6 +120,7 @@ const subscribe = (listener: () => void) => {
 
 /** Signing out, another identity, a deleted profile, and tests: nothing is carried over, and nothing late can come back. */
 export function forgetRequests(): void {
+  session += 1;
   store = null;
   for (const listener of listeners) listener();
 }
@@ -143,16 +156,22 @@ export function sendStart({ identity, onIdentityRejected }: Sender, intent: Star
   const requestId = current?.state === 'unconfirmed' ? current.requestId : newRequestId();
   change(playerId, { start: { intent, requestId, state: 'sending' } });
 
-  // The answer is for this request of this player, or it is for nobody.
-  const settle = (next: StartRecord) => {
+  // Whatever comes back is for this request of this player in this session, or it is for nobody.
+  const mine = session;
+  const live = () => {
     const now = startRequest(playerId);
-    if (now?.requestId === requestId && now.state === 'sending') change(playerId, { start: next });
+    return session === mine && now?.requestId === requestId && now.state === 'sending';
+  };
+  const settle = (next: StartRecord) => {
+    if (live()) change(playerId, { start: next });
   };
   const done = (outcome: StartOutcome) => settle({ intent, requestId, state: 'done', outcome, seen: false });
 
   void (async () => {
     try {
       const how = starts === 'unknown' ? await askStarts() : starts;
+      // The player left while the question was open: nothing is sent in their name any more.
+      if (!live()) return;
       if (how === 'unknown') return settle({ intent, requestId, state: 'refused', message: 'Couldn’t reach the game server. Try again.', seen: false });
       if (how === 'challenges') {
         const target =
@@ -162,6 +181,7 @@ export function sendStart({ identity, onIdentityRejected }: Sender, intent: Star
               ? { type: intent.game, friendPlayerId: intent.with.id }
               : { type: intent.game, friendEmail: intent.with.email };
         const { challenge, link } = await gameApi.createChallenge(credential, requestId, target);
+        if (!live()) return;
         // A retry that arrives after everyone has accepted: the game is already there.
         if (challenge.state === 'started' && challenge.gameId) return done({ kind: 'started', gameId: challenge.gameId });
         // Saved in this browser at once, so the link is there under Waiting whatever happens to the view.
@@ -177,9 +197,11 @@ export function sendStart({ identity, onIdentityRejected }: Sender, intent: Star
         return done({ kind: 'started', gameId: game.id });
       }
       const { game, invitation } = await gameApi.createGame(credential, intent.with.email, requestId, intent.game);
+      if (!live()) return;
       if (invitation) rememberInvitation(game.id, invitation.token);
       done({ kind: 'created', gameId: game.id, token: invitation?.token ?? null });
     } catch (e) {
+      if (!live()) return;
       if (e instanceof ApiError && e.status === 401) {
         settle({ intent, requestId, state: 'unconfirmed' });
         return onIdentityRejected();
@@ -242,9 +264,13 @@ export function createFriendInvitation({ identity, onIdentityRejected }: Sender,
   if (invite.creating?.state === 'sending' || invite.replacing) return false;
   const requestId = invite.creating?.requestId ?? newRequestId();
   change(playerId, { invite: { ...invite, creating: { requestId, state: 'sending' }, error: null } });
-  const settle = (next: Partial<InviteRecord>) => {
+  const mine = session;
+  const live = () => {
     const now = inviteRequest(playerId);
-    if (now.creating?.requestId === requestId && now.creating.state === 'sending') change(playerId, { invite: { ...now, ...next } });
+    return session === mine && now.creating?.requestId === requestId && now.creating.state === 'sending';
+  };
+  const settle = (next: Partial<InviteRecord>) => {
+    if (live()) change(playerId, { invite: { ...inviteRequest(playerId), ...next } });
   };
 
   void (async () => {
@@ -252,6 +278,7 @@ export function createFriendInvitation({ identity, onIdentityRejected }: Sender,
       const { invitation } = await gameApi.createFriendInvitation(credential, requestId);
       settle({ creating: null, fresh: { invitationId: invitation.id, token: invitation.token, replaced: false, seen: false } });
     } catch (e) {
+      if (!live()) return;
       if (e instanceof ApiError && e.status === 401) {
         settle({ creating: { requestId, state: 'unconfirmed' } });
         return onIdentityRejected();
@@ -285,9 +312,10 @@ export function replaceFriendInvitation({ identity, onIdentityRejected }: Sender
   const invite = inviteRequest(playerId);
   if (invite.creating?.state === 'sending' || invite.replacing) return false;
   change(playerId, { invite: { ...invite, replacing: invitationId, replaceError: null } });
+  const mine = session;
+  const live = () => session === mine && inviteRequest(playerId).replacing === invitationId;
   const settle = (next: Partial<InviteRecord>) => {
-    const now = inviteRequest(playerId);
-    if (now.replacing === invitationId) change(playerId, { invite: { ...now, replacing: null, ...next } });
+    if (live()) change(playerId, { invite: { ...inviteRequest(playerId), replacing: null, ...next } });
   };
 
   void (async () => {
@@ -295,6 +323,7 @@ export function replaceFriendInvitation({ identity, onIdentityRejected }: Sender
       const { invitation } = await gameApi.replaceFriendInvitation(credential, invitationId);
       settle({ fresh: { invitationId: invitation.id, token: invitation.token, replaced: true, seen: false } });
     } catch (e) {
+      if (!live()) return;
       if (e instanceof ApiError && e.status === 401) {
         settle({});
         return onIdentityRejected();

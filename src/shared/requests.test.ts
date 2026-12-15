@@ -379,3 +379,119 @@ describe('inviting a friend', () => {
     });
   });
 });
+
+// Review of 3f42a25: settling was guarded, but what a request does besides settling was not.
+// Everything after a wait belongs to the session the request was made in, or does not happen.
+describe('a session that has ended', () => {
+  const linkAnswer = () => sentAnswer({ id: 'ch-old' }, TOKEN);
+
+  it('a late challenge link is not saved in the browser of whoever is there now', async () => {
+    for (const next of ['nobody', 'another player', 'the same player again'] as const) {
+      localStorage.clear();
+      const answer = held<ReturnType<typeof sentAnswer>>();
+      vi.spyOn(gameApi, 'createChallenge').mockReturnValueOnce(answer.promise).mockReturnValue(new Promise(() => {}));
+      start({ game: 'chess', with: { kind: 'email', email: 'friend@example.test' } });
+
+      forgetRequests();
+      if (next === 'another player') start(TABLE, BERIT);
+      if (next === 'the same player again') start(CHESS);
+      answer.resolve(linkAnswer());
+      await settled();
+
+      expect(JSON.stringify({ ...localStorage }), next).not.toContain(TOKEN);
+      expect(JSON.stringify({ ...sessionStorage }), next).not.toContain(TOKEN);
+      if (next === 'the same player again') expect(startRequest('p-arne')).toMatchObject({ state: 'sending', intent: CHESS });
+      forgetRequests();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('a late 401 does not turn away the player who is there now: start, creation and replacement', async () => {
+    const who = new ApiError(401, 'unauthorized', 'Who?');
+    for (const next of ['another player', 'the same player again'] as const) {
+      const starting = held<never>();
+      const creating = held<never>();
+      const replacing = held<never>();
+      vi.spyOn(gameApi, 'createChallenge').mockReturnValueOnce(starting.promise).mockReturnValue(new Promise(() => {}));
+      vi.spyOn(gameApi, 'createFriendInvitation').mockReturnValueOnce(creating.promise).mockReturnValue(new Promise(() => {}));
+      vi.spyOn(gameApi, 'replaceFriendInvitation').mockReturnValueOnce(replacing.promise).mockReturnValue(new Promise(() => {}));
+      const oldRejected = vi.fn();
+      const old = { identity: ARNE, onIdentityRejected: oldRejected };
+      sendStart(old, CHESS, 'challenges', noAsk);
+      createFriendInvitation(old, 20);
+      starting.reject(who);
+      creating.reject(who);
+      await settled();
+      expect(oldRejected).toHaveBeenCalledTimes(2); // in its own session it is reported, as before
+      oldRejected.mockClear();
+
+      // A second round, this time answered only after the session is over.
+      forgetRequests();
+      const late = { start: held<never>(), create: held<never>() };
+      vi.mocked(gameApi.createChallenge).mockReturnValueOnce(late.start.promise);
+      vi.mocked(gameApi.createFriendInvitation).mockReturnValueOnce(late.create.promise);
+      sendStart(old, CHESS, 'challenges', noAsk);
+      createFriendInvitation(old, 20);
+      forgetRequests();
+      replaceFriendInvitation(old, 'inv-1');
+      forgetRequests();
+
+      const now = next === 'another player' ? BERIT : ARNE;
+      start(CHESS, now);
+      createFriendInvitation(sender(now), 20);
+      forgetRequests();
+      replaceFriendInvitation(sender(now), 'inv-1'); // the same invitation, in the new session
+      late.start.reject(who);
+      late.create.reject(who);
+      replacing.reject(who);
+      await settled();
+
+      expect(oldRejected, next).not.toHaveBeenCalled();
+      expect(rejected, next).not.toHaveBeenCalled();
+      expect(inviteRequest(now.playerId).replacing, next).toBe('inv-1'); // still on its way, untouched
+      forgetRequests();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('a start that was still asking how the backend starts games is never sent once its player has left', async () => {
+    for (const next of ['nobody', 'another player', 'the same player again'] as const) {
+      const how = held<'challenges' | 'legacy'>();
+      const challenge = vi.spyOn(gameApi, 'createChallenge').mockReturnValue(new Promise(() => {}));
+      const table = vi.spyOn(gameApi, 'createTable').mockReturnValue(new Promise(() => {}));
+      const withFriend = vi.spyOn(gameApi, 'createGameWith').mockReturnValue(new Promise(() => {}));
+      sendStart(sender(), CHESS, 'unknown', () => how.promise);
+
+      forgetRequests();
+      if (next === 'another player') start(TABLE, BERIT);
+      if (next === 'the same player again') start(TABLE);
+      how.resolve(next === 'nobody' ? 'legacy' : 'challenges');
+      await settled();
+
+      // Only what the player who is there now asked for has gone out; nothing with the old intent.
+      expect(table, next).not.toHaveBeenCalled();
+      expect(withFriend, next).not.toHaveBeenCalled();
+      expect(challenge.mock.calls.map((call) => call[2]), next).toEqual(next === 'nobody' ? [] : [{ type: 'yatzy', mode: 'free', friendPlayerIds: ['p-harald', 'p-ingrid'] }]);
+      forgetRequests();
+      vi.restoreAllMocks();
+    }
+  });
+
+  it('late answers to a friend creation and a replacement reach nobody, also when the same player is back with the same request under way', async () => {
+    const created = held<ReturnType<typeof invitationAnswer>>();
+    const replaced = held<ReturnType<typeof invitationAnswer>>();
+    vi.spyOn(gameApi, 'createFriendInvitation').mockReturnValueOnce(created.promise).mockReturnValue(new Promise(() => {}));
+    vi.spyOn(gameApi, 'replaceFriendInvitation').mockReturnValueOnce(replaced.promise).mockReturnValue(new Promise(() => {}));
+    replaceFriendInvitation(sender(), 'inv-1');
+    forgetRequests();
+    createFriendInvitation(sender(), 20);
+    forgetRequests();
+
+    // Arne is back and replaces the same invitation again; its answer has not come.
+    replaceFriendInvitation(sender(), 'inv-1');
+    replaced.resolve(invitationAnswer('inv-1', TOKEN));
+    created.resolve(invitationAnswer('inv-9', TOKEN));
+    await settled();
+    expect(inviteRequest('p-arne')).toMatchObject({ replacing: 'inv-1', fresh: null, creating: null });
+  });
+});
