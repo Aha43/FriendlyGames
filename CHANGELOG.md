@@ -17,6 +17,10 @@ versions live in `package.json`; actual deployments are recorded separately in
   of the lists, with a way back to them; the long forms are gone from the bottom of the page.
   Starting shows each game with what it is and how many play, then who to play with, then what
   will be sent. A sent challenge is confirmed with where to find it (under Waiting).
+  The game is chosen first and then its one choice: **Chess** → Standard or Fischer Random,
+  **Yatzy** → Forced or Free. Each family keeps what you picked while you look at the other.
+  Games already started, saved or sent are untouched: they are still chess, Fischer Random
+  and Yatzy with its order (#163).
   *Got an invitation link?* opens the field to paste it in. Everything works by keyboard and on
   a narrow phone (#156, #157).
 - A start or a friend invitation is no longer lost by leaving its form. While it is being sent

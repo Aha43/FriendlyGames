@@ -56,6 +56,10 @@ the old hard-coded chess backend must not be used to read Chess960 games.
   action shape, stored notation, turn, legality/outcome, move count and the view. Resign is
   common. #54 adds a `chess960` adapter and its migration; nothing else in `api.ts` should
   need a new branch.
+- **Start a game** (#163): `src/games/catalogue.ts` lays the choice out as family then
+  variant or option (Chess → Standard / Fischer Random; Yatzy → Forced / Free). It is
+  presentation only: it names stored types and modes and never defines one. A new family is
+  an entry there plus its part of the form; nothing unplayable is listed.
 - **Frontend**: `src/games/registry.ts` lists the types the client shows, their family
   and the schema versions it replays; anything else is refused, not drawn.
   `gameApi` sends them as `types` on every game request. Shared chrome uses the common
