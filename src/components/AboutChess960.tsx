@@ -1,12 +1,12 @@
 import { CHESS960_CASTLING, CHESS960_SUMMARY } from '../games/registry';
+import Disclosure from './Disclosure';
 
 /** A short, always-available explanation of Fischer Random (not a tutorial). */
-export default function AboutChess960({ open = false }: { open?: boolean }) {
+export default function AboutChess960() {
   return (
-    <details className="about-type" open={open}>
-      <summary>About Fischer Random (Chess960)</summary>
+    <Disclosure title="About Fischer Random (Chess960)">
       <p>{CHESS960_SUMMARY}</p>
       <p>{CHESS960_CASTLING}</p>
-    </details>
+    </Disclosure>
   );
 }

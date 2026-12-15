@@ -2,7 +2,7 @@
 // with throwaway players only. A player's email is shown to that player alone; the email typed
 // into a game invitation is shown to the game's creator alone, while nobody has joined.
 import type { BrowserContext, Locator, Page } from '@playwright/test';
-import { expect, ongoingGames, openLobby, openTable, test, uniqueName, yourTurn, startGame } from './fixtures';
+import { expect, ongoingGames, openLobby, openTable, test, uniqueName, yourTurn, startGame, openSection } from './fixtures';
 
 const ALL = '?types=chess,chess960,yatzy';
 type Api = (method: 'GET' | 'POST' | 'DELETE', path: string, options?: { credential?: string; data?: unknown; expect?: number }) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -159,6 +159,7 @@ test('who you invited: shown to the creator on the waiting game, on any of their
   expect(await waiting.locator('.invited-email').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   // …and on the game's own page, without the address or storage ever holding it.
   await openTable(tablet, `/#/game/${gameId}`);
+  await openSection(tablet, 'Game');
   await expect(tablet.locator('.invited-email')).toHaveText(`You invited ${invited}. Only you see this.`);
   await fits(tablet);
   expect(tablet.url()).not.toContain('@');
@@ -171,6 +172,7 @@ test('who you invited: shown to the creator on the waiting game, on any of their
   await harald.page.setViewportSize({ width: 320, height: 700 });
   await harald.page.goto(link);
   await openTable(harald.page);
+  await openSection(harald.page, 'Game');
   await expect(harald.page.getByText(/You invited|Only you see this/)).toHaveCount(0);
   await expect(harald.page.locator('body')).not.toContainText(invited);
   await api('GET', `/games/${gameId}/invitation${ALL}`, { credential: harald.identity.credential, expect: 403 });
@@ -183,6 +185,7 @@ test('who you invited: shown to the creator on the waiting game, on any of their
   for (const page of [arne.page, tablet]) {
     await openLobby(page);
     await expect(ongoingGames(page)).toHaveCount(1);
+    await openSection(page, 'Game');
     await expect(page.getByText(/You invited/)).toHaveCount(0);
     await expect(page.locator('body')).not.toContainText(invited);
   }

@@ -265,3 +265,14 @@ export async function backToLists(page: Page) {
   await page.getByRole('button', { name: 'Your games', exact: true }).click();
   await expect(page.getByRole('tablist')).toBeVisible();
 }
+
+/**
+ * A named section of a chess table (#158): Moves, Game, About Fischer Random. Opens it unless
+ * it is open; a table without that section (Yatzy, or a state with nothing to manage) is left alone.
+ */
+export async function openSection(page: Page, name: 'Moves' | 'Game' | 'About Fischer Random') {
+  const section = page.locator('details.disclosure').filter({ has: page.getByRole('heading', { name: new RegExp(`^${name}`) }) });
+  if ((await section.count()) === 0) return;
+  if ((await section.getAttribute('open')) === null) await section.locator('summary').click();
+  await expect(section).toHaveAttribute('open', '');
+}

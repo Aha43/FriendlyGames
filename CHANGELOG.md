@@ -34,6 +34,18 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ### Changed
 
+- Chess and Fischer Random tables put first things first. What game it is and whose move
+  comes above the board on a phone (status, both players and the whole board fit on the first
+  screen) and at the top of the side column on a wide screen. Under the board comes only what
+  needs you now: an unsaved move with Retry and Cancel, the offline warning, a link to send,
+  and for a finished game the review buttons and Play again. Everything else has a named
+  section that opens in place: **Moves (n)**, **Game** (Resign, cancelling an old invitation,
+  the finished date and Delete game) and **About Fischer Random**. Opening one never disturbs
+  the board: a selected piece, a move being saved and a position under review stay as they
+  are. While you look at an earlier position of a finished game it is marked *Reviewing*,
+  with *Back to the final position*. On a phone the move list no longer scrolls inside the
+  page. One-device play has the same order (#158).
+
 - Finished chess games are one row per friend and game type, with the tally on the row; open a
   row to see its games. Finished Yatzy tables keep their own list (#156).
 - News about a declined or cancelled challenge is one line; open it to read the reason. It stays

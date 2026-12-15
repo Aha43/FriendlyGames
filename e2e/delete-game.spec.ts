@@ -2,7 +2,7 @@
 // players and games only. Any participant may delete; the game is then gone for everyone.
 import type { BrowserContext, Page } from '@playwright/test';
 import { ROWS } from '../supabase/functions/_shared/yatzy/rules';
-import { expect, finishedWith, lobbyLoaded, lobbyTab, ongoingGame, openLobby, openTable, showGame, showTab, test, uniqueName, startGame } from './fixtures';
+import { expect, finishedWith, lobbyLoaded, lobbyTab, ongoingGame, openLobby, openTable, showGame, showTab, test, uniqueName, startGame, openSection } from './fixtures';
 
 const ALL = '?types=chess,chess960,yatzy';
 type Api = (method: 'GET' | 'POST' | 'DELETE', path: string, options?: { credential?: string; data?: unknown; expect?: number }) => Promise<any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -55,6 +55,7 @@ test('a chess game: only when finished, cancelled first, then deleted by the pla
   // A game still being played offers no deletion, in the page or through the API.
   const going = await chessGame(api, arne, harald, 'chess', false);
   await openTable(harald.page, `/#/game/${going}`);
+  await openSection(harald.page, 'Game');
   await expect(harald.page.getByRole('button', { name: 'Resign…' })).toBeVisible();
   await expect(harald.page.getByRole('button', { name: 'Delete game…' })).toHaveCount(0);
   await api('DELETE', `/games/${going}${ALL}`, { credential: harald.credential, expect: 409 });
@@ -72,6 +73,7 @@ test('a chess game: only when finished, cancelled first, then deleted by the pla
   await harald.page.reload();
   await openTable(harald.page);
   await fits(harald.page, 320); // the result line names the long name too
+  await openSection(harald.page, 'Game');
   await harald.page.getByRole('button', { name: 'Delete game…' }).click();
   const ask = confirmation(harald.page);
   await expect(ask.getByText('Delete this game?')).toBeFocused();
@@ -91,6 +93,7 @@ test('a chess game: only when finished, cancelled first, then deleted by the pla
   await api('GET', `/games/${going}${ALL}`, { credential: arne.credential, expect: 200 });
 
   // By keyboard this time: open, confirm.
+  await openSection(harald.page, 'Game');
   await harald.page.getByRole('button', { name: 'Delete game…' }).focus();
   await harald.page.keyboard.press('Enter');
   await expect(ask.getByRole('button', { name: 'Delete game' })).toBeEnabled();
@@ -140,6 +143,7 @@ test('a Fischer Random game with a rematch under way: the rematch stays playable
 
   // Arne deletes the first game. They still share the rematch, so no warning.
   await openTable(arne.page, `/#/game/${first}`);
+  await openSection(arne.page, 'Game');
   await arne.page.getByRole('button', { name: 'Delete game…' }).click();
   const ask = confirmation(arne.page);
   await expect(ask.getByText(new RegExp(`^Fischer Random game with ${harald.name}, finished `))).toBeVisible();
@@ -158,6 +162,7 @@ test('a Fischer Random game with a rematch under way: the rematch stays playable
   await harald.page.reload();
   await openTable(harald.page);
   await expect(harald.page.getByRole('status')).toHaveText('Your move');
+  await openSection(harald.page, 'Game');
   await harald.page.getByRole('button', { name: 'Resign…' }).click();
   await harald.page.getByRole('button', { name: 'Resign', exact: true }).click();
   await expect(harald.page.getByRole('status')).toContainText('resigned');
@@ -187,6 +192,7 @@ test('a Yatzy table deleted by a guest: gone from everyone’s results, naming o
 
   // Not finished yet: no deletion offered.
   await openTable(ben.page, `/#/game/${tableId}`);
+  await openSection(ben.page, 'Game');
   await expect(ben.page.getByRole('button', { name: 'Delete game…' })).toHaveCount(0);
   await api('DELETE', `/games/${tableId}${ALL}`, { credential: ben.credential, expect: 409 });
 
@@ -211,6 +217,7 @@ test('a Yatzy table deleted by a guest: gone from everyone’s results, naming o
 
   await ben.page.reload();
   await openTable(ben.page);
+  await openSection(ben.page, 'Game');
   await ben.page.getByRole('button', { name: 'Delete game…' }).click();
   const ask = confirmation(ben.page);
   await expect(ask.getByText(new RegExp(`^Yatzy table with ${host.name} and ${anna.name}, finished `))).toBeVisible();
@@ -240,6 +247,7 @@ test('the warning is never skipped: the pair’s other game is deleted while the
 
   // Arne's confirmation for the first game shows no warning: they share a second one.
   await openTable(arne.page, `/#/game/${one}`);
+  await openSection(arne.page, 'Game');
   await arne.page.getByRole('button', { name: 'Delete game…' }).click();
   const ask = confirmation(arne.page);
   await expect(ask.getByRole('button', { name: 'Delete game' })).toBeEnabled();
@@ -247,6 +255,7 @@ test('the warning is never skipped: the pair’s other game is deleted while the
 
   // Harald deletes the second game in his own browser.
   await openTable(harald.page, `/#/game/${two}`);
+  await openSection(harald.page, 'Game');
   await harald.page.getByRole('button', { name: 'Delete game…' }).click();
   await confirmation(harald.page).getByRole('button', { name: 'Delete game' }).click();
   await expect(harald.page.getByRole('status')).toHaveText(/^Deleted: /);

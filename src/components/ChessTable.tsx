@@ -4,10 +4,12 @@ import type { Color } from '@shared/chess/board.ts';
 import type { ChessFamilyRules, ChessRecord, GameStatus } from '../games/chessFamily';
 import { chessRules } from '../games/chess';
 import { loadGame, saveGame } from '../chess/storage';
+import Disclosure from './Disclosure';
 import MoveList from './MoveList';
 import PlayBoard from './PlayBoard';
 import PlayerPlate from './PlayerPlate';
 import { badgeFor } from '../shared/badges';
+import { isWideScreen } from '../shared/wideScreen';
 
 const DRAW_TEXT = {
   stalemate: 'Draw by stalemate',
@@ -22,7 +24,9 @@ interface ChessTableProps {
   rules?: ChessFamilyRules;
   /** Shown in the table's accessible name, e.g. "Chess" or "Fischer Random". */
   label?: string;
-  /** Shown at the top of the side panel (e.g. the local game type switch). */
+  /** Shown with the status, above the board on a phone (e.g. the local game type switch). */
+  headTop?: ReactNode;
+  /** Shown at the top of the side panel (e.g. what one-device play is). */
   panelTop?: ReactNode;
   /** Shown at the end of the side panel (e.g. a short explanation of the type). */
   panelEnd?: ReactNode;
@@ -39,7 +43,7 @@ function statusText(status: GameStatus, players: Record<Color, string>): string 
   }
 }
 
-export default function ChessTable({ players, rules = chessRules, label = 'Chess', panelTop, panelEnd }: ChessTableProps) {
+export default function ChessTable({ players, rules = chessRules, label = 'Chess', headTop, panelTop, panelEnd }: ChessTableProps) {
   const [record, setRecord] = useState<ChessRecord>(() => loadGame(rules) ?? rules.newRecord());
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmingNewGame, setConfirmingNewGame] = useState(false);
@@ -62,6 +66,13 @@ export default function ChessTable({ players, rules = chessRules, label = 'Chess
 
   return (
     <>
+      {/* The status comes first: above the board on a phone, at the top of the side column on a wide screen (#158). */}
+      <div className="table-head">
+        {headTop}
+        <p className={`game-status game-status-${status.kind}`} role="status">
+          {statusText(status, players)}
+        </p>
+      </div>
       <section className="table" aria-label={`${label}: ${players.w} vs ${players.b}`}>
         <PlayerPlate name={players.b} color="b" badge={badgeFor('b', status)} captured={captured.b} />
         <PlayBoard
@@ -80,15 +91,10 @@ export default function ChessTable({ players, rules = chessRules, label = 'Chess
       </section>
 
       <section className="game-panel" aria-label="This game">
-        {panelTop}
-        <p className={`game-status game-status-${status.kind}`} role="status">
-          {statusText(status, players)}
-        </p>
         <p className="game-notice" aria-live="polite">
           {notice}
         </p>
-
-        <MoveList moves={position.moves} />
+        {panelTop}
 
         {confirmingNewGame ? (
           <div className="confirm" role="group" aria-label="Confirm new game">
@@ -109,6 +115,10 @@ export default function ChessTable({ players, rules = chessRules, label = 'Chess
             New game
           </button>
         )}
+
+        <Disclosure title={`Moves (${position.moves.length})`} defaultOpen={isWideScreen()}>
+          <MoveList moves={position.moves} />
+        </Disclosure>
         {panelEnd}
       </section>
     </>

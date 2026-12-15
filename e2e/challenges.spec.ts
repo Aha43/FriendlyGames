@@ -2,7 +2,7 @@
 // real backend, on desktop and phone. Players are made through the API; everything a player
 // does about a challenge is done in the page.
 import type { BrowserContext, Page } from '@playwright/test';
-import { expect, LOAD_BUDGET, lobbyLoaded, lobbyTab, ongoingGame, ongoingGames, openLobby, openTable, showTab, test, uniqueName, startGame } from './fixtures';
+import { expect, LOAD_BUDGET, lobbyLoaded, lobbyTab, ongoingGame, ongoingGames, openLobby, openTable, showTab, test, uniqueName, startGame, openSection } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 // Setup calls speak as a site from before challenges (no contract level): legacy starts.
@@ -383,12 +383,14 @@ test('games from before challenges: an old link still joins at once, and a waiti
   // In Arne's lobby the joined game cannot be cancelled; the waiting one can.
   await openLobby(arne.page);
   await expect(ongoingGames(arne.page)).toHaveCount(2);
+  await openSection(arne.page, 'Game');
   await expect(arne.page.getByRole('button', { name: 'Cancel invitation…' })).toHaveCount(1);
   // He saves an opening move on the waiting game, then cancels from its page.
   await openTable(arne.page, `/#/game/${second.game.id}`);
   await arne.page.locator('[data-square="e2"]').click();
   await arne.page.locator('[data-square="e4"]').click();
   await expect(arne.page.getByRole('status')).toContainText('Your move is saved', SYNC);
+  await openSection(arne.page, 'Game');
   await arne.page.getByRole('button', { name: 'Cancel invitation…' }).focus();
   await arne.page.keyboard.press('Enter');
   const confirm = arne.page.getByRole('group', { name: 'Confirm cancelling the invitation' });
@@ -396,6 +398,7 @@ test('games from before challenges: an old link still joins at once, and a waiti
   await confirm.getByRole('button', { name: 'Cancel invitation' }).click();
   await expect(arne.page.getByText('Invitation cancelled. The game is removed and its link no longer works.')).toBeVisible(SYNC);
   await expect(ongoingGames(arne.page)).toHaveCount(1);
+  await openSection(arne.page, 'Game');
   await expect(arne.page.getByRole('button', { name: 'Cancel invitation…' })).toHaveCount(0);
 
   // Its link is dead, the joined game is untouched, and nothing went into anyone's history.

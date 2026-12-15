@@ -261,6 +261,21 @@ views only show its state.
   position, with **Back to the final position**.
 - One-device play keeps its page; it takes the same order and disclosures.
 
+### As built in #158
+
+- The sections are native disclosures with their name as a heading: **Moves (n)** counts
+  single moves (plies), as the lists do. Moves starts open on a wide screen and for a
+  finished game, closed under the board on a phone; Game and About Fischer Random start
+  closed. After that they are the player's: an update of the table never opens or closes one.
+- The deletion button keeps its existing label, **Delete game…**.
+- A notice from the board ("That move isn't allowed", the castle hint) is the first line under
+  the board, in the primary area, so it never moves the board.
+- Below the wide layout the move list grows with the page instead of scrolling inside it.
+- One-device play: the head carries the page's name, the Chess / Fischer Random switch and
+  whose move; the sentence saying what one-device play is, and New game with its question,
+  are the primary area. It has Moves and, for Fischer Random, the rules; there is no Game
+  section because there is nothing to manage.
+
 ## 8. Yatzy
 
 ![Free mode on a phone: today, A and B](img/yatzy-free-phone.png)

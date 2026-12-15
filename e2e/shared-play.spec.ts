@@ -1,6 +1,6 @@
 // Two players in independent browser contexts, against the real local backend (`supabase start`).
 import type { Page } from '@playwright/test';
-import { acceptLink, acceptOnPage, expect, finishedWith, LOAD_BUDGET, lobbyTab, ongoingGames, openLobby, openOnlyGame, openTable, showTab, test, theirTurn, uniqueName, startGame } from './fixtures';
+import { acceptLink, acceptOnPage, expect, finishedWith, LOAD_BUDGET, lobbyTab, ongoingGames, openLobby, openOnlyGame, openTable, showTab, test, theirTurn, uniqueName, startGame, openSection } from './fixtures';
 
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
 
@@ -109,6 +109,7 @@ test('two players create, join, play, refresh, recover from a failed send and re
   // Both close and come back: the game resumes from the server.
   await Promise.all([arne.reload(), harald.reload()]);
   await Promise.all([openTable(arne), openTable(harald)]);
+  await openSection(arne, 'Moves');
   await expect(arne.getByRole('list', { name: 'Moves' })).toContainText('e4');
   await expect(arne.getByRole('list', { name: 'Moves' })).toContainText('e5');
   await expect(arne.getByRole('status')).toHaveText('Your move');
@@ -130,6 +131,7 @@ test('two players create, join, play, refresh, recover from a failed send and re
   await expect(arne.getByRole('status')).toHaveText(`${HARALD}’s move`);
   await expect(square(arne, 'f3')).toHaveAccessibleName('f3, white knight');
   await expect(square(harald, 'f3')).toHaveAccessibleName('f3, white knight', SYNC);
+  await openSection(harald, 'Moves');
   await expect(harald.getByRole('list', { name: 'Moves' }).getByText('Nf3')).toHaveCount(1);
 
   // Both lobbies list the game.
@@ -142,6 +144,7 @@ test('two players create, join, play, refresh, recover from a failed send and re
   await arne.goBack();
 
   // Harald resigns after confirming; Arne sees the result.
+  await openSection(harald, 'Game');
   await harald.getByRole('button', { name: 'Resign…' }).click();
   await harald.getByRole('button', { name: 'Resign', exact: true }).click();
   await expect(harald.getByRole('status')).toHaveText(`You resigned. ${ARNE} wins`);
@@ -280,6 +283,7 @@ test('finished games become shared history: checkmate, resignation, review and p
   await move(harald, 'e2', 'e4');
   await openTable(harald); // after onboarding: redeem the invitation, then load the game
   await expect(harald.getByRole('status')).toHaveText(`${ARNE}’s move`);
+  await openSection(harald, 'Game');
   await harald.getByRole('button', { name: 'Resign…' }).click();
   await harald.getByRole('button', { name: 'Resign', exact: true }).click();
   await expect(arne.getByRole('status')).toHaveText(`${HARALD} resigned. You win`, SYNC);
@@ -302,10 +306,12 @@ test('finished games become shared history: checkmate, resignation, review and p
   await arneGames.nth(1).click();
   expect(arne.url()).toBe(firstGame);
   await expect(arne.getByRole('status')).toHaveText(`Checkmate. ${HARALD} wins`);
+  await openSection(arne, 'Moves');
   await expect(arne.getByRole('list', { name: 'Moves' })).toHaveText(/1\.f3e52\.g4Qh4#/);
   await expect(arne.getByRole('link', { name: 'Go to the rematch' })).toBeVisible();
   await arne.getByRole('button', { name: 'Previous move' }).click();
   await expect(square(arne, 'h4')).toHaveAccessibleName('h4, empty');
+  await openSection(arne, 'Moves');
   await arne.getByRole('button', { name: 'Move 1, White: f3' }).click();
   await expect(square(arne, 'f3')).toHaveAccessibleName('f3, white pawn');
   await expect(square(arne, 'e5')).toHaveAccessibleName('e5, empty');
@@ -408,6 +414,7 @@ test('the same email opens the same player in a second browser; both keep playin
 
   // The phone sees the same game and moves, and plays the next one.
   await openTable(phone, `/#/game/${game.id}`);
+  await openSection(phone, 'Moves');
   await expect(phone.getByRole('list', { name: 'Moves' })).toContainText('e4');
   await expect(phone.getByRole('list', { name: 'Moves' })).toContainText('e5');
   await expect(phone.getByRole('status')).toHaveText('Your move');
@@ -499,6 +506,7 @@ test('a game from before challenges: the creator opens while waiting; the friend
   await expect(arne.getByLabel('Invitation link', { exact: true })).toHaveValue(link);
   await square(arne, 'd2').click();
   await expect(arne.getByText('Your move is saved. Waiting for your friend to join.')).toBeVisible();
+  await openSection(arne, 'Game');
   await expect(arne.getByRole('button', { name: 'Resign…' })).toHaveCount(0);
 
   // Harald joins with the same link, finds the opening and that it is his move.
@@ -507,6 +515,7 @@ test('a game from before challenges: the creator opens while waiting; the friend
   await openTable(harald);
   await expect(harald.getByRole('status')).toHaveText('Your move');
   await expect(square(harald, 'e4')).toHaveAccessibleName('e4, white pawn');
+  await openSection(harald, 'Moves');
   await expect(harald.getByRole('list', { name: 'Moves' })).toContainText('e4');
 
   // He replies; Arne sees it and it is White's move again.
@@ -549,13 +558,14 @@ test('a game from before challenges: the creator opens while waiting; the friend
   }
 
   // Finished-game review shows only the captures up to the reviewed move.
+  await openSection(harald, 'Game');
   await harald.getByRole('button', { name: 'Resign…' }).click();
   await harald.getByRole('button', { name: 'Resign', exact: true }).click();
   await expect(arne.getByRole('status')).toHaveText(`${HARALD} resigned. You win`, SYNC);
   await arne.getByRole('button', { name: 'Previous move' }).click();
   await expect(captures(arne, `${ARNE} (you)`)).toHaveText(/1 black pawn/);
   await expect(captures(arne, HARALD)).toHaveText(/None yet/);
-  await arne.getByRole('button', { name: 'Final position' }).click();
+  await arne.getByRole('button', { name: 'Final position', exact: true }).click();
   await expect(captures(arne, HARALD)).toHaveText(/1 white pawn/);
 });
 

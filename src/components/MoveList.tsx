@@ -21,7 +21,6 @@ export default function MoveList({ moves, onSelectPly, currentPly }: MoveListPro
 
   return (
     <>
-      <h2 className="panel-title">Moves</h2>
       {rows.length === 0 ? (
         <p className="moves-empty">No moves yet. White starts.</p>
       ) : (
