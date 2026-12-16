@@ -29,11 +29,13 @@ import {
   type Row,
 } from '../games/yatzy';
 import DeleteGame from '../components/DeleteGame';
+import Disclosure from '../components/Disclosure';
 import { tableView, UNSUPPORTED_GAME_TEXT } from '../games/registry';
 import { ApiError, gameApi, isTable, NetworkError, type TableAction, type TableGame, type TableSeat } from '../shared/gameApi';
 import { useYatzyResignation } from '../shared/contract';
 import type { Identity } from '../shared/identity';
 import { newRequestId } from '../shared/requestId';
+import { useOutOfSight, useTurnLayout } from '../shared/yatzyLayout';
 
 const POLL_MS = 4_000;
 const POSITIONS = [0, 1, 2, 3, 4];
@@ -67,10 +69,12 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
   const [offline, setOffline] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // Dice held for the next throw and the row picked to score: local choices, tied to the revision
-  // they were made on so a newer table never inherits them.
-  const [held, setHeld] = useState<{ revision: number; positions: number[] } | null>(null);
-  const [picked, setPicked] = useState<{ revision: number; row: Row } | null>(null);
+  // Dice held for the next throw and the row picked to score: local choices that belong to one
+  // moment of one turn (see `moment` below), so a table that has moved on never inherits them.
+  const [held, setHeld] = useState<{ moment: string; positions: number[] } | null>(null);
+  const [picked, setPicked] = useState<{ moment: string; row: Row } | null>(null);
+  const tray = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
   const sending = useRef(false);
   // Asking to resign opens a confirmation; nothing is sent until it is confirmed.
   const [confirmingResign, setConfirmingResign] = useState(false);
@@ -183,6 +187,29 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
   const myTurn = !finished && view.current === me && !iResigned;
   const turn = view.turn;
   const thrown = turn.throws > 0 && turn.dice !== null;
+  // The moment local choices were made in: who is to play, how many rows they have filled, which
+  // throw this is and what it showed. A refresh, an opened section or someone else's resignation
+  // changes none of these, so the choices stay. A throw, a score or the next player changes one,
+  // so they go. Seat and throw number alone would come round again; the filled rows and the dice
+  // tell one round from the next.
+  const moment = view.current ? `${view.current}|${Object.keys(cardOf(view, view.current).scores).length}|${turn.throws}|${turn.dice?.join('') ?? ''}` : '';
+  const layout = useTurnLayout(view.mode);
+  // The turn bar: pinned to the bottom of the screen while the card is read (Free, on a phone).
+  const pinned = layout === 'pinned' && myTurn && thrown;
+  const trayGone = useOutOfSight(tray, pinned);
+  // A focused control is never left under the bar: the page keeps that much room when it scrolls to one.
+  useEffect(() => {
+    if (!pinned || !bar.current) return;
+    const root = document.documentElement;
+    const keep = () => (root.style.scrollPaddingBottom = `${(bar.current?.offsetHeight ?? 0) + 16}px`);
+    keep();
+    const watcher = typeof ResizeObserver === 'function' ? new ResizeObserver(keep) : null;
+    watcher?.observe(bar.current);
+    return () => {
+      watcher?.disconnect();
+      root.style.scrollPaddingBottom = '';
+    };
+  }, [pinned]);
 
   if (unsupported) {
     return (
@@ -212,17 +239,17 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
   }
 
   // Dice kept for the last throw stay held for the next one until the player changes them.
-  const heldNow = myTurn && thrown ? (held?.revision === game.revision ? held.positions : turn.kept) : [];
+  const heldNow = myTurn && thrown ? (held?.moment === moment ? held.positions : turn.kept) : [];
   const cost = nextThrow(view, me);
   const open = myTurn && thrown ? openRows(view, me) : [];
   // Forced has one row to score, so nothing to pick; Free needs a choice.
-  const row = view.mode === 'forced' ? (open[0] ?? null) : picked?.revision === game.revision && open.includes(picked.row) ? picked.row : null;
+  const row = view.mode === 'forced' ? (open[0] ?? null) : picked?.moment === moment && open.includes(picked.row) ? picked.row : null;
   const rowPreview = row ? preview(view, row) : null;
   const busy = !!active;
 
   function toggle(position: number) {
     const next = heldNow.includes(position) ? heldNow.filter((p) => p !== position) : [...heldNow, position].sort((a, b) => a - b);
-    setHeld({ revision: game.revision, positions: next });
+    setHeld({ moment, positions: next });
   }
 
   let statusLine = describeTable(game);
@@ -252,6 +279,64 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
       ? `Throw ${turn.throws} of ${FREE_THROWS}`
       : `Throw ${turn.throws} (${plural(turn.throws - FREE_THROWS, 'banked throw', 'banked throws')} used)`;
 
+  const scoreNote =
+    row && rowPreview
+      ? `${rowPreview.banked > 0 ? `Banks ${plural(rowPreview.banked, 'throw', 'throws')} for later.` : 'Banks no throws.'}${view.mode === 'forced' ? ' Forced order: this is your next row.' : ''}`
+      : 'Pick an empty row on your card to score these dice. Each shows what it would give.';
+  // One Throw and one Score at a time, wherever the layout puts them. The words on the bar are
+  // shorter; the name read out is the same.
+  const onThrow = () => act({ type: 'throw', keep: thrown ? heldNow : [] });
+  const onScore = () => row && act({ type: 'score', row });
+  const throwClass = `button${row && view.mode === 'free' ? '' : ' button-primary'}`;
+  const throwInline = (
+    <button type="button" className={throwClass} disabled={throwBlocked} aria-describedby={throwNote ? 'throw-note' : undefined} onClick={onThrow}>
+      {throwLabel}
+    </button>
+  );
+  const throwInBar = (
+    <button type="button" className={throwClass} disabled={throwBlocked} aria-describedby={throwNote ? 'throw-note' : undefined} onClick={onThrow}>
+      {heldNow.length === 0 ? 'Throw again' : `Keep ${heldNow.length}, throw ${rolling}`}
+    </button>
+  );
+  const scoreName = row && rowPreview ? `Score ${rowPreview.points} in ${ROW_LABELS[row]}` : null;
+  const scoreInline = scoreName ? (
+    <button type="button" className="button button-primary" disabled={busy} onClick={onScore}>
+      {scoreName}
+    </button>
+  ) : (
+    <button type="button" className="button" disabled>
+      Pick a row to score
+    </button>
+  );
+  const scoreInBar =
+    scoreName && row && rowPreview ? (
+      <button type="button" className="button button-primary" disabled={busy} aria-label={scoreName} onClick={onScore}>
+        Score {rowPreview.points}
+        <span className="turn-row">{ROW_LABELS[row]}</span>
+      </button>
+    ) : (
+      <button type="button" className="button" disabled>
+        Pick a row
+      </button>
+    );
+  const recovery = active?.failure ? (
+    <>
+      <button type="button" className="button button-primary" onClick={() => send(active)}>
+        Retry
+      </button>
+      <button
+        type="button"
+        className="button"
+        onClick={() => {
+          setPending(null);
+          refresh();
+        }}
+      >
+        Cancel
+      </button>
+    </>
+  ) : null;
+
   return (
     <>
       <section className="table yatzy-table" aria-label={`Yatzy: you with ${othersAt(game)}`}>
@@ -264,7 +349,7 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
 
         {!finished && (
           <>
-            <div className="dice-tray" role="group" aria-label={myTurn ? 'Your dice' : `${whose}’s dice`}>
+            <div className="dice-tray" ref={tray} role="group" aria-label={myTurn ? 'Your dice' : `${whose}’s dice`}>
               {POSITIONS.map((position) => {
                 const value = thrown ? turn.dice![position] : null;
                 // Your own holds while it is your turn; for everyone else, what was kept for the latest throw.
@@ -280,7 +365,7 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
                     onClick={() => toggle(position)}
                   >
                     <DieFace value={value} />
-                    <span className="die-state">{value === null ? '' : kept ? 'Kept' : myTurn ? 'Keep' : ''}</span>
+                    <span className="die-state">{value === null ? '' : kept ? 'Kept' : myTurn && !busy ? 'Keep' : ''}</span>
                   </button>
                 );
               })}
@@ -289,33 +374,10 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
               {throwInfo ?? (myTurn ? 'Three throws a turn. Tap a die to keep it between throws.' : `Waiting for ${whose} to throw.`)}
               {myTurn && ` · You have ${bankedThrows(cardOf(view, me).tokens)}.`}
             </p>
-            {myTurn && (
-              <div className="yatzy-actions">
-                <button
-                  type="button"
-                  className="button button-primary"
-                  disabled={throwBlocked}
-                  aria-describedby={throwNote ? 'throw-note' : undefined}
-                  onClick={() => act({ type: 'throw', keep: thrown ? heldNow : [] })}
-                >
-                  {throwLabel}
-                </button>
-                {throwNote && (
-                  <p id="throw-note" className="throw-note">
-                    {throwNote}
-                  </p>
-                )}
-              </div>
-            )}
           </>
         )}
 
-        {finished && view.standings && (
-          <Results game={game} />
-        )}
-      </section>
-
-      <section className="game-panel yatzy-panel" aria-label="Scorecard">
+        {/* What needs the player now is here, under the dice, and never inside a section that closes. */}
         {offline && (
           <p className="banner banner-warning" role="alert">
             Can’t reach the game server. Showing the last saved table.
@@ -324,27 +386,35 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
         <p className="game-notice" aria-live="polite">
           {notice}
         </p>
-        {active?.failure && (
+        {/* An unconfirmed action: here, unless the turn bar is pinned. Then it is in the bar, where it cannot scroll away. */}
+        {active?.failure && !pinned && (
           <div className="banner banner-error" role="alert">
             <p>{active.failure}</p>
-            <div className="button-row">
-              <button type="button" className="button button-primary" onClick={() => send(active)}>
-                Retry
-              </button>
-              <button
-                type="button"
-                className="button"
-                onClick={() => {
-                  setPending(null);
-                  refresh();
-                }}
-              >
-                Cancel
-              </button>
-            </div>
+            <div className="button-row">{recovery}</div>
           </div>
         )}
 
+        {myTurn && !pinned && (
+          <div className="turn-inline">
+            <div className="turn-actions">
+              {throwInline}
+              {thrown && layout === 'inline' && scoreInline}
+            </div>
+            {throwNote && (
+              <p id="throw-note" className="turn-note">
+                {throwNote}
+              </p>
+            )}
+            {thrown && layout === 'inline' && <p className="turn-note">{scoreNote}</p>}
+          </div>
+        )}
+
+        {finished && view.standings && (
+          <Results game={game} />
+        )}
+      </section>
+
+      <section className="game-panel yatzy-panel" aria-label="Scorecard">
         <table className={`scorecard scorecard-${players.length}`}>
           <caption>
             {finished ? 'Final scorecard' : view.mode === 'forced' ? 'Scorecard, filled top to bottom' : 'Scorecard'}
@@ -374,12 +444,12 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
           </thead>
           <tbody>
             {UPPER.map((r) => (
-              <ScoreRow key={r} row={r} game={game} open={open} chosen={row} busy={busy} onPick={(r) => setPicked({ revision: game.revision, row: r })} />
+              <ScoreRow key={r} row={r} game={game} open={open} chosen={row} busy={busy} next={view.mode === 'forced' && open[0] === r} onPick={(r) => setPicked({ moment, row: r })} />
             ))}
             <SumRow label="Sum" game={game} value={(seat) => cardOf(view, seat).upperSum} />
             <SumRow label={`Bonus (at ${UPPER_BONUS_THRESHOLD})`} game={game} value={(seat) => cardOf(view, seat).bonus} />
             {LOWER.map((r) => (
-              <ScoreRow key={r} row={r} game={game} open={open} chosen={row} busy={busy} onPick={(r) => setPicked({ revision: game.revision, row: r })} />
+              <ScoreRow key={r} row={r} game={game} open={open} chosen={row} busy={busy} next={view.mode === 'forced' && open[0] === r} onPick={(r) => setPicked({ moment, row: r })} />
             ))}
           </tbody>
           <tfoot>
@@ -395,20 +465,58 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
           </p>
         )}
 
-        {myTurn && thrown && (
+        {/* A screen too low for a pinned bar: Score is under the card, where the row was picked. */}
+        {myTurn && thrown && layout === 'short' && (
           <div className="score-bar">
-            {row && rowPreview ? (
+            {scoreInline}
+            <p className="turn-note">{scoreNote}</p>
+          </div>
+        )}
+
+        {pinned && (
+          <div ref={bar} className={`turn-bar${active?.failure ? ' turn-bar-unconfirmed' : ''}`} role="group" aria-label="Your turn">
+            {/* The dice, once the tray above has scrolled away: the same dice, the same holds. */}
+            {trayGone && (
+              <div className="mini-dice" role="group" aria-label="Your dice, in the turn bar">
+                {POSITIONS.map((position) => {
+                  const kept = heldNow.includes(position);
+                  return (
+                    <button
+                      key={position}
+                      type="button"
+                      className="mini-die"
+                      aria-pressed={kept}
+                      aria-label={`Die ${position + 1}: ${turn.dice![position]}`}
+                      disabled={busy}
+                      onClick={() => toggle(position)}
+                    >
+                      <DieFace value={turn.dice![position]} />
+                      <span>{kept ? 'Kept' : busy ? '' : 'Keep'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {active?.failure ? (
               <>
-                <button type="button" className="button button-primary" disabled={busy} onClick={() => act({ type: 'score', row })}>
-                  Score {rowPreview.points} in {ROW_LABELS[row]}
-                </button>
-                <p className="score-bar-note">
-                  {rowPreview.banked > 0 ? `Banks ${plural(rowPreview.banked, 'throw', 'throws')} for later.` : 'Banks no throws.'}
-                  {view.mode === 'forced' && ' Forced order: this is your next row.'}
+                <p className="turn-alert" role="alert">
+                  {active.failure}
                 </p>
+                <div className="turn-actions">{recovery}</div>
               </>
             ) : (
-              <p className="score-bar-note">Pick an empty row on your card to score these dice. Each shows what it would give.</p>
+              <>
+                <div className="turn-actions">
+                  {throwInBar}
+                  {scoreInBar}
+                </div>
+                <p className="turn-note">{row ? scoreNote : 'Tap a number on your card to choose a row.'}</p>
+                {throwNote && (
+                  <p id="throw-note" className="turn-note">
+                    {throwNote}
+                  </p>
+                )}
+              </>
             )}
           </div>
         )}
@@ -417,19 +525,6 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
           <p className="resigned-note">
             You resigned from this table. Your scores stay on the card as they were, and you can watch the others finish.
           </p>
-        )}
-        {canResign && (
-          <ResignTable
-            game={game}
-            open={confirmingResign}
-            busy={busy}
-            discardsDice={myTurn && thrown}
-            onAsk={() => setConfirmingResign(true)}
-            onKeep={() => setConfirmingResign(false)}
-            // The confirmation stays where it is until the answer has come: a second press in a
-            // hurry then lands on its disabled button, not on whatever would move up into its place.
-            onConfirm={() => act({ type: 'resign' })}
-          />
         )}
 
         {finished && <p className="finished-date">Finished {finishedDate.format(new Date(game.updatedAt))}</p>}
@@ -442,8 +537,22 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
           />
         )}
 
-        <details className="about-type">
-          <summary>How this Yatzy works</summary>
+        {canResign && (
+          <Disclosure title="Table">
+            <ResignTable
+              game={game}
+              open={confirmingResign}
+              busy={busy}
+              discardsDice={myTurn && thrown}
+              onAsk={() => setConfirmingResign(true)}
+              onKeep={() => setConfirmingResign(false)}
+              // The confirmation stays where it is until the answer has come: a second press in a
+              // hurry then lands on its disabled button, not on whatever would move up into its place.
+              onConfirm={() => act({ type: 'resign' })}
+            />
+          </Disclosure>
+        )}
+        <Disclosure title="How this Yatzy works">
           <p>{MODE_SUMMARY[view.mode]}</p>
           <p>{TOKENS_SUMMARY}</p>
           <p>
@@ -451,7 +560,7 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
             straight (1–5) is 15, large straight (2–6) is 20, Yatzy is 50. {UPPER_BONUS_THRESHOLD} or more in Ones to Sixes
             adds {UPPER_BONUS}. Highest total wins.
           </p>
-        </details>
+        </Disclosure>
 
         <p className="page-footnote">
           <a href="#/">← Your games</a>
@@ -467,6 +576,7 @@ function ScoreRow({
   open,
   chosen,
   busy,
+  next = false,
   onPick,
 }: {
   row: Row;
@@ -474,13 +584,15 @@ function ScoreRow({
   open: Row[];
   chosen: Row | null;
   busy: boolean;
+  /** Forced order: the one row these dice can go in. */
+  next?: boolean;
   onPick: (row: Row) => void;
 }) {
   const view = game.yatzy;
   const me = game.yourSeat;
   const forced = view.mode === 'forced';
   return (
-    <tr className={chosen === row ? 'scorecard-chosen' : undefined}>
+    <tr className={`${chosen === row ? 'scorecard-chosen' : ''}${next ? ' scorecard-next' : ''}` || undefined}>
       <th scope="row">{ROW_LABELS[row]}</th>
       {seated(game.players).map(({ seat }) => {
         const score = cardOf(view, seat).scores[row];
