@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Color } from '@shared/chess/board.ts';
 import AboutChess960 from '../components/AboutChess960';
+import Disclosure from '../components/Disclosure';
 import CancelWaitingGame from '../components/CancelWaitingGame';
 import InvitationShare from '../components/InvitationShare';
 import InvitedEmail from '../components/InvitedEmail';
 import MoveList from '../components/MoveList';
+import { isWideScreen } from '../shared/wideScreen';
 import PlayBoard from '../components/PlayBoard';
 import Rematch from '../components/Rematch';
 import PlayerPlate, { type PlateBadge } from '../components/PlayerPlate';
@@ -270,6 +272,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
   const plateStatus = confirmedPosition.status;
   const typeName = GAME_TYPES[view.type].label;
   const token = game.status === 'waiting' ? invitationFor(game.id) : null;
+  const creator = game.players.white?.id === identity.playerId;
 
   function badge(seat: Seat): PlateBadge {
     // Nobody is in the empty seat yet, so it never gets a playable badge.
@@ -293,6 +296,13 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
 
   return (
     <>
+      {/* What game this is and whose move: above the board on a phone, at the top of the side column on a wide screen (#158). */}
+      <div className="table-head">
+        <p className={`game-type game-type-${view.type}`}>{view.type === 'chess960' ? 'Fischer Random (Chess960)' : typeName}</p>
+        <p className={`game-status game-status-${game.status === 'finished' ? 'checkmate' : 'playing'}`} role="status">
+          {statusLine}
+        </p>
+      </div>
       <section className="table" aria-label={`${typeName}: you vs ${opponent ?? 'your friend'}`}>
         <PlayerPlate name={opponent ?? 'Waiting for friend'} color={colorOf(them)} badge={badge(them)} captured={captured?.[colorOf(them)]} />
         <PlayBoard
@@ -308,15 +318,12 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
       </section>
 
       <section className="game-panel" aria-label="This game">
-        <p className={`game-type game-type-${view.type}`}>{view.type === 'chess960' ? 'Fischer Random (Chess960)' : typeName}</p>
+        {/* First what needs the player now: never inside a section that can be closed. */}
         {offline && (
           <p className="banner banner-warning" role="alert">
             Can’t reach the game server. Showing the last saved position.
           </p>
         )}
-        <p className={`game-status game-status-${game.status === 'finished' ? 'checkmate' : 'playing'}`} role="status">
-          {statusLine}
-        </p>
         <p className="game-notice" aria-live="polite">
           {notice ?? (changedFirst ? 'The game changed before your move was saved. Here’s the latest position.' : null)}
         </p>
@@ -342,48 +349,19 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
           </div>
         )}
 
-        {/* Nobody has joined: remind the creator who they invited (#113). */}
-        {game.status === 'waiting' && game.players.white?.id === identity.playerId && (
-          <InvitedEmail identity={identity} gameId={game.id} onIdentityRejected={onIdentityRejected} />
-        )}
         {game.status === 'waiting' &&
           (token ? (
             <InvitationShare token={token} gameLabel={typeName} />
-          ) : game.players.white?.id === identity.playerId ? (
+          ) : creator ? (
             <RenewInvitation identity={identity} gameId={game.id} gameLabel={typeName} onIdentityRejected={onIdentityRejected} />
           ) : null)}
-        {/* A game from before challenges that nobody joined: its creator may cancel it (#134). */}
-        {game.status === 'waiting' && game.canCancel && (
-          <CancelWaitingGame
-            identity={identity}
-            gameId={game.id}
-            hasOpening={game.moveCount > 0}
-            onCancelled={() => {
-              forgetInvitation(game.id);
-              setFlash('Invitation cancelled. The game is removed and its link no longer works.');
-              navigate('#/', { replace: true });
-            }}
-            onJoined={(joined) => {
-              // The join came first: the game is on and stays.
-              accept(joined);
-              setNotice(`${!isTable(joined) ? (joined.players.black?.displayName ?? 'Your friend') : 'Your friend'} joined just before you cancelled, so the game is on.`);
-            }}
-            onIdentityRejected={onIdentityRejected}
-          />
-        )}
 
-        {game.status === 'finished' ? (
+        {game.status === 'finished' && (
           <>
-            <p className="finished-date">Finished {finishedDate.format(new Date(game.updatedAt))}</p>
             <Review
               ply={viewPly ?? confirmed.moves.length}
               total={confirmed.moves.length}
               onShow={(ply) => setViewPly(ply === confirmed.moves.length ? null : ply)}
-            />
-            <MoveList
-              moves={confirmedPosition.moves}
-              currentPly={viewPly ?? confirmed.moves.length}
-              onSelectPly={(ply) => setViewPly(ply === confirmed.moves.length ? null : ply)}
             />
             {game.rematchGameId ? (
               <a className="button button-primary" href={`#/game/${game.rematchGameId}`}>
@@ -402,47 +380,89 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
                 onIdentityRejected={onIdentityRejected}
               />
             )}
-            {game.canDelete && (
-              <DeleteGame
+          </>
+        )}
+
+        {/* Then what is looked up now and then, each under its own name. Open on a wide screen, where there is room beside the board. */}
+        <Disclosure title={`Moves (${confirmedPosition.moves.length})`} defaultOpen={game.status === 'finished' || isWideScreen()}>
+          {game.status === 'finished' ? (
+            <>
+              <MoveList
+                moves={confirmedPosition.moves}
+                currentPly={viewPly ?? confirmed.moves.length}
+                onSelectPly={(ply) => setViewPly(ply === confirmed.moves.length ? null : ply)}
+              />
+              {confirmed.moves.length > 0 && <p className="fine-print-inline">Choose a move to see the position after it.</p>}
+            </>
+          ) : (
+            <MoveList moves={confirmedPosition.moves} />
+          )}
+        </Disclosure>
+
+        {(game.status !== 'waiting' || creator) && (
+          <Disclosure title="Game">
+            {/* Nobody has joined: remind the creator who they invited (#113). */}
+            {game.status === 'waiting' && <InvitedEmail identity={identity} gameId={game.id} onIdentityRejected={onIdentityRejected} />}
+            {/* A game from before challenges that nobody joined: its creator may cancel it (#134). */}
+            {game.status === 'waiting' && game.canCancel && (
+              <CancelWaitingGame
                 identity={identity}
                 gameId={game.id}
-                description={`${GAME_TYPES[view.type].label} game with ${opponent ?? 'your friend'}, finished ${finishedDate.format(new Date(game.updatedAt))}`}
+                hasOpening={game.moveCount > 0}
+                onCancelled={() => {
+                  forgetInvitation(game.id);
+                  setFlash('Invitation cancelled. The game is removed and its link no longer works.');
+                  navigate('#/', { replace: true });
+                }}
+                onJoined={(joined) => {
+                  // The join came first: the game is on and stays.
+                  accept(joined);
+                  setNotice(`${!isTable(joined) ? (joined.players.black?.displayName ?? 'Your friend') : 'Your friend'} joined just before you cancelled, so the game is on.`);
+                }}
                 onIdentityRejected={onIdentityRejected}
               />
             )}
-          </>
-        ) : (
-          <MoveList moves={confirmedPosition.moves} />
-        )}
+            {game.status === 'waiting' && !game.canCancel && <p className="muted">Waiting for your friend to join.</p>}
 
-        {game.status === 'active' &&
-          (confirmingResign ? (
-            <div className="confirm" role="group" aria-label="Confirm resignation">
-              <span>Resign this game? {opponent ?? 'Your friend'} wins.</span>
-              <button
-                type="button"
-                className="button button-primary"
-                onClick={() => {
-                  setConfirmingResign(false);
-                  act({ type: 'resign' });
-                }}
-              >
-                Resign
-              </button>
-              <button type="button" className="button" onClick={() => setConfirmingResign(false)}>
-                Keep playing
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="button"
-              disabled={!!active}
-              onClick={() => setConfirmingResign(true)}
-            >
-              Resign…
-            </button>
-          ))}
+            {game.status === 'active' &&
+              (confirmingResign ? (
+                <div className="confirm" role="group" aria-label="Confirm resignation">
+                  <span>Resign this game? {opponent ?? 'Your friend'} wins.</span>
+                  <button
+                    type="button"
+                    className="button button-primary"
+                    onClick={() => {
+                      setConfirmingResign(false);
+                      act({ type: 'resign' });
+                    }}
+                  >
+                    Resign
+                  </button>
+                  <button type="button" className="button" onClick={() => setConfirmingResign(false)}>
+                    Keep playing
+                  </button>
+                </div>
+              ) : (
+                <button type="button" className="button" disabled={!!active} onClick={() => setConfirmingResign(true)}>
+                  Resign…
+                </button>
+              ))}
+
+            {game.status === 'finished' && (
+              <>
+                <p className="finished-date">Finished {finishedDate.format(new Date(game.updatedAt))}</p>
+                {game.canDelete && (
+                  <DeleteGame
+                    identity={identity}
+                    gameId={game.id}
+                    description={`${GAME_TYPES[view.type].label} game with ${opponent ?? 'your friend'}, finished ${finishedDate.format(new Date(game.updatedAt))}`}
+                    onIdentityRejected={onIdentityRejected}
+                  />
+                )}
+              </>
+            )}
+          </Disclosure>
+        )}
 
         {view.type === 'chess960' && <AboutChess960 />}
 
@@ -522,7 +542,16 @@ function Review({ ply, total, onShow }: { ply: number; total: number; onShow: (p
         </button>
       </div>
       <p className="review-position" aria-live="polite">
-        {position}
+        {/* An earlier position is not the game as it stands: say so, with the way back. */}
+        {ply !== total && <span className="review-tag">Reviewing</span>} <span className="review-where">{position}</span>
+        {ply !== total && (
+          <>
+            {' · '}
+            <button type="button" className="text-button" onClick={() => onShow(total)}>
+              Back to the final position
+            </button>
+          </>
+        )}
       </p>
     </div>
   );

@@ -3,7 +3,7 @@
 // after which White may castle, and the castle itself is made through the real controls.
 import type { Page } from '@playwright/test';
 import { planCastle } from './chess960Setup';
-import { acceptOnPage, expect, finishedWith, LOAD_BUDGET, openLobby, openTable, test, uniqueName, yourTurn, startGame } from './fixtures';
+import { acceptOnPage, expect, finishedWith, LOAD_BUDGET, openLobby, openTable, test, uniqueName, yourTurn, startGame, openSection } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
@@ -91,8 +91,15 @@ test('Fischer Random: create, join, castle through the controls, recover a lost 
     route.request().method() === 'GET' ? route.abort('connectionreset') : route.fallback(),
   );
   await square(arne, castle.king.from).click();
+  // Reading the rules keeps the selected king and its castle buttons, which are at the board (#158).
+  await openSection(arne, 'About Fischer Random');
+  await expect(arne.getByText(/To castle, select your king and use a castle button/)).toBeVisible();
+  expect(await arne.getByRole('button', { name: label }).evaluate((button) => button.closest('details') === null && button.closest('.table') !== null)).toBe(true);
   await arne.getByRole('button', { name: label }).click();
-  await expect(arne.getByText(/Couldn’t confirm whether your move was saved/)).toBeVisible();
+  const failure = arne.getByText(/Couldn’t confirm whether your move was saved/);
+  await expect(failure).toBeVisible();
+  // The unsaved castle and its Retry are never inside a section that can be closed.
+  expect(await failure.evaluate((el) => el.closest('details') === null)).toBe(true);
   await expect(square(arne, castle.king.from)).toHaveAccessibleName(`${castle.king.from}, white king`);
   await arne.unroute('**/game-api/games/*/actions?*');
   await arne.getByRole('button', { name: 'Retry' }).click();
@@ -107,6 +114,7 @@ test('Fischer Random: create, join, castle through the controls, recover a lost 
   const castled = (await api('GET', `/games/${gameId}?types=chess960`, { credential: identity.credential, expect: 200 })).game;
   expect(castled.chess960.moves).toHaveLength(moves.length + 1);
   expect(castled.chess960.moves.at(-1)).toBe(castle.uci);
+  await openSection(harald, 'Moves');
   await expect(harald.getByRole('list', { name: 'Moves' }).getByText(castle.side === 'kingside' ? 'O-O' : 'O-O-O', { exact: true })).toHaveCount(1);
 
   // A refreshed browser shows the same position.
@@ -115,6 +123,7 @@ test('Fischer Random: create, join, castle through the controls, recover a lost 
   await expect(square(harald, castle.king.to)).toHaveAccessibleName(`${castle.king.to}, white king`);
 
   // Harald resigns; Arne reviews the game from its own start.
+  await openSection(harald, 'Game');
   await harald.getByRole('button', { name: 'Resign…' }).click();
   await harald.getByRole('button', { name: 'Resign', exact: true }).click();
   await expect(arne.getByRole('status')).toHaveText(`${HARALD} resigned. You win`, SYNC);

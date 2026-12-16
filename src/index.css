@@ -1984,3 +1984,81 @@ h2[tabindex='-1']:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 4p
 .pending-strip { display: flex; flex-wrap: wrap; gap: 0.4rem 0.75rem; align-items: center; justify-content: space-between; }
 .pending-strip p { flex: 1 1 12rem; min-width: 0; }
 .banner .button-row { margin-top: 0.5rem; }
+
+/* ---------- Chess tables: status first, then the board, then the rest by name (#158) ---------- */
+.table-head {
+  width: min(100%, 38rem);
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.1rem 0.6rem;
+  padding: 0.45rem 0.8rem;
+  /* Close to the board it speaks for: the page's own gap is for separate things. */
+  margin-bottom: -0.9rem;
+  background: rgba(251, 245, 233, 0.94);
+  border: 1px solid var(--paper-edge);
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(60, 32, 12, 0.14);
+}
+.table-head .game-type { margin: 0; }
+.table-head .game-status { flex: 1 1 10rem; min-width: 0; font-size: 1.15rem; }
+.table-head .one-device-title { margin: 0; font-size: 1rem; flex: 1 1 auto; }
+.table-head .type-switch { margin: 0; }
+.table-head .type-switch ~ .game-status { flex-basis: 100%; }
+
+@media (min-width: 960px) {
+  /* Board on the left; on the right the status, then this game, then anything further. */
+  .table-head { grid-column: 2; grid-row: 1; width: 100%; margin-bottom: 0; padding: 0.8rem 1.1rem; }
+  .table-head ~ .table { grid-column: 1; grid-row: 1 / span 3; }
+  .table-head ~ .game-panel { grid-column: 2; grid-row: 2; align-self: start; }
+  .table-head ~ .history { grid-column: 2; grid-row: 3; }
+  .table-head .game-status { font-size: 1.25rem; }
+}
+
+.game-panel > .one-device { margin: 0 0 0.7rem; }
+
+.disclosure {
+  margin-top: 0.6rem;
+  border: 1px solid var(--paper-edge);
+  border-radius: 12px;
+  background: #fffaf0;
+}
+.disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  padding: 0 0.8rem;
+  cursor: pointer;
+  list-style: none;
+  border-radius: 12px;
+}
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary::before { content: '▸'; color: var(--ink-soft); flex: none; }
+.disclosure[open] > summary::before { content: '▾'; }
+.disclosure > summary:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 2px; }
+.disclosure-title { margin: 0; font-family: var(--sans); font-size: 0.95rem; font-weight: 700; color: var(--ink); }
+.disclosure-body { padding: 0 0.8rem 0.8rem; display: flex; flex-direction: column; align-items: flex-start; gap: 0.5rem; min-width: 0; }
+.disclosure-body > * { margin-top: 0; margin-bottom: 0; max-width: 100%; }
+.disclosure-body > .moves, .disclosure-body > .confirm, .disclosure-body > p { align-self: stretch; }
+.disclosure-body > p { font-size: 0.88rem; }
+
+.review-tag {
+  display: inline-block;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--rust);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+/* Under the board the page itself scrolls: a list that scrolls inside it would catch the thumb. */
+@media (max-width: 959px) {
+  .disclosure .moves { max-height: none; overflow-y: visible; }
+}
+/* No line held open for a notice that is not there: the first thing under the board is the first thing there is. */
+.table-head ~ .game-panel > .game-notice:empty { min-height: 0; margin: 0; }
+.table-head ~ .game-panel > .game-notice:empty + .disclosure { margin-top: 0; }

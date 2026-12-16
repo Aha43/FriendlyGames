@@ -320,7 +320,7 @@ describe('shared game', () => {
       expect(screen.getByText('After move 2 (White)')).toBeInTheDocument();
 
       await user.click(screen.getByRole('button', { name: 'Start position' }));
-      expect(screen.getByText('Start position', { selector: 'p' })).toBeInTheDocument();
+      expect(screen.getByText('Start position', { selector: '.review-where' })).toBeInTheDocument();
       expect(square('f2')).toHaveAccessibleName('f2, white pawn');
       expect(screen.getByRole('button', { name: 'Previous move' })).toBeDisabled();
 

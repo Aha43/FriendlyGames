@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openSection } from './fixtures';
 
 const square = (page: Page, name: string) => page.locator(`[data-square="${name}"]`);
 
@@ -39,6 +40,7 @@ test('play a local game, refresh, and start over', async ({ page }) => {
   await page.reload();
   await expect(status).toHaveText('Checkmate. White wins');
   await expect(square(page, 'f7')).toHaveAccessibleName('f7, white queen');
+  await openSection(page, 'Moves');
   await expect(page.getByRole('list', { name: 'Moves' })).toContainText('Qxf7#');
   await expect(captures('White')).toHaveText(/1 black pawn/);
 
