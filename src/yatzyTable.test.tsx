@@ -4,6 +4,7 @@
 // tested in pages/YatzyPage.test.tsx; this is about the table staying usable around them.
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { Scripted } from '@shared/yatzy/fixtures.ts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import YatzyPage from './pages/YatzyPage';
 import { gameApi, NetworkError, type TableGame } from './shared/gameApi';
@@ -12,7 +13,7 @@ import { table, TABLE_ID } from './test/yatzyTable';
 
 const identity: Identity = { playerId: 'p-arne', displayName: 'Arne', credential: 'C'.repeat(43) };
 const UUID = expect.stringMatching(/^[0-9a-f-]{36}$/);
-const FIRST = [{ throw: [5, 5, 3, 1, 5] as const }];
+const FIRST: Scripted[] = [{ throw: [5, 5, 3, 1, 5] }];
 const thrown = (mode: 'forced' | 'free' = 'free', players = 2) => table(mode, players, [{ throw: [5, 5, 3, 1, 5] }]);
 
 function show(initial: TableGame) {
@@ -80,7 +81,8 @@ describe('Free on a phone: the pinned turn bar', () => {
 
     const turn = bar()!;
     expect(card()).toContainElement(turn); // it belongs to the card it scrolls over
-    expect(within(turn).getByRole('button', { name: 'Throw again' })).toBeEnabled();
+    expect(within(turn).getByRole('button', { name: 'Throw all five again' })).toBeEnabled();
+    expect(within(turn).getByRole('button', { name: 'Throw all five again' })).toHaveTextContent(/^Throw all five$/);
     expect(within(turn).getByRole('button', { name: 'Pick a row' })).toBeDisabled();
     expect(within(turn).getByText('Tap a number on your card to choose a row.')).toBeInTheDocument();
     // Never two of either: nothing under the dice repeats what the bar has.
@@ -111,11 +113,11 @@ describe('Free on a phone: the pinned turn bar', () => {
       { throw: [5, 5, 3, 4, 5], keep: [0, 1, 2, 4] },
     ]);
     show(banked);
-    const again = within(bar()!).getByRole('button', { name: 'Keep 4, throw 1' });
+    const again = within(bar()!).getByRole('button', { name: 'Keep 4, throw 1 again' });
     expect(again).toBeEnabled();
     expect(again).toHaveAccessibleDescription('Another throw uses 1 of your 2 banked throws.');
     await user.click(die(4));
-    expect(within(bar()!).getByRole('button', { name: 'Keep 5, throw 0' })).toBeDisabled();
+    expect(within(bar()!).getByRole('button', { name: 'Keep 5, throw 0 again' })).toBeDisabled();
     expect(within(bar()!).getByText('Keep at most four dice to throw again.')).toBeInTheDocument();
   });
 
@@ -124,11 +126,11 @@ describe('Free on a phone: the pinned turn bar', () => {
     const user = userEvent.setup();
     const submit = vi.spyOn(gameApi, 'submitTableAction').mockReturnValue(new Promise(() => {}));
     show(thrown());
-    expect(screen.queryByRole('group', { name: 'Your dice, in the turn bar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Dice in the turn bar' })).not.toBeInTheDocument();
     await user.click(die(1));
 
     await scrolled(false);
-    const mini = within(bar()!).getByRole('group', { name: 'Your dice, in the turn bar' });
+    const mini = within(bar()!).getByRole('group', { name: 'Dice in the turn bar' });
     expect(within(mini).getAllByRole('button').map((button) => button.getAttribute('aria-label'))).toEqual(['Die 1: 5', 'Die 2: 5', 'Die 3: 3', 'Die 4: 1', 'Die 5: 5']);
     expect(pressed(mini)).toEqual([true, false, false, false, false]);
     // Keeping by keyboard in the bar is keeping in the tray.
@@ -142,10 +144,10 @@ describe('Free on a phone: the pinned turn bar', () => {
 
     // Back in sight, the bar gives the room back; the holds are where they were.
     await scrolled(true);
-    expect(screen.queryByRole('group', { name: 'Your dice, in the turn bar' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Dice in the turn bar' })).not.toBeInTheDocument();
     expect(pressed(tray())).toEqual([true, true, false, false, true]);
     await scrolled(false);
-    await user.click(within(bar()!).getByRole('button', { name: 'Keep 3, throw 2' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Keep 3, throw 2 again' }));
     expect(submit).toHaveBeenCalledWith(identity.credential, TABLE_ID, UUID, 1, { type: 'throw', keep: [0, 1, 4] });
   });
 
@@ -160,7 +162,7 @@ describe('Free on a phone: the pinned turn bar', () => {
     await user.click(die(5));
     await user.click(pick('Fives'));
     await scrolled(false);
-    await user.click(within(bar()!).getByRole('button', { name: 'Keep 3, throw 2' }));
+    await user.click(within(bar()!).getByRole('button', { name: 'Keep 3, throw 2 again' }));
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Couldn’t confirm whether your throw was saved: the game server didn’t answer. Retrying is safe; it won’t roll or cost a banked throw twice.');
@@ -168,7 +170,7 @@ describe('Free on a phone: the pinned turn bar', () => {
     expect(screen.getAllByRole('alert')).toHaveLength(1); // said once, where it cannot scroll away
     expect(within(top()).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
     // The bar is the outcome now: its dice are shown and cannot be changed, Throw and Score are gone.
-    const mini = within(bar()!).getByRole('group', { name: 'Your dice, in the turn bar' });
+    const mini = within(bar()!).getByRole('group', { name: 'Dice in the turn bar' });
     for (const button of [...within(mini).getAllByRole('button'), ...within(tray()).getAllByRole('button')]) expect(button).toBeDisabled();
     expect(pressed(mini)).toEqual([true, true, false, false, true]);
     expect(buttons(/throw|^Score|pick a row/i)).toHaveLength(0);
@@ -180,7 +182,7 @@ describe('Free on a phone: the pinned turn bar', () => {
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
     expect(submit.mock.calls[1]).toEqual(submit.mock.calls[0]);
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-    expect(within(bar()!).getByRole('button', { name: 'Keep 3, throw 2' })).toBeEnabled();
+    expect(within(bar()!).getByRole('button', { name: 'Keep 3, throw 2 again' })).toBeEnabled();
     expect(within(tray()).getByRole('button', { name: 'Die 3: 6' })).toBeInTheDocument();
   });
 
@@ -210,7 +212,7 @@ describe('Free on a phone: the pinned turn bar', () => {
   });
 
   it('is not shown to someone watching another player’s turn', () => {
-    show(table('free', 2, FIRST as never, { yourSeat: 'p2' }));
+    show(table('free', 2, FIRST, { yourSeat: 'p2' }));
     expect(bar()).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /throw|^Score/i })).not.toBeInTheDocument();
     expect(within(top()).getByRole('group', { name: 'Arne’s dice' })).toBeInTheDocument();
@@ -280,7 +282,7 @@ describe('what is kept of a turn in progress', () => {
   it('held dice and the picked row stay through a refresh that changes nothing, sections opening, and someone else resigning', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const mine = table('free', 3, FIRST as never);
+    const mine = table('free', 3, FIRST);
     const get = vi.mocked(gameApi.getGame).mockResolvedValue({ game: mine });
     const submit = vi.spyOn(gameApi, 'submitTableAction').mockReturnValue(new Promise(() => {}));
     show(mine);

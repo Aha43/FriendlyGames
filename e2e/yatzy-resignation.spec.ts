@@ -2,7 +2,7 @@
 // and phone. Players and tables are made through the API; resigning, playing on and deleting
 // are done in the page.
 import type { BrowserContext, Page } from '@playwright/test';
-import { expect, LOAD_BUDGET, lobbyLoaded, openLobby, openTable, showTab, test, uniqueName } from './fixtures';
+import { expect, LOAD_BUDGET, lobbyLoaded, openLobby, openTable, showTab, test, uniqueName, openSection } from './fixtures';
 
 const SYNC = { timeout: LOAD_BUDGET };
 const POLLED = { timeout: 20_000 }; // a table refreshes every 4 s while visible
@@ -65,6 +65,7 @@ test('three players: one resigns off turn after a lost answer, the others play o
   await expect(ben.page.getByRole('status')).toHaveText(`${host.name}’s turn`);
 
   // Ben asks to resign, by keyboard. The confirmation says what it means; nothing is sent yet.
+  await openSection(ben.page, 'Table');
   await resignControl(ben.page).focus();
   await ben.page.keyboard.press('Enter');
   await expect(confirmation(ben.page)).toContainText('You take no more turns. The scores you have recorded stay on the card, marked Resigned');
@@ -140,12 +141,14 @@ test('two players: resigning on your turn ends the table at once; the other wins
   // The host throws, then resigns instead of scoring.
   await host.page.getByRole('button', { name: 'Throw the dice' }).click();
   await expect(host.page.getByText(/^Throw 1 of 3/)).toBeVisible(SYNC);
+  await openSection(host.page, 'Table');
   await resignControl(host.page).click();
   await expect(confirmation(host.page)).toContainText('The dice you have thrown this turn are not scored.');
   await expect(confirmation(host.page)).toContainText(`${guest.name} is then the last player left, so the table ends and ${guest.name} wins.`);
   await confirmation(host.page).getByRole('button', { name: 'Keep playing' }).click();
   await expect(confirmation(host.page)).toHaveCount(0);
   expect((await stored(api, host, id)).resigned).toEqual([]);
+  await openSection(host.page, 'Table');
   await resignControl(host.page).click();
   // Pressed twice in a hurry: one resignation.
   await confirmation(host.page).getByRole('button', { name: 'Resign', exact: true }).dblclick();
@@ -214,6 +217,7 @@ test('four players with 40-character names at 320px: the confirmation, the card 
   await openTable(page, `/#/game/${id}`);
   await expect(page.getByRole('columnheader').filter({ hasText: 'Resigned' })).toHaveCount(1);
   await fits(page, 'card with a resigned seat');
+  await openSection(page, 'Table');
   await resignControl(page).click();
   await expect(confirmation(page)).toContainText(' play on.');
   await fits(page, 'confirmation with two long names');

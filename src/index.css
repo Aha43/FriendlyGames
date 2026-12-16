@@ -2119,3 +2119,6 @@ h2[tabindex='-1']:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 4p
 /* Unpinned Score under the card, on a screen too low for the bar. */
 .score-bar { position: static; }
 .yatzy-panel .resign-table { margin: 0; }
+/* On the wood, a button that is not the main one is paper, so it reads as a button and its words can be read. */
+.turn-inline .button:not(.button-primary) { background: #fffaf0; color: var(--ink); border-color: var(--paper-edge); }
+.turn-inline .button:not(.button-primary):disabled { background: rgba(255, 250, 240, 0.55); color: #4a3524; }

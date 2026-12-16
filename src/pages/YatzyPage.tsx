@@ -294,8 +294,9 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
     </button>
   );
   const throwInBar = (
-    <button type="button" className={throwClass} disabled={throwBlocked} aria-describedby={throwNote ? 'throw-note' : undefined} onClick={onThrow}>
-      {heldNow.length === 0 ? 'Throw again' : `Keep ${heldNow.length}, throw ${rolling}`}
+    // Shorter words for the room there is; the name read out, and spoken to press it, is the usual one.
+    <button type="button" className={throwClass} disabled={throwBlocked} aria-label={throwLabel} aria-describedby={throwNote ? 'throw-note' : undefined} onClick={onThrow}>
+      {heldNow.length === 0 ? 'Throw all five' : `Keep ${heldNow.length}, throw ${rolling}`}
     </button>
   );
   const scoreName = row && rowPreview ? `Score ${rowPreview.points} in ${ROW_LABELS[row]}` : null;
@@ -477,7 +478,7 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
           <div ref={bar} className={`turn-bar${active?.failure ? ' turn-bar-unconfirmed' : ''}`} role="group" aria-label="Your turn">
             {/* The dice, once the tray above has scrolled away: the same dice, the same holds. */}
             {trayGone && (
-              <div className="mini-dice" role="group" aria-label="Your dice, in the turn bar">
+              <div className="mini-dice" role="group" aria-label="Dice in the turn bar">
                 {POSITIONS.map((position) => {
                   const kept = heldNow.includes(position);
                   return (
