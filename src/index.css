@@ -2138,5 +2138,5 @@ main:focus { outline: none; }
   .topbar h1 a, .topbar-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; }
   button.topbar-player { min-height: 2.75rem; }
   .your-games-paste, .type-switch a { min-height: 2.75rem; display: inline-flex; align-items: center; }
-  .game-panel .page-footnote a, .yatzy-panel .page-footnote a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  .back-link { display: inline-flex; align-items: center; min-height: 2.75rem; }
 }

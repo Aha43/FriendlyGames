@@ -467,7 +467,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
         {view.type === 'chess960' && <AboutChess960 />}
 
         <p className="page-footnote">
-          <a href="#/">← Your games</a>
+          <a href="#/" className="back-link">← Your games</a>
         </p>
       </section>
     </>

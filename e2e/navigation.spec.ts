@@ -115,7 +115,7 @@ for (const size of ['as the project', '320 px'] as const) {
     await mainHasFocus(page);
     if (narrow) {
       // What is to press on a phone is tall enough to press, in the top bar too.
-      for (const target of [page.getByRole('link', { name: 'FriendlyGames', exact: true }), page.getByRole('navigation', { name: 'Main' }).getByRole('link'), page.getByRole('button', { name: /^Your details/ })]) {
+      for (const target of [page.getByRole('link', { name: 'FriendlyGames', exact: true }), page.getByRole('navigation', { name: 'Main' }).getByRole('link'), page.getByRole('button', { name: /^Your details/ }), page.getByRole('link', { name: '← Your games' })]) {
         expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
     }
