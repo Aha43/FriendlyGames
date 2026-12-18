@@ -34,6 +34,18 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ### Changed
 
+- Yatzy keeps the dice, Throw and Score together. In Free order on a phone, a bar pinned to
+  the bottom of the screen carries Throw and Score while you read the card, and the dice with
+  Keep once the dice tray has scrolled away, so a whole turn needs no trip back to the top. In
+  Forced order, and beside the card on a wide screen, Throw and Score sit side by side under
+  the dice, and Forced marks your next row on the card. A throw or score that could not be
+  confirmed is shown in that bar (otherwise under the dice) with Retry and Cancel, and nothing
+  else can be done until it is settled. Dice you hold and the row you picked now stay through
+  a refresh, an opened section, or another player resigning, and are dropped when the dice
+  are thrown, a row is scored or the turn passes. *Resign from this table…* and *How this
+  Yatzy works* are named sections under the card. Rules, scoring and banked throws are
+  unchanged (#159).
+
 - Chess and Fischer Random tables put first things first. What game it is and whose move
   comes above the board on a phone (status, both players and the whole board fit on the first
   screen) and at the top of the side column on a wide screen. Under the board comes only what

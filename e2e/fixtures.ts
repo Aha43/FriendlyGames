@@ -267,10 +267,11 @@ export async function backToLists(page: Page) {
 }
 
 /**
- * A named section of a chess table (#158): Moves, Game, About Fischer Random. Opens it unless
+ * A named section of a table (#158, #159): Moves, Game, About Fischer Random; Table and How this
+ * Yatzy works on a Yatzy table. Opens it unless
  * it is open; a table without that section (Yatzy, or a state with nothing to manage) is left alone.
  */
-export async function openSection(page: Page, name: 'Moves' | 'Game' | 'About Fischer Random') {
+export async function openSection(page: Page, name: 'Moves' | 'Game' | 'About Fischer Random' | 'Table' | 'How this Yatzy works') {
   const section = page.locator('details.disclosure').filter({ has: page.getByRole('heading', { name: new RegExp(`^${name}`) }) });
   if ((await section.count()) === 0) return;
   if ((await section.getAttribute('open')) === null) await section.locator('summary').click();

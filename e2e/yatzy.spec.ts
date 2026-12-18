@@ -49,8 +49,9 @@ async function everyoneAccepts(api: Api, host: Friend, guests: Friend[]): Promis
 }
 
 const dice = async (page: Page): Promise<Die[]> =>
-  Promise.all([1, 2, 3, 4, 5].map(async (n) => Number((await page.getByRole('button', { name: new RegExp(`^Die ${n}:`) }).getAttribute('aria-label'))!.split(': ')[1]) as Die));
-const die = (page: Page, n: number) => page.getByRole('button', { name: new RegExp(`^Die ${n}:`) });
+  Promise.all([1, 2, 3, 4, 5].map(async (n) => Number((await page.locator('.dice-tray').getByRole('button', { name: new RegExp(`^Die ${n}:`) }).getAttribute('aria-label'))!.split(': ')[1]) as Die));
+// The dice in the tray. On a phone they are also in the turn bar once the tray has scrolled away (#159).
+const die = (page: Page, n: number) => page.locator('.dice-tray').getByRole('button', { name: new RegExp(`^Die ${n}:`) });
 const table = async (api: Api, who: Friend, gameId: string) => (await api('GET', `/games/${gameId}${ALL}`, { credential: who.credential, expect: 200 })).game;
 
 /** Plays every remaining turn through the API: one throw, then the first open row. */

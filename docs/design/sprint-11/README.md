@@ -338,6 +338,28 @@ the seat to play, how many rows that seat has filled, the throw number, and the 
 - A reload restores what the server holds (throws, dice, the dice kept for the last throw).
   Choices not yet sent are lost; nothing new is stored.
 
+### As built in #159
+
+- Exactly one Throw and one Score exist at a time; the page chooses where from the screen:
+  **inline** under the dice (Forced everywhere; Free on a wide screen), the **pinned bar**
+  (Free below 960 px wide and at least 520 px tall), or, on a lower screen, Throw under the
+  dice and Score under the card, unpinned. With the bar pinned there is no Throw under the
+  dice, as in the prototype; before the first throw of a turn there is no bar and *Throw the
+  dice* is under the dice.
+- The bar's buttons say "Throw all five" / "Keep 2, throw 3" and "Score 15" with the row under
+  it; their names for assistive technology are the usual full ones ("Throw all five again",
+  "Score 15 in Fives"). What another throw costs, and why one cannot be made, is said in the bar.
+- Measured at 320 × 640 the bar is about 110 px without dice and 175 px with them (the
+  prototype had 142 px): the note under the buttons is allowed to wrap instead of being cut.
+- At the very end of the page the bar rests in its place under the card, above the sections.
+- The moment a choice belongs to is, as specified, the seat to play, that seat's filled rows,
+  the throw number and the five dice.
+- An unconfirmed resignation, and any unconfirmed action while no bar is pinned, is under the
+  dice. The offline warning and "the table changed first" are under the dice too.
+- The finished date and *Delete game…* stay outside the sections, unchanged.
+- **Not yet done: the trial in Safari on a real phone.** It is the owner's, and #159 is not
+  accepted before it.
+
 ## 9. Desktop
 
 ![Your games and start on a wide screen](img/your-games-desktop.png)
