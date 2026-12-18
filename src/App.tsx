@@ -23,7 +23,7 @@ import {
   type Identity,
 } from './shared/identity';
 import { forgetRequests } from './shared/requests';
-import { navigate, useRoute } from './shared/route';
+import { navigate, useRoute, type Route } from './shared/route';
 
 /**
  * One shared game. Its type is only known once loaded: the chess page loads it, and hands a
@@ -37,8 +37,36 @@ function GamePage(props: { identity: Identity; gameId: string; onIdentityRejecte
 /** The corresponding source of every published build (GPL-3.0-or-later, see LICENSE). */
 const SOURCE_URL = 'https://github.com/Aha43/FriendlyGames';
 
+/** What each page is called in the browser's tab and history. Never a name, a link or anything of a game. */
+const PAGE_TITLES: Record<Route['page'], string> = {
+  home: 'Your games',
+  game: 'Game table',
+  local: 'Play on one device',
+  join: 'Invitation',
+  friend: 'Friend invitation',
+  challenge: 'Challenge',
+};
+
 export default function App() {
   const route = useRoute();
+  const main = useRef<HTMLElement>(null);
+  // Which page this is, for noticing that it changed. A table is its game, and each one-device
+  // board is its own page: switching boards replaces the page, and the link that was pressed with it.
+  const place = route.page === 'game' ? `game:${route.gameId}` : route.page === 'local' ? `local:${route.type}` : route.page;
+  const arrived = useRef(place);
+  useEffect(() => {
+    document.title = `${PAGE_TITLES[route.page]} · FriendlyGames`;
+  }, [route.page]);
+  // Going to another page (a link, Back, Forward) takes away whatever had focus. Unless the new
+  // page has put focus somewhere of its own, it goes to the page's content, so a keyboard or a
+  // screen reader continues from there and not from the top of the document (#160).
+  useEffect(() => {
+    if (arrived.current === place) return;
+    arrived.current = place;
+    const active = document.activeElement;
+    if (!main.current || (active && active !== document.body && main.current.contains(active))) return;
+    main.current.focus({ preventScroll: true });
+  }, [place]);
   const [identity, setIdentity] = useState<Identity | null>(loadIdentity);
   const [rejected, setRejected] = useState(false);
   // The player's own details, opened from their name in the top bar (#113).
@@ -233,7 +261,7 @@ export default function App() {
         </p>
       )}
 
-      <main className={route.page === 'local' || route.page === 'game' ? 'layout' : 'layout layout-single'}>
+      <main ref={main} tabIndex={-1} className={route.page === 'local' || route.page === 'game' ? 'layout' : 'layout layout-single'}>
         {content}
       </main>
 

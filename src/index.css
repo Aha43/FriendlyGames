@@ -2122,3 +2122,21 @@ h2[tabindex='-1']:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 4p
 /* On the wood, a button that is not the main one is paper, so it reads as a button and its words can be read. */
 .turn-inline .button:not(.button-primary) { background: #fffaf0; color: var(--ink); border-color: var(--paper-edge); }
 .turn-inline .button:not(.button-primary):disabled { background: rgba(255, 250, 240, 0.55); color: #4a3524; }
+
+/* ---------- Across the views (#160) ---------- */
+/* The page's content takes focus after going to another page. That is a place to continue from, not a control: no ring. */
+main:focus { outline: none; }
+
+/* Things to press are at least 44 px tall where a finger presses them, and never under 24 px anywhere. */
+.move-button { min-height: 1.75rem; min-width: 1.75rem; text-align: center; }
+@media (max-width: 959px) {
+  .button { min-height: 2.75rem; }
+  a.button { display: inline-flex; align-items: center; justify-content: center; }
+  .topbar { align-items: center; }
+  /* The taller targets take the room the bar's own padding had, so the page below starts where it did. */
+  .topbar { padding-top: 0.35rem; padding-bottom: 0.1rem; }
+  .topbar h1 a, .topbar-nav a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  button.topbar-player { min-height: 2.75rem; }
+  .your-games-paste, .type-switch a { min-height: 2.75rem; display: inline-flex; align-items: center; }
+  .game-panel .page-footnote a, .yatzy-panel .page-footnote a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+}
