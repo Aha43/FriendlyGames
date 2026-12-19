@@ -1,9 +1,9 @@
 # Development workflow
 
-The [roadmap](roadmap.md) names version destinations. The proposed next route is
-[Sprint 11](sprint-11.md), v0.8.0 — Less scrolling, easier play. Claude reviews
-its planning PR and the owner merges before #155 starts. Owner acceptance of
-#155 layouts precedes app implementation. Sprint 10 records released v0.7.0
+The [roadmap](roadmap.md) names version destinations. The active route is
+[Sprint 11](sprint-11.md), v0.8.0 — Less scrolling, easier play. Its work is
+merged and #161 prepares the release, which the owner accepts and publishes with
+`make release`. No next sprint is selected. Sprint 10 records released v0.7.0
 and its completed challenge cutover of 2026-12-14. Sprint 9
 records the released v0.6.0. Sprint 5 records the [deployed chess-family boundary](game-types.md),
 Sprint 6 records the previous-opponent picker, and Sprint 7 records Yatzy.

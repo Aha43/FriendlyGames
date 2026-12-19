@@ -1,6 +1,7 @@
 # Sprint 11 — Less scrolling, easier play
 
-Proposed [v0.8.0](https://github.com/Aha43/FriendlyGames/milestone/12), planned
+[v0.8.0](https://github.com/Aha43/FriendlyGames/milestone/12), prepared for release on
+2026-12-19 (see the integrated result at the end). Planned
 2026-12-14 under #154. The owner accepted this scope: reduce long pages and repeated
 scrolling, keep current actions prominent, and allow more game families without a tab
 for every game. Claude reviews this planning PR; the owner approves its merge.
@@ -193,3 +194,121 @@ implementation. Forced mode can put its single scoring action beside dice.
 then #163 catalogue. Accessibility is required in each step, not deferred to #160.
 Headings and browser fixtures will change; preserve meaningful production-path assertions.
 The owner’s phone qualification records scrolling tasks and these known limitations.
+
+## Integrated result (#161, prepared 2026-12-19)
+
+Delivered in order: #155 (PR #164), #156 (PR #165), #157 (PR #166), #163 (PR #167), #158
+(PR #168), #159 (PR #169), #160 (PR #170). The plan came in PR #162. As-built notes for
+each are in the [specification](design/sprint-11/README.md).
+
+**What runs live (read 2026-12-19 at about 01:34 UTC, changing nothing):** the site footer
+reads "v0.7.0 · Build 905ca2e"; `/health` reports backend `4317032`, ok, pooled;
+`/contract` reports level 3 with challenges, Yatzy resignation and profile deletion, and
+`legacyStarts: "refused"`. `905ca2e` is `main` and the commit this release is prepared
+from. The footer shows v0.8.0 once the release PR is merged and built.
+
+**Site only.** `git diff 4317032..905ca2e -- supabase` is empty: the function, the shared
+rules it is built from and the migrations are the ones deployed for v0.7.0. Nothing in the sprint
+needed a capability the live contract lacks. No migration, deploy or cutover belongs to this
+release, and no production data was written by any check.
+
+### The three tasks, on the finished site
+
+Measured on `main@905ca2e` against the local stand-in backend (real Supabase cannot run in
+the implementation workspace) with a disposable busy account: 40-character names, 5 games
+on the player's turn (one a four-player Free Yatzy table), 4 on someone else's, 2 challenges
+to answer, 5 waiting for others, a decline notice, 20 finished chess games. Distances from
+the top of the page in CSS pixels; the phone is 320 × 640. "Before" is section 1 of the
+specification, measured the same way at `5fb9704`. This account has no finished Yatzy
+tables, which the before-account had two of.
+
+| | Before, phone | Now, phone | Before, desktop | Now, desktop |
+| --- | --- | --- | --- | --- |
+| Your games: page height, opening view | 8170 | 2059 | 6334 | 1487 |
+| First game on my turn | 2422 | 556 | 1707 | 372 |
+| Start a game | 6069 | 169 | 4888 | 87 |
+| Invite a friend | 7157 | 169 | 5599 | 87 |
+| Chess: status line | 598, under the board | 139, above it; board 277–537 | 106, beside it | 101, beside it |
+| Yatzy: dice / card start / page height | 197 / 436 / 1606 | 218 / 406 / 1574 | side by side | side by side |
+
+- **Return to my own turn:** on the first screen under the opening tab, on phone and
+  desktop. The layouts proposed 452 px on the phone; it is 556 px here because the decline
+  notice from a 40-character name wraps to four lines above the tabs. The tabs read 7, 9 and
+  20, counted in games and challenges.
+- **Pick friends and a game, send a challenge:** *Start a game* is on the first screen and
+  opens a view with only that form (1215 px on the phone with six friends): game, variant,
+  who, what will be sent.
+- **Roll and score, Free on a phone:** with the lower rows of the card on screen (scrolled
+  735 px) the pinned bar carries the five dice with Keep, Throw and Score; nothing is
+  scrolled back to. Nine card rows are readable above the bar at 640 px with four players
+  and the small dice showing. The accepted prototype specified eleven readable rows with
+  the small dice showing: nine against eleven is a measured difference from the layout.
+- **Chess on a phone:** status, both plates and the whole board are on the first screen.
+
+### What the checks cover
+
+Real-Supabase CI on `main@905ca2e`,
+[run 50419516117](https://github.com/Aha43/FriendlyGames/actions/runs/50419516117): check 763
+unit tests with lint, types and build; backend 292 and migration rehearsal 22; browser
+journeys 148 on desktop and phone (Chromium), none flaky; the real v0.6.0 site against this
+backend 4; no unexpected backend error in either runtime log. **This was the run's second
+attempt**: the first backend job died with "Bus error (core dumped)" in the local runtime
+and every later request got 502 or 503; the same commit passed unchanged when repeated.
+
+All on disposable data:
+
+- **Your games (#156):** busy, mixed and empty accounts; membership of each view including a
+  rematch, a legacy waiting game and a resigned Yatzy seat; counts in games and challenges;
+  sources that fail shown as unknown and never as none; lists opened a few at a time and as
+  they were after a table; notices read and dismissed; 40-character names at 320 px.
+- **Starting and inviting (#157, #163):** all three game types through the family and variant
+  choice, by keyboard at 320 px; ordered Yatzy guests; a lost answer kept across closing the
+  view, another family, another page and Back, retried as the same request and never made
+  twice; friend links created, replaced and pasted; a late answer after signing out, or after
+  signing in as someone else, changing nothing for the new player.
+- **Chess and Fischer Random (#158):** status first at 320 × 640; sections opened by keyboard
+  without touching a selected piece, a move being saved or a position under review; retry
+  and castling controls; replay of finished games; resign, rematch, delete and legacy
+  cancellation from *Game*; one-device play and its local saves.
+- **Yatzy (#159):** Forced and Free, two to four players; the pinned bar with the dice out of
+  sight; an unconfirmed throw or score with Retry and Cancel in the bar and nothing else
+  enabled; choices kept across a refresh, an opened section and another player's
+  resignation, and dropped when the dice or the turn change, including the same seat and
+  throw number a round later; resignation and watching.
+- **Across the views (#160):** tabs by arrow keys; focus after a link, Back and Forward, also
+  between two links of the same kind; page names without names or tokens; a question left
+  open never answered by going somewhere; no sideways or inner scrolling at 320 px and
+  1366 px; reduced motion.
+- **Unchanged and still covered:** challenge acceptance, decline and notices; profile and
+  finished-game deletion; privacy of emails; old saves and history; launch on *Your games*
+  and deep links; the four seasons; and the real v0.6.0 site, refused where it should be.
+  No old-client check was weakened.
+
+**CI on `main` through the sprint:** the plan and #155–#158 passed at the first attempt.
+After #159 (`a9b7ff9`) and after #160 (`905ca2e`) the backend job failed with the same
+runtime crash and passed unchanged on the second attempt. On pull request #170 one browser
+journey (`yatzy-resignation.spec.ts:50`) timed out once and passed on repeat; its cause was
+not established, and the helper it used was since made to wait for the section it opens.
+The bus errors are tracked under #116 and their cause is not established; they have not
+been shown to share the retired-worker cause recorded there. #116 stays open.
+
+### Owner's trials
+
+- **2026-12-19, iPhone, Safari:** the Yatzy table of #159 before its merge. Result as
+  reported: "looks good". No list of cases was worked through.
+- **2026-12-19, the finished result on a phone:** reported by the owner as "Phone trial is
+  done, did not see bugs." That is all that was reported: which phone and browser, which
+  build (the live site was then build `905ca2e`, the code of this release under the v0.7.0
+  number, unless he used another) and which journeys were not stated, and no list of cases
+  was worked through.
+
+### Limits
+
+The known limitations of the release are in the [changelog](../CHANGELOG.md). In short: the
+200-game cap; request recovery and unsent Yatzy choices only until a reload; Back leaves a
+view and does not close it; no screen reader or other assistive technology was tried, and
+nothing here is an accessibility certification; browser tests are Chromium only.
+
+**Not done by this preparation:** no tag, no GitHub release, no deploy, no cutover, no
+milestone closed. The owner accepts and merges, runs `make release`, and the publication is
+recorded in a reviewed follow-up. #11 and #116 stay open.

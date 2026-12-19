@@ -6,6 +6,12 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ## Unreleased
 
+## v0.8.0 — Less scrolling, easier play (2026-12-19)
+
+Sprint 11. The release date is when this version was prepared; the `v0.8.0` tag marks the
+accepted commit, published with `make release`. Only the site changed: the backend is the
+one v0.7.0 runs on, with no migration, deploy or cutover.
+
 ### Added
 
 - *Your games* has three views: **Needs you** (games on your turn and challenges to answer),
@@ -72,6 +78,41 @@ versions live in `package.json`; actual deployments are recorded separately in
 - Games now start only through challenges. On 2026-12-14 the owner cut over, so a browser tab
   from before v0.7.0 that was never reloaded can no longer start a game without the other
   player accepting; it is told to reload. Existing games are not affected (#133).
+
+### Known limitations
+
+- Your games shows at most the 200 most recently updated games, of all kinds together. With
+  200 loaded the page says that lists and counts may be incomplete; older games, also ones
+  still in progress, are then not listed. History and other lists keep their existing limits.
+- A start or a friend invitation whose answer is late is remembered only while the page stays
+  open. A reload forgets it: the challenge or link may still have been made and then shows up
+  in the lists, but the page no longer asks about it. What was already kept across a reload
+  before this version still is.
+- Yatzy dice you marked to keep and a row you picked but did not send are lost on a reload.
+  Throws already made, and the dice of the turn, are not.
+- Back and Forward go between pages. Start a game and Invite a friend are views inside *Your
+  games*, so Back leaves Your games; it does not close the view, and what you had typed in
+  the view is gone when you come back.
+- A notice about a declined challenge is one line only when the name fits; a very long name
+  wraps and pushes the lists down.
+- On a phone in Free order the pinned bar covers part of the card: with four players and the
+  small dice showing, nine rows are readable above it on a 640 px tall screen, where the
+  accepted layout specified eleven.
+- Accessibility was checked by keyboard and by reading roles and names in Chromium. It was
+  not tried with a screen reader, switch, voice control or magnifier, and contrast was not
+  measured. This release claims no accessibility certification. Still smaller than 44 px: a
+  board square on a 320 px phone, the score buttons on the Yatzy card, and links in running
+  text.
+- Real-phone use so far is the owner's own: the Yatzy table on an iPhone in Safari, and a
+  trial of the finished result in which he saw no bugs, both on 2026-12-19. Browser tests
+  run in Chromium only.
+- Everything listed for v0.7.0 about identity, deletion, notices, seasons, friend links and
+  the footer version still holds. The challenge cutover it mentions was made on 2026-12-14.
+- In CI the local backend still fails now and then, with a cause that is not established
+  (tracked under #116): two backend jobs on `main` in this sprint died with the runtime's
+  "Bus error (core dumped)" and passed unchanged when repeated, and one browser journey needed
+  a repeat on a pull request. Nothing like it has been observed on the live site; #116 stays
+  open.
 
 ## v0.7.0 — Joining and leaving the table (2026-12-13)
 
