@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useOwnSession } from '../shared/session';
 import { ApiError, gameApi, NetworkError } from '../shared/gameApi';
 import { UNSUPPORTED_GAME_TEXT } from '../games/registry';
 import type { Identity } from '../shared/identity';
@@ -21,6 +22,8 @@ export default function JoinPage({ identity, token, onIdentityRejected }: JoinPa
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const started = useRef<number | null>(null);
+  // The answer is for the player who was joining (#174): see useOwnSession.
+  const mine = useOwnSession(identity.credential);
 
   useEffect(() => {
     if (started.current === attempt) return; // StrictMode runs effects twice; redeem once per attempt
@@ -28,8 +31,12 @@ export default function JoinPage({ identity, token, onIdentityRejected }: JoinPa
     gameApi
       .redeemInvitation(identity.credential, token)
       // Replace the join URL so the token does not stay in browser history.
-      .then(({ game }) => navigate(`#/game/${game.id}`, { replace: true }))
+      .then(({ game }) => {
+        // Joined, for that player. Someone else here now is not taken to their game.
+        if (mine()) navigate(`#/game/${game.id}`, { replace: true });
+      })
       .catch((e) => {
+        if (!mine()) return;
         if (e instanceof ApiError && e.status === 401) return onIdentityRejected();
         setError(
           e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)
@@ -37,7 +44,7 @@ export default function JoinPage({ identity, token, onIdentityRejected }: JoinPa
             : (MESSAGES[(e as ApiError).code] ?? 'Something went wrong joining this game.'),
         );
       });
-  }, [identity.credential, token, attempt, onIdentityRejected]);
+  }, [identity.credential, token, attempt, onIdentityRejected, mine]);
 
   return (
     <div className="page">

@@ -92,7 +92,7 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
       setReturned(games.value.games.length);
       // A table in a schema this client cannot read is left out, like any unknown game.
       setGames(games.value.games.filter((game) => !isTable(game) || tableView(game)));
-      for (const game of games.value.games) if (game.status !== 'waiting') forgetInvitation(game.id);
+      for (const game of games.value.games) if (game.status !== 'waiting') forgetInvitation(identity.credential, game.id);
     }
     if (history.status === 'fulfilled') {
       setHistory(history.value.history);
@@ -477,7 +477,7 @@ function GameLinks({
                 gameId={game.id}
                 hasOpening={game.moveCount > 0}
                 onCancelled={() => {
-                  forgetInvitation(game.id);
+                  forgetInvitation(identity.credential, game.id);
                   onMessage('Invitation cancelled. The game is removed and its link no longer works.');
                   onChanged();
                 }}

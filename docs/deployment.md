@@ -118,6 +118,26 @@ Rollback: the function can return to `8d4e13c`; leave the migration in place. Fr
 connected only by invitation then leave *Play with* until rolled forward. Their connections,
 pending links and any games they started are kept.
 
+### Log out (#174): order and rollback
+
+The PR holds the backend route and the site. The site offers *Log out* only when
+`GET /contract` says `logout: true`, so the order is safe either way; the button appears
+when the backend is deployed.
+
+1. Merge the #174 PR: the site rebuilds. Against the backend that is live it offers no
+   *Log out*, and everything else works as before (the "devices" wording in Delete profile
+   now says browsers).
+2. Run `make deploy-backend` from `main`: backup, then the function. **No migration.**
+3. Verify: `/health` reports the new commit; `GET /contract` says `logout: true`; your games
+   look as before. Then, with a disposable player or a test sign-in of your own: *Log out*
+   from your details, reload (still signed out), enter the email again (the same games).
+
+Rollback: the function can return to the previous one (`4317032`). *Log out* disappears from
+the site. **Credentials already ended stay ended**: their rows are gone, and the first
+browser's copy on the player row was replaced. Entering the email gives a new one. No data is
+lost and nothing needs restoring. This adds no wider rollback permission: the limits
+recorded for earlier releases still apply.
+
 ### Profile deletion (#137): order and rollback
 
 Backend first. The site that offers profile deletion (#138) must not merge before this backend

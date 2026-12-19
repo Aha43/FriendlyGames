@@ -89,6 +89,76 @@ authentication is future work.
 - A player whose email was detached (reconciling duplicates below) keeps its browsers but
   can't be entered by email; that email is never silently reattached to it.
 
+## Log out (#174)
+
+`POST /logout`, with the credential as on any request, ends **that credential** and nothing
+else: `200 { loggedOut: true }`.
+
+- The row in `player_credentials` is deleted. The first browser's hash is also on the player's
+  row (`players.credential_hash`, kept for the function from before #29); when the revoked
+  credential is that one, the copy is replaced in the same transaction by 32 random bytes that
+  are the hash of nothing, as a deleted profile's is. Another credential's copy is never
+  touched. No migration.
+- The transaction locks the player's row for update before anything else, on a connection
+  without the usual caller guard (which takes a shared lock first): two log-outs of the first
+  credential sent together would otherwise wait on each other. It refuses a deleted profile
+  itself. Several log-outs at once, beside the player's other requests, all get an answer.
+- The player, their games, challenges and friends, and their other browsers' credentials are
+  unchanged. Nothing is resigned or deleted.
+- A request that was already authenticated may still finish. The next request with the
+  credential is answered `401 unauthenticated`. That includes a repeat of `POST /logout`,
+  which can revoke nothing further: to the client, a `401` to its own log-out request means the
+  credential already does not work.
+- Entering the email again opens the same player with a new credential. **This is not account
+  security**: email ownership is still not checked, so anyone who enters the email can open
+  the player. Old credentials of other browsers are not removed in bulk.
+- `GET /contract` adds `logout: true`; the level stays 3. A site asks before offering the
+  button, so against a backend without the route it offers no *Log out*.
+
+**In the site.** *Log out* is in the player's own details, apart from *Delete profile…*.
+
+1. The session ends in the tab first: its pages are gone and its late answers are ignored.
+2. The browser forgets the account (`friendlygames.identity`, `.invitations`,
+   `.profileDeletion`), and views kept in memory (the selected tab and opened lists, starts
+   and friend links under way, a pending notice). Games under "Play on one device" stay.
+3. The server is asked once to end the credential, which until the answer lives only in that
+   one function call. `200` or `401`: "You are logged out". No answer, a timeout or a `5xx`:
+   the browser has still forgotten the player, and says that ending the sign-in **could not
+   be confirmed** and that a tab already open as that player may keep working until it is
+   reloaded. Only that fact is kept across a reload (`friendlygames.logoutUnconfirmed`, `true`),
+   never the credential; nothing is sent again by itself.
+4. Nobody can enter while the request is unanswered (at most the 10 s time limit).
+
+With a profile deletion unanswered, the dialog first says that logging out means this
+browser can no longer find out what became of it. Afterwards the entry page says so too,
+naming nobody (`friendlygames.profileDeletionUnconfirmed` holds `"logout"`), through reloads,
+until it is dismissed or someone enters.
+
+**Tabs and late answers.** Storage is shared by all tabs, so:
+
+- Everything kept for an account is read and written only for the credential that is stored
+  at that moment. A late answer for a player who has left cannot save their link in the next
+  player's browser, read theirs, or sign them out.
+- A tab compares its player with the stored one on `storage`, `visibilitychange`, `pageshow`
+  and `focus`, and before every request that carries a credential (which is then not sent).
+  If they differ it shows what a reload would: the entry page, or the stored player's pages
+  from the start, at `#/` if it was on a game.
+- An answer is for the session that asked. Every request with a credential is checked again
+  when its answer arrives; if the browser changed hands meanwhile, the answer, good or bad, is
+  dropped and the page gets "no answer". A write may still have been carried out for the
+  earlier player, who finds it when they are back. Link and join pages also check before
+  showing a result or going to a game, and start over when the session changes.
+- An email entry that is answered after someone else got in (or after its form was taken
+  away) saves nothing and replaces nobody. The credential it was just issued, which no
+  browser will hold, is ended with `POST /logout`; if that fails it is simply never used, and
+  counts as one more browser sign-in until the profile is deleted.
+- A `401` is about the credential it was answered to. "We don't recognise this browser any
+  more" and its button act on that tab's own player only.
+- Limits: a tab that gets no event and makes no request shows the old player's last page
+  until it does; what it shows was already loaded. If the server could not be reached at
+  log-out, the credential still works in such a tab. With storage disabled the site cannot
+  sign anyone in at all (as before).
+
 ## One player per email
 
 Email identifies one player (#27): the database has a unique index on the normalised email
@@ -265,7 +335,7 @@ A client that knows challenges sends `contract=2` next to `types=` on every requ
 declaration means level 1: every client up to v0.6.0. All challenge, notice and
 waiting-game-cancellation routes answer a level-1 caller `422 unsupported_game` with a reload
 message. `GET /contract` (no sign-in) says what the backend offers:
-`{ contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, legacyStarts: "allowed" | "refused" } }`.
+`{ contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, legacyStarts: "allowed" | "refused" } }`.
 A site on a backend from before challenges gets `404` there and keeps the old immediate start.
 Level 3 (#135) is a client that reads Yatzy tables with a resigned seat and may resign from a
 table; see [Resigning from a table](#resigning-from-a-table-135).
@@ -874,6 +944,7 @@ Challenge routes (#133; all need `contract=2`, see "Challenges"):
 | Method and path | Body | Success |
 |---|---|---|
 | `GET /contract` | | `200 { contract: { level, challenges, legacyStarts } }` (no credential) |
+| `POST /logout` | | `200 { loggedOut: true }`: ends the credential the request was sent with (#174); a repeat is `401` |
 | `POST /challenges` | `{ requestId, type?, friendPlayerId \| friendEmail \| friendPlayerIds + mode \| rematchOf }` | `201 { challenge, link: { token } \| null, duplicate: false }`; a retry `200 { …, duplicate: true }` |
 | `GET /challenges` | | `200 { incoming, outgoing, limit }`: pending challenges awaiting the caller, and ones they host or have accepted |
 | `GET /challenges/:id` | | `200 { challenge }` (participants only) |

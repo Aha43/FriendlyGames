@@ -296,6 +296,7 @@ describe('a Fischer Random table', () => {
 
 describe('a waiting game from before challenges', () => {
   it('keeps the link to send with the board, and who was invited and cancelling under Game', async () => {
+    localStorage.setItem('friendlygames.identity', JSON.stringify(identity));
     localStorage.setItem('friendlygames.invitations', JSON.stringify({ [GAME_ID]: 'T'.repeat(43) }));
     vi.spyOn(gameApi, 'pendingInvitation').mockResolvedValue({ invitation: { invitedEmail: 'friend@example.test' } } as never);
     await renderPage(game({ status: 'waiting', players: { white: ARNE, black: null }, canCancel: true }));

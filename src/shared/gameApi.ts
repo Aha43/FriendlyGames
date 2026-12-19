@@ -241,6 +241,8 @@ export interface Contract {
   yatzyResignation?: boolean;
   /** A backend that can delete a player's profile (#137). */
   profileDeletion?: boolean;
+  /** A backend that can end this browser's credential when the player logs out (#174). */
+  logout?: boolean;
   /** `refused` once the owner has cut over: games then start through challenges only. */
   legacyStarts: 'allowed' | 'refused';
 }
@@ -317,6 +319,21 @@ export class NetworkError extends Error {
   }
 }
 
+/**
+ * The request was not sent, or its answer was not handed on: its credential is no longer the one
+ * this browser holds (#174). Another tab logged out, or someone else entered there. To a page it
+ * is a request that got no answer; the app then shows whoever the browser holds now. A write may
+ * have been carried out for the earlier player, who finds it when they are back.
+ */
+export class SessionEndedError extends NetworkError {}
+
+// Asked before every request that carries a credential, once the app has said how (#174): a tab
+// whose player has left the browser sends nothing more for that player, also when no event told it.
+let sessionGuard: ((credential: string) => boolean) | null = null;
+export function guardSessions(guard: ((credential: string) => boolean) | null): void {
+  sessionGuard = guard;
+}
+
 const TIMEOUT_MS = 10_000;
 /** The backend contract this client knows (docs/backend.md, "Client declaration"). */
 export const CONTRACT_LEVEL = 3;
@@ -353,14 +370,26 @@ async function request<T>(
   credential?: string,
   body?: unknown,
   repeat: Repeat = 'safe',
+  /** For the two requests made on purpose with a credential the browser has already forgotten. */
+  afterLeaving = false,
 ): Promise<T> {
   // Every game request says which game types this client can show (#53); the server sends no
   // others. It also declares the contract level this client knows (#133): 2 is challenges.
   const url = path === '/players' ? path : `${path}${path.includes('?') ? '&' : '?'}types=${SUPPORTED_TYPES.join(',')}&contract=${CONTRACT_LEVEL}`;
+  // Asked before sending and again when the answer is there: the browser may have changed hands
+  // while the request was under way. Its answer, good or bad, is then the earlier player's. It is
+  // dropped here, for every page at once, and never reaches whoever the page shows next.
+  const left = () => credential !== undefined && !afterLeaving && sessionGuard !== null && !sessionGuard(credential);
+  const gone = () => new SessionEndedError('This browser is no longer signed in as that player.');
   for (let attempt = 0; ; attempt++) {
+    if (left()) throw gone();
     try {
-      return await attemptRequest<T>(method, url, credential, body);
+      const answer = await attemptRequest<T>(method, url, credential, body);
+      if (left()) throw gone();
+      return answer;
     } catch (error) {
+      if (error instanceof SessionEndedError) throw error;
+      if (left()) throw gone();
       if (attempt >= RETRY_DELAYS_MS.length || !repeatable(error, repeat)) throw error;
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
     }
@@ -437,6 +466,12 @@ export const gameApi = {
       displayName === undefined ? { email } : { email, displayName },
     ),
   me: (credential: string) => request<{ player: PlayerSummary & { email: string } }>('GET', '/me', credential),
+  /**
+   * Log out (#174): the server ends this credential, and nothing else. Sent once and never
+   * repeated by itself. `401` means the credential already does not work, which is the same
+   * result; no answer at all leaves it unknown whether it was ended.
+   */
+  logOut: (credential: string) => request<{ loggedOut: true }>('POST', '/logout', credential, undefined, 'never', true),
   listGames: (credential: string) => request<{ games: AnyGame[] }>('GET', '/games', credential),
   /**
    * Finished chess-family games per opponent with an exact tally, and finished tables on their
@@ -605,7 +640,7 @@ export const gameApi = {
    * signed out (which is also what a completed deletion looks like after a day).
    */
   profileDeletionOutcome: (credential: string, requestId: string) =>
-    request<{ deleted: true; duplicate?: boolean }>('POST', '/profile/deletion', credential, { requestId }),
+    request<{ deleted: true; duplicate?: boolean }>('POST', '/profile/deletion', credential, { requestId }, 'safe', true),
   /** Notices not yet acknowledged, oldest first. */
   listNotices: (credential: string) => request<{ notices: Notice[] }>('GET', '/notices', credential),
   /** Read and done: the notice and its reason are deleted. Repeatable. */
