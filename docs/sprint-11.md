@@ -295,9 +295,11 @@ The runtime crashes are the #116 pattern; #116 stays open.
 
 - **2026-12-19, iPhone, Safari:** the Yatzy table of #159 before its merge. Result as
   reported: "looks good". No list of cases was worked through.
-- **The finished release on a phone: not yet reported.** #161 asks for it before
-  acceptance. It is the owner's, on the live site once this PR is merged or on the build
-  before it; what he observes is added here as he states it.
+- **2026-12-19, the finished result on a phone:** reported by the owner as "Phone trial is
+  done, did not see bugs." That is all that was reported: which phone and browser, which
+  build (the live site was then build `905ca2e`, the code of this release under the v0.7.0
+  number, unless he used another) and which journeys were not stated, and no list of cases
+  was worked through.
 
 ### Limits
 

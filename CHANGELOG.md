@@ -102,8 +102,9 @@ one v0.7.0 runs on, with no migration, deploy or cutover.
   measured. This release claims no accessibility certification. Still smaller than 44 px: a
   board square on a 320 px phone, the score buttons on the Yatzy card, and links in running
   text.
-- Real-phone use so far is the owner's iPhone in Safari, for the Yatzy table, on 2026-12-19.
-  Browser tests run in Chromium only.
+- Real-phone use so far is the owner's own: the Yatzy table on an iPhone in Safari, and a
+  trial of the finished result in which he saw no bugs, both on 2026-12-19. Browser tests
+  run in Chromium only.
 - Everything listed for v0.7.0 about identity, deletion, notices, seasons, friend links and
   the footer version still holds. The challenge cutover it mentions was made on 2026-12-14.
 - In CI the local backend still fails now and then without a fault in the code (#116): two
