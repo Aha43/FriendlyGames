@@ -7,10 +7,10 @@
 - The owner decides product tradeoffs and approves shipping.
 
 Read README.md, docs/product-brief.md, docs/roadmap.md, docs/development.md and
-the active issue/sprint before implementation. The proposed next route is
-Sprint 11 in docs/sprint-11.md (v0.8.0), after Claude reviews the planning PR
-and the owner merges it. Start #155 with layouts; no app implementation until
-owner layout acceptance. Sprint 10 records released v0.7.0 and its completed
+the active issue/sprint before implementation. The active route is
+Sprint 11 in docs/sprint-11.md (v0.8.0): its work is merged and #161 prepares
+the release; the owner accepts it and runs make release. No next sprint is
+selected. Sprint 10 records released v0.7.0 and its completed
 challenge cutover of 2026-12-14. Sprint 9 records the released v0.6.0. docs/game-types.md
 records the deployed chess-family boundary. Sprint 7 records the Yatzy rules and
 save-format proof.
