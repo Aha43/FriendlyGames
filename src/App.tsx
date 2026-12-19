@@ -10,7 +10,7 @@ import Lobby from './pages/Lobby';
 import Onboarding from './pages/Onboarding';
 import SharedGamePage from './pages/SharedGamePage';
 import YatzyPage from './pages/YatzyPage';
-import { ApiError, gameApi, type TableGame } from './shared/gameApi';
+import { ApiError, gameApi, guardSessions, type TableGame } from './shared/gameApi';
 import { takeFlash } from './shared/flash';
 import {
   forgetIdentity,
@@ -20,6 +20,7 @@ import {
   loadIdentity,
   loggedOutUnanswered,
   logoutUnconfirmed,
+  storedIs,
   pendingProfileDeletion,
   PROFILE_DELETION_MEMORY_MS,
   rememberLogoutUnconfirmed,
@@ -191,6 +192,17 @@ export default function App() {
       window.removeEventListener('focus', look);
       document.removeEventListener('visibilitychange', onVisible);
     };
+  }, [inStep]);
+
+  // And before any request: a tab that heard nothing still sends nothing for a player the browser
+  // no longer holds. The request is dropped unsent, and the tab then shows who is there now.
+  useEffect(() => {
+    guardSessions((credential) => {
+      if (storedIs(credential)) return true;
+      queueMicrotask(() => void inStep());
+      return false;
+    });
+    return () => guardSessions(null);
   }, [inStep]);
 
   // The server no longer knows the credential `of`. That says something about that session only:

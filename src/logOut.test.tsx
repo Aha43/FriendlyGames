@@ -1,0 +1,482 @@
+// Log out (#174): the browser forgets the player and the server ends this browser's credential.
+// What is tested hardest is what must NOT happen: nothing of one session reaches the next, in
+// this tab or in another, and nothing said afterwards claims more than is known.
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import App from './App';
+import { ApiError, gameApi, NetworkError } from './shared/gameApi';
+import {
+  forgetIdentity,
+  forgetInvitation,
+  forgetProfileDeletion,
+  invitationFor,
+  pendingProfileDeletion,
+  rememberInvitation,
+  rememberProfileDeletion,
+} from './shared/identity';
+
+const ARNE = { playerId: 'p-arne', displayName: 'Arne', credential: 'A'.repeat(43) };
+/** Arne again, entered a second time: the same player with another credential. */
+const ARNE_AGAIN = { ...ARNE, credential: 'Z'.repeat(43) };
+const BERIT = { playerId: 'p-berit', displayName: 'Berit', credential: 'B'.repeat(43) };
+const ARNE_EMAIL = 'arne@example.test';
+const LOCAL_SAVE = JSON.stringify({ schemaVersion: 1, initialFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', moves: ['e2e4'] });
+const LINK = 'L'.repeat(43);
+const GAME_ID = '11111111-2222-3333-4444-555555555555';
+
+const IDENTITY = 'friendlygames.identity';
+const LINKS = 'friendlygames.invitations';
+const DELETION = 'friendlygames.profileDeletion';
+const DELETION_NOTE = 'friendlygames.profileDeletionUnconfirmed';
+const LOGOUT_NOTE = 'friendlygames.logoutUnconfirmed';
+
+const CONTRACT = { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, legacyStarts: 'refused' as const };
+const stored = () => JSON.stringify({ ...localStorage });
+const store = (identity: typeof ARNE | null) =>
+  identity ? localStorage.setItem(IDENTITY, JSON.stringify(identity)) : localStorage.removeItem(IDENTITY);
+const held = <T,>() => {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((yes, no) => ((resolve = yes), (reject = no)));
+  return { promise, resolve, reject };
+};
+/** What another tab does to storage, as this tab hears of it. */
+const fromAnotherTab = async (change: () => void, signal: 'storage' | 'visibilitychange' | 'pageshow' | 'focus' = 'storage') => {
+  change();
+  await act(async () => {
+    if (signal === 'visibilitychange') document.dispatchEvent(new Event('visibilitychange'));
+    else window.dispatchEvent(new Event(signal));
+  });
+};
+
+let games: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  localStorage.clear();
+  sessionStorage.clear();
+  window.location.hash = '';
+  store(ARNE);
+  localStorage.setItem('friendlygames.localChess', LOCAL_SAVE);
+  vi.spyOn(gameApi, 'contract').mockResolvedValue({ contract: CONTRACT });
+  games = vi.spyOn(gameApi, 'listGames').mockResolvedValue({ games: [] });
+  vi.spyOn(gameApi, 'history').mockResolvedValue({ history: [] });
+  vi.spyOn(gameApi, 'listOpponents').mockResolvedValue({ opponents: [] });
+  vi.spyOn(gameApi, 'listFriendInvitations').mockResolvedValue({ invitations: [], limit: 20, validDays: 30 });
+  vi.spyOn(gameApi, 'listChallenges').mockResolvedValue({ incoming: [], outgoing: [], limit: 20 });
+  vi.spyOn(gameApi, 'listNotices').mockResolvedValue({ notices: [] });
+  vi.spyOn(gameApi, 'me').mockResolvedValue({ player: { id: ARNE.playerId, displayName: ARNE.displayName, email: ARNE_EMAIL } });
+  vi.spyOn(gameApi, 'logOut').mockResolvedValue({ loggedOut: true });
+});
+
+async function openDetails(name = 'Arne') {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: `Your details, ${name}` }));
+  return { user, dialog: await screen.findByRole('dialog') };
+}
+async function logOut() {
+  const { user, dialog } = await openDetails();
+  await user.click(await within(dialog).findByRole('button', { name: 'Log out' }));
+  return user;
+}
+const entryPage = () => screen.findByLabelText(/email/i);
+
+describe('where Log out is offered', () => {
+  it('in your own details, saying what it does and that it is not a lock', async () => {
+    render(<App />);
+    const { dialog } = await openDetails();
+    expect(await within(dialog).findByRole('button', { name: 'Log out' })).toBeVisible();
+    expect(dialog).toHaveTextContent('Log out makes this browser forget you and ends its sign-in.');
+    expect(dialog).toHaveTextContent('Your other browsers stay signed in, and nothing is resigned or deleted.');
+    expect(dialog).toHaveTextContent('It is not a lock: anyone who enters your email here can open your games.');
+    // Apart from Delete profile, and not the same thing.
+    expect(within(dialog).getByRole('button', { name: 'Delete profile…' })).toBeVisible();
+  });
+
+  it.each([
+    ['a backend that cannot end the sign-in', () => vi.spyOn(gameApi, 'contract').mockResolvedValue({ contract: { ...CONTRACT, logout: undefined } })],
+    ['a backend from before the contract', () => vi.spyOn(gameApi, 'contract').mockRejectedValue(new ApiError(404, 'not_found', 'No such route.'))],
+    ['a backend that has not answered', () => vi.spyOn(gameApi, 'contract').mockRejectedValue(new NetworkError('offline'))],
+  ])('not on %s: no button that would promise what it cannot do', async (_name, backend) => {
+    backend();
+    render(<App />);
+    const { dialog } = await openDetails();
+    await within(dialog).findByText(ARNE_EMAIL);
+    expect(within(dialog).queryByRole('button', { name: 'Log out' })).not.toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('Log out');
+    expect(gameApi.logOut).not.toHaveBeenCalled();
+  });
+});
+
+describe('logging out', () => {
+  it('forgets the account here, asks the server once to end the credential, and keeps what belongs to the browser', async () => {
+    localStorage.setItem(LINKS, JSON.stringify({ [GAME_ID]: LINK }));
+    window.location.hash = `#/game/${GAME_ID}`;
+    vi.spyOn(gameApi, 'getGame').mockReturnValue(new Promise(() => {}));
+    const answer = held<{ loggedOut: true }>();
+    vi.spyOn(gameApi, 'logOut').mockReturnValue(answer.promise);
+    const { unmount } = render(<App />);
+    await logOut();
+
+    // At once, before the server has said anything: nothing of the account is left here.
+    expect(await screen.findByRole('heading', { name: 'Logging out…' })).toBeVisible();
+    expect(localStorage.getItem(IDENTITY)).toBeNull();
+    expect(localStorage.getItem(LINKS)).toBeNull();
+    for (const secret of [ARNE.credential, ARNE.playerId, LINK, ARNE_EMAIL, GAME_ID]) {
+      expect(stored() + JSON.stringify({ ...sessionStorage }) + window.location.href).not.toContain(secret);
+    }
+    expect(window.location.hash).toBe('#/');
+    expect(screen.queryByLabelText(/email/i)).not.toBeInTheDocument(); // nobody enters until it is settled
+    expect(gameApi.logOut).toHaveBeenCalledTimes(1);
+    expect(gameApi.logOut).toHaveBeenCalledWith(ARNE.credential);
+    expect(localStorage.getItem('friendlygames.localChess')).toBe(LOCAL_SAVE);
+
+    await act(async () => answer.resolve({ loggedOut: true }));
+    await entryPage();
+    expect(screen.getByRole('status')).toHaveTextContent('You are logged out. This browser has forgotten you, and its sign-in no longer works anywhere.');
+    expect(localStorage.getItem(LOGOUT_NOTE)).toBeNull();
+
+    // A reload stays signed out, and says nothing more.
+    unmount();
+    render(<App />);
+    await entryPage();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Your details/ })).not.toBeInTheDocument();
+  });
+
+  it('a 401 to the log-out request means the credential already does not work: done, with no warning', async () => {
+    vi.spyOn(gameApi, 'logOut').mockRejectedValue(new ApiError(401, 'unauthenticated', 'A valid device credential is required.'));
+    render(<App />);
+    await logOut();
+    await entryPage();
+    expect(screen.getByRole('status')).toHaveTextContent('You are logged out.');
+    expect(document.body).not.toHaveTextContent('couldn’t confirm');
+    expect(screen.queryByRole('heading', { name: 'We don’t recognise this browser any more' })).not.toBeInTheDocument();
+    expect(localStorage.getItem(LOGOUT_NOTE)).toBeNull();
+  });
+
+  it.each([
+    ['no answer', () => new NetworkError('offline')],
+    ['a timeout', () => new NetworkError('timeout', true)],
+    ['a server error', () => new ApiError(503, 'unavailable', 'Try again later.')],
+  ])('after %s the browser has still forgotten the player, and says that ending the sign-in could not be confirmed', async (_name, failure) => {
+    vi.spyOn(gameApi, 'logOut').mockRejectedValue(failure());
+    const { unmount } = render(<App />);
+    await logOut();
+    await entryPage();
+    const told = screen.getByRole('status');
+    expect(told).toHaveTextContent('You are logged out here: this browser has forgotten you.');
+    expect(told).toHaveTextContent('we couldn’t confirm that this browser’s sign-in was ended');
+    expect(told).toHaveTextContent('A tab that was already open as you may keep working until it is reloaded.');
+    expect(localStorage.getItem(IDENTITY)).toBeNull();
+    expect(gameApi.logOut).toHaveBeenCalledTimes(1); // never sent again by itself
+    // Only the fact is kept, naming nobody and holding no credential to try again with.
+    expect(localStorage.getItem(LOGOUT_NOTE)).toBe('true');
+    expect(stored()).not.toContain(ARNE.credential);
+    expect(stored()).not.toContain(ARNE.playerId);
+
+    unmount();
+    render(<App />);
+    expect(await screen.findByRole('status')).toHaveTextContent('we couldn’t confirm that this browser’s sign-in was ended');
+    await userEvent.setup().click(within(screen.getByRole('status')).getByRole('button', { name: 'OK' }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(localStorage.getItem(LOGOUT_NOTE)).toBeNull();
+  });
+
+  it('a tab closed before the answer: the next visit still says it could not be confirmed', async () => {
+    vi.spyOn(gameApi, 'logOut').mockReturnValue(new Promise(() => {}));
+    const { unmount } = render(<App />);
+    await logOut();
+    await screen.findByRole('heading', { name: 'Logging out…' });
+    unmount();
+    render(<App />);
+    expect(await screen.findByRole('status')).toHaveTextContent('we couldn’t confirm that this browser’s sign-in was ended');
+    await entryPage();
+  });
+
+  it('then another player enters: their own games, nothing said about the last player, nothing kept from them', async () => {
+    vi.spyOn(gameApi, 'logOut').mockRejectedValue(new NetworkError('offline'));
+    vi.spyOn(gameApi, 'enterPlayer').mockResolvedValue({ player: { id: BERIT.playerId, displayName: 'Berit', email: 'berit@example.test' }, deviceCredential: BERIT.credential, created: false });
+    render(<App />);
+    const user = await logOut();
+    const email = await entryPage();
+    expect(email).toHaveValue(''); // no email of the last player is offered
+    await user.type(email, 'berit@example.test');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('button', { name: 'Your details, Berit' })).toBeVisible();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(localStorage.getItem(LOGOUT_NOTE)).toBeNull();
+    expect(JSON.parse(localStorage.getItem(IDENTITY)!)).toEqual(BERIT);
+    await waitFor(() => expect(games).toHaveBeenLastCalledWith(BERIT.credential));
+    expect(stored()).not.toContain(ARNE.credential);
+  });
+
+  it('and the same player enters again: a new session, opened on Needs you, with nothing carried over', async () => {
+    vi.spyOn(gameApi, 'enterPlayer').mockResolvedValue({ player: { id: ARNE.playerId, displayName: 'Arne', email: ARNE_EMAIL }, deviceCredential: ARNE_AGAIN.credential, created: false });
+    render(<App />);
+    const first = userEvent.setup();
+    await first.click(await screen.findByRole('tab', { name: /^Finished/ }));
+    expect(screen.getByRole('tab', { name: /^Finished/ })).toHaveAttribute('aria-selected', 'true');
+    const user = await logOut();
+    await user.type(await entryPage(), ARNE_EMAIL);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('tab', { name: /^Needs you/ })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(games).toHaveBeenLastCalledWith(ARNE_AGAIN.credential));
+    expect(JSON.parse(localStorage.getItem(IDENTITY)!).credential).toBe(ARNE_AGAIN.credential);
+  });
+});
+
+describe('logging out with a profile deletion unanswered', () => {
+  const pending = () => localStorage.setItem(DELETION, JSON.stringify({ playerId: ARNE.playerId, requestId: '99999999-8888-4777-8666-555555555555', sentAt: Date.now() }));
+  beforeEach(() => {
+    pending();
+    // Asked about, the server says the profile is still there: the request is only unanswered.
+    vi.spyOn(gameApi, 'profileDeletionOutcome').mockRejectedValue(new ApiError(422, 'not_deleted', 'The profile is still there.'));
+  });
+
+  it('first says what can no longer be found out, and staying changes nothing', async () => {
+    render(<App />);
+    const { user, dialog } = await openDetails();
+    await user.click(await within(dialog).findByRole('button', { name: 'Log out' }));
+    const asked = within(dialog).getByRole('alertdialog');
+    expect(asked).toHaveTextContent('You asked to delete your profile and the answer has not arrived. That request may still go through.');
+    expect(asked).toHaveTextContent('this browser forgets the account and can no longer find out whether it did');
+    expect(gameApi.logOut).not.toHaveBeenCalled();
+    expect(localStorage.getItem(IDENTITY)).not.toBeNull();
+
+    await user.click(within(asked).getByRole('button', { name: 'Stay signed in' }));
+    expect(within(dialog).queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(gameApi.logOut).not.toHaveBeenCalled();
+    expect(localStorage.getItem(DELETION)).not.toBeNull();
+  });
+
+  it('logged out anyway: a warning that names nobody stays on the entry page, through a reload, until dismissed', async () => {
+    const { unmount } = render(<App />);
+    const { user, dialog } = await openDetails();
+    await user.click(await within(dialog).findByRole('button', { name: 'Log out' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Log out anyway' }));
+    await entryPage();
+
+    const warning = () => screen.getAllByRole('status').find((el) => el.textContent?.includes('delete a profile'))!;
+    expect(warning()).toHaveTextContent('You logged out while a request to delete a profile was still unanswered. That request may still go through.');
+    expect(warning()).toHaveTextContent('This browser has forgotten the account and can no longer find out.');
+    // No reassurance that nothing was deleted, and nothing that says whose it was.
+    expect(document.body).not.toHaveTextContent(/not been deleted|nothing was deleted|Keep my profile/);
+    expect(localStorage.getItem(DELETION)).toBeNull();
+    expect(localStorage.getItem(DELETION_NOTE)).toBe('"logout"');
+    for (const secret of [ARNE.credential, ARNE.playerId, ARNE_EMAIL, '99999999']) expect(stored()).not.toContain(secret);
+    // It can no longer be asked about: the credential it would take is gone.
+    const asked = vi.mocked(gameApi.profileDeletionOutcome).mock.calls.length;
+
+    unmount();
+    render(<App />);
+    await entryPage();
+    expect(warning()).toHaveTextContent('That request may still go through.');
+    expect(gameApi.profileDeletionOutcome).toHaveBeenCalledTimes(asked);
+    await userEvent.setup().click(within(warning()).getByRole('button', { name: 'OK' }));
+    expect(localStorage.getItem(DELETION_NOTE)).toBeNull();
+    expect(document.body).not.toHaveTextContent('delete a profile');
+  });
+
+  it('is gone before the next player sees any of their own pages', async () => {
+    vi.spyOn(gameApi, 'enterPlayer').mockResolvedValue({ player: { id: BERIT.playerId, displayName: 'Berit', email: 'berit@example.test' }, deviceCredential: BERIT.credential, created: false });
+    render(<App />);
+    const { user, dialog } = await openDetails();
+    await user.click(await within(dialog).findByRole('button', { name: 'Log out' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Log out anyway' }));
+    await user.type(await entryPage(), 'berit@example.test');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('button', { name: 'Your details, Berit' });
+    expect(document.body).not.toHaveTextContent('delete a profile');
+    expect(localStorage.getItem(DELETION_NOTE)).toBeNull();
+  });
+});
+
+describe('answers that arrive after the session has ended', () => {
+  it('a 401 for the player who logged out changes nothing, signed out or with the next player here', async () => {
+    const late = held<{ games: never[] }>();
+    games.mockReturnValueOnce(late.promise);
+    vi.spyOn(gameApi, 'enterPlayer').mockResolvedValue({ player: { id: BERIT.playerId, displayName: 'Berit', email: 'berit@example.test' }, deviceCredential: BERIT.credential, created: false });
+    render(<App />);
+    const user = await logOut();
+    const email = await entryPage();
+
+    // Still signed out: no "we don't recognise this browser", which is about a signed-in one.
+    await user.type(email, 'berit@example.test');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('button', { name: 'Your details, Berit' });
+    localStorage.setItem(LINKS, JSON.stringify({ [GAME_ID]: LINK }));
+    const before = stored();
+
+    await act(async () => late.reject(new ApiError(401, 'unauthenticated', 'A valid device credential is required.')));
+    expect(screen.getByRole('button', { name: 'Your details, Berit' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'We don’t recognise this browser any more' })).not.toBeInTheDocument();
+    expect(stored()).toBe(before);
+  });
+
+  it('the answer to the log-out request itself changes nothing for a player who entered in another tab meanwhile', async () => {
+    const answer = held<{ loggedOut: true }>();
+    vi.spyOn(gameApi, 'logOut').mockReturnValue(answer.promise);
+    render(<App />);
+    await logOut();
+    await screen.findByRole('heading', { name: 'Logging out…' });
+    // Another tab: Berit enters while this tab still waits.
+    store(BERIT);
+    localStorage.removeItem(LOGOUT_NOTE);
+    localStorage.setItem(LINKS, JSON.stringify({ [GAME_ID]: LINK }));
+    const before = stored();
+
+    await act(async () => answer.reject(new NetworkError('offline')));
+    expect(await screen.findByRole('button', { name: 'Your details, Berit' })).toBeVisible();
+    expect(document.body).not.toHaveTextContent('couldn’t confirm');
+    expect(stored()).toBe(before);
+  });
+});
+
+// The regression named in #174's re-review: with revocation, a stale tab being turned away is
+// the designed outcome, and its recovery must never reach into the next player's browser.
+describe('a stale tab of a player whose credential was ended', () => {
+  const beritsBrowser = () => {
+    store(BERIT);
+    localStorage.setItem(LINKS, JSON.stringify({ [GAME_ID]: LINK }));
+    localStorage.setItem(DELETION, JSON.stringify({ playerId: BERIT.playerId, requestId: '77777777-8888-4777-8666-555555555555', sentAt: 1 }));
+  };
+
+  it.each([
+    ['another player, with links and an unanswered deletion of their own', beritsBrowser, 'Berit', BERIT],
+    ['the same player, entered again with another credential', () => store(ARNE_AGAIN), 'Arne', ARNE_AGAIN],
+  ])('turned away while the browser now holds %s: shows them, and leaves everything of theirs as it is', async (_name, nowStored, name, whose) => {
+    const poll = held<{ games: never[] }>();
+    games.mockReturnValueOnce(poll.promise);
+    vi.spyOn(gameApi, 'profileDeletionOutcome').mockReturnValue(new Promise(() => {}));
+    render(<App />);
+    await screen.findByRole('button', { name: 'Your details, Arne' });
+    nowStored(); // in another tab, and this one heard nothing of it
+    const before = stored();
+
+    await act(async () => poll.reject(new ApiError(401, 'unauthenticated', 'A valid device credential is required.')));
+    expect(await screen.findByRole('button', { name: `Your details, ${name}` })).toBeVisible();
+    await waitFor(() => expect(games).toHaveBeenLastCalledWith(whose.credential));
+    expect(screen.queryByRole('heading', { name: 'We don’t recognise this browser any more' })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent('couldn’t confirm');
+    // Not signed out, not relabelled as "deletion unconfirmed", links and deletion note intact.
+    expect(stored()).toBe(before);
+    expect(localStorage.getItem(DELETION_NOTE)).toBeNull();
+  });
+
+  it('already on "We don’t recognise this browser": its button forgets only its own player, never the one who entered since', async () => {
+    games.mockRejectedValueOnce(new ApiError(401, 'unauthenticated', 'A valid device credential is required.'));
+    render(<App />);
+    const button = await screen.findByRole('button', { name: 'Enter my email' });
+    expect(localStorage.getItem(IDENTITY)).not.toBeNull(); // Arne's, until the button is pressed
+    beritsBrowser();
+    const before = stored();
+
+    await userEvent.setup().click(button);
+    expect(stored()).toBe(before);
+    expect(await screen.findByRole('button', { name: 'Your details, Berit' })).toBeVisible();
+  });
+
+  it('with nobody entered since, the button forgets that player and leads to the entry page, as before', async () => {
+    games.mockRejectedValueOnce(new ApiError(401, 'unauthenticated', 'A valid device credential is required.'));
+    render(<App />);
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Enter my email' }));
+    await entryPage();
+    expect(localStorage.getItem(IDENTITY)).toBeNull();
+    expect(localStorage.getItem('friendlygames.localChess')).toBe(LOCAL_SAVE);
+  });
+});
+
+describe('another tab of the same browser', () => {
+  it.each(['storage', 'visibilitychange', 'pageshow', 'focus'] as const)('logged out there: on "%s" this tab leaves the player’s pages and address', async (signal) => {
+    window.location.hash = `#/game/${GAME_ID}`;
+    vi.spyOn(gameApi, 'getGame').mockReturnValue(new Promise(() => {}));
+    render(<App />);
+    await screen.findByRole('button', { name: 'Your details, Arne' });
+
+    await fromAnotherTab(() => {
+      store(null);
+      localStorage.removeItem(LINKS);
+    }, signal);
+    await entryPage();
+    const polled = games.mock.calls.length + vi.mocked(gameApi.getGame).mock.calls.length;
+    expect(window.location.hash).toBe('#/');
+    expect(screen.queryByRole('button', { name: /Your details/ })).not.toBeInTheDocument();
+    // It sends nothing more for that player.
+    await act(async () => document.dispatchEvent(new Event('visibilitychange')));
+    expect(games.mock.calls.length + vi.mocked(gameApi.getGame).mock.calls.length).toBe(polled);
+    expect(gameApi.logOut).not.toHaveBeenCalled();
+  });
+
+  it('another player entered there: this tab shows that player from the start, with nothing of the last one', async () => {
+    render(<App />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('tab', { name: /^Waiting/ }));
+    await user.click(screen.getByRole('button', { name: 'Start a game' }));
+    await screen.findByRole('heading', { name: 'Start a game' });
+
+    await fromAnotherTab(() => store(BERIT));
+    expect(await screen.findByRole('button', { name: 'Your details, Berit' })).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Start a game' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('tab', { name: /^Needs you/ })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(games).toHaveBeenLastCalledWith(BERIT.credential));
+    expect(JSON.parse(localStorage.getItem(IDENTITY)!)).toEqual(BERIT);
+  });
+
+  it('a player entered there while this tab was on the entry page: this tab opens their games too', async () => {
+    store(null);
+    render(<App />);
+    await entryPage();
+    await fromAnotherTab(() => store(BERIT));
+    expect(await screen.findByRole('button', { name: 'Your details, Berit' })).toBeVisible();
+  });
+
+  it('changes that are not about who is signed in are left alone', async () => {
+    render(<App />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('tab', { name: /^Waiting/ }));
+    await fromAnotherTab(() => localStorage.setItem('friendlygames.localChess960', LOCAL_SAVE));
+    expect(screen.getByRole('tab', { name: /^Waiting/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: 'Your details, Arne' })).toBeVisible();
+  });
+});
+
+describe('what is kept for an account is kept for the stored session only', () => {
+  it('a late write for a player who has left is dropped, whoever is stored now', () => {
+    for (const now of [null, BERIT, ARNE_AGAIN]) {
+      localStorage.clear();
+      store(now);
+      rememberInvitation(ARNE.credential, GAME_ID, LINK);
+      rememberProfileDeletion(ARNE.credential, { playerId: ARNE.playerId, requestId: 'r', sentAt: 1 });
+      expect(stored()).not.toContain(LINK);
+      expect(localStorage.getItem(DELETION)).toBeNull();
+      expect(localStorage.getItem(LINKS)).toBeNull();
+    }
+  });
+
+  it('a late read, forget or sign-out for a player who has left touches nothing of the one stored now', () => {
+    for (const now of [BERIT, ARNE_AGAIN]) {
+      localStorage.clear();
+      store(now);
+      rememberInvitation(now.credential, GAME_ID, LINK);
+      rememberProfileDeletion(now.credential, { playerId: now.playerId, requestId: 'r', sentAt: 1 });
+      const before = stored();
+
+      expect(invitationFor(ARNE.credential, GAME_ID)).toBeNull();
+      expect(pendingProfileDeletion(ARNE.credential, now.playerId)).toBeNull();
+      forgetInvitation(ARNE.credential, GAME_ID);
+      forgetProfileDeletion(ARNE.credential);
+      expect(forgetIdentity(ARNE.credential)).toBe(false);
+      expect(stored()).toBe(before);
+
+      // The stored session itself reads and forgets its own.
+      expect(invitationFor(now.credential, GAME_ID)).toBe(LINK);
+      expect(pendingProfileDeletion(now.credential, now.playerId)).toMatchObject({ requestId: 'r' });
+      expect(forgetIdentity(now.credential)).toBe(true);
+      expect(localStorage.getItem(IDENTITY)).toBeNull();
+      expect(localStorage.getItem(LINKS)).toBeNull();
+      expect(localStorage.getItem(DELETION)).toBeNull();
+    }
+  });
+});

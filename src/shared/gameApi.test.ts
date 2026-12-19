@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, gameApi, NetworkError, RETRY_DELAYS_MS } from './gameApi';
+import { ApiError, gameApi, guardSessions, NetworkError, RETRY_DELAYS_MS, SessionEndedError } from './gameApi';
 
 const CRED = 'C'.repeat(43);
 const reply = (status: number, body: unknown = {}) =>
@@ -255,5 +255,50 @@ describe('a backend from before #53 (during rollout)', () => {
   it('keeps what a current backend sends', async () => {
     fetchMock.mockResolvedValueOnce(reply(200, { game: { ...legacy(['e2e4']), turn: 'black', moveCount: 1 } }));
     expect(await settle(gameApi.getGame(CRED, 'g1'))).toMatchObject({ value: { game: { turn: 'black', moveCount: 1 } } });
+  });
+});
+
+// Log out (#174): a tab whose player the browser no longer holds sends nothing for that player.
+describe('a credential the browser no longer holds', () => {
+  afterEach(() => guardSessions(null));
+
+  it('is never sent: the request ends as one with no answer, and the app is told', async () => {
+    const asked: string[] = [];
+    guardSessions((credential) => {
+      asked.push(credential);
+      return credential === 'held';
+    });
+    await expect(gameApi.listGames('left')).rejects.toBeInstanceOf(SessionEndedError);
+    await expect(gameApi.submitAction('left', 'g1', 'r1', 0, { type: 'resign' })).rejects.toBeInstanceOf(NetworkError);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(asked).toEqual(['left', 'left']);
+
+    fetchMock.mockResolvedValue(reply(200, { games: [] }));
+    await expect(gameApi.listGames('held')).resolves.toEqual({ games: [] });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not sent on a repeat either, when the player left between the attempts', async () => {
+    let held = true;
+    guardSessions(() => held);
+    fetchMock.mockImplementationOnce(async () => {
+      held = false;
+      return reply(503);
+    });
+    const outcome = gameApi.listGames('c').catch((e) => e);
+    await vi.advanceTimersByTimeAsync(RETRY_DELAYS_MS[0] + 10);
+    expect(await outcome).toBeInstanceOf(SessionEndedError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('is still sent by the two requests made on purpose after leaving, and by requests with no credential', async () => {
+    guardSessions(() => false);
+    fetchMock.mockResolvedValue(reply(200, {}));
+    await gameApi.logOut('left');
+    await gameApi.profileDeletionOutcome('left', 'r1');
+    await gameApi.enterPlayer('someone@example.test');
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[0][0]).toContain('/logout');
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', headers: { 'X-Device-Credential': 'left' } });
   });
 });
