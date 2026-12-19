@@ -564,7 +564,7 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
         </Disclosure>
 
         <p className="page-footnote">
-          <a href="#/">← Your games</a>
+          <a href="#/" className="back-link">← Your games</a>
         </p>
       </section>
     </>

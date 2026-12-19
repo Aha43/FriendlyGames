@@ -162,6 +162,52 @@ the server gives.
   button that opened it. Escape closes a view unless a request is being sent.
 - **Polling continues** while a view is open.
 
+### As built in #160
+
+#160 went through the views together and changed only what did not hold across them.
+
+- **Going to another page moves focus to the page's content.** A link, Back or Forward used to
+  leave focus on nothing, so the next Tab began at the top of the document. Now the `main`
+  region takes focus (it has no ring: it is a place to continue from, not a control), unless
+  the new page has already put focus on something of its own. Opening the app moves nothing.
+  A tab, a focus view or a section of a table is not a page and is untouched: each keeps the
+  focus rule it had. A page is whatever replaces the content: each table, each invitation or
+  challenge link (told apart by its token, which is compared and never shown), and each of the
+  two one-device boards.
+- **Each page has a name in the browser**: *Your games*, *Game table*, *Play on one device*,
+  *Invitation*, *Friend invitation*, *Challenge*, each followed by "· FriendlyGames". So Back
+  and Forward, the history list and a screen reader say where they lead. The name never holds
+  a player, a game or anything from a link.
+- **Things to press on a phone are 44 px tall**: buttons, the links and the name in the top
+  bar, *Got an invitation link?*, the one-device board switch and *← Your games*. Moves in the
+  move list are 28 px. Below 960 px wide only; nothing changes on a wide screen but the moves.
+- **Checked and left as they were**: tabs (one Tab stop, arrows, Home and End, the count in
+  words in the name, selection shown by the tab's raised, bordered shape as well as colour); focus views and
+  confirmations (labelled, Escape, focus back to the opener); a question left open in one tab
+  is still open, unanswered, after looking at another; Back from a table shows the tab it was
+  opened from, and opening the app again shows Needs you; Back and Forward never answer,
+  dismiss or resend; tab and panel state stays out of the address, so the late-answer guards
+  (`useStillHere`) do not see a tab or a panel as leaving.
+- **Measured at 320 px and 1366 px** over Your games (three tabs), Start a game (both
+  families), Invite a friend, Your details, a chess table (running, finished, Fischer Random),
+  a Yatzy table for four, one-device play, and a challenge and a friend link: no sideways
+  scrolling, nothing that scrolls inside the page, and with reduced motion asked for, nothing
+  moving.
+
+**Limits of this pass. It is not an accessibility certification.**
+
+- Checked in Chromium only, by keyboard and by reading roles and names from the page. **Not
+  tried with a screen reader** (VoiceOver, NVDA, TalkBack), and not with a switch, voice
+  control or screen magnifier. Contrast was not measured.
+- The only real phone is the owner's iPhone in Safari on 2026-12-19, for the Yatzy table,
+  with the result "looks good". Home Screen entry was not tried on a device in this pass;
+  its rule (start at Needs you) is checked in the browser tests.
+- Smaller than 44 px and left so: a square of the board at 320 px (33 px; the board is as wide
+  as the phone allows), a row's score button on the Yatzy card (28 × 29 px, the accepted
+  layout), radio buttons (their whole card is the target), and links inside running text.
+- Back does not close a focus view, a draft in a view does not survive leaving the page, and
+  recovery is memory-only until reload: the limits in section 11, unchanged.
+
 ## 5. Start a game and Invite a friend
 
 ![Start and invite on a phone](img/start-invite-phone.png)
@@ -357,8 +403,9 @@ the seat to play, how many rows that seat has filled, the throw number, and the 
 - An unconfirmed resignation, and any unconfirmed action while no bar is pinned, is under the
   dice. The offline warning and "the table changed first" are under the dice too.
 - The finished date and *Delete game…* stay outside the sections, unchanged.
-- **Not yet done: the trial in Safari on a real phone.** It is the owner's, and #159 is not
-  accepted before it.
+- **The trial in Safari on a real phone: done by the owner on 2026-12-19, on an iPhone, with
+  the result "looks good".** That accepted layout A for #159. It is the owner's look at the
+  page in use; no list of cases was worked through, and nothing here claims more than that.
 
 ## 9. Desktop
 

@@ -45,6 +45,10 @@ versions live in `package.json`; actual deployments are recorded separately in
   are thrown, a row is scored or the turn passes. *Resign from this table…* and *How this
   Yatzy works* are named sections under the card. Rules, scoring and banked throws are
   unchanged (#159).
+- Going to another page, or back, now continues from that page for a keyboard or a screen
+  reader instead of from the top of the site, and each page has its own name in the browser's
+  tab and history (*Your games*, *Game table*, …). On a phone, buttons and the links in the
+  top bar are taller and easier to press (#160).
 
 - Chess and Fischer Random tables put first things first. What game it is and whose move
   comes above the board on a phone (status, both players and the whole board fit on the first

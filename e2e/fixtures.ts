@@ -273,7 +273,14 @@ export async function backToLists(page: Page) {
  */
 export async function openSection(page: Page, name: 'Moves' | 'Game' | 'About Fischer Random' | 'Table' | 'How this Yatzy works') {
   const section = page.locator('details.disclosure').filter({ has: page.getByRole('heading', { name: new RegExp(`^${name}`) }) });
-  if ((await section.count()) === 0) return;
+  // Game and the Fischer Random note are not on every table, so a table without one is left as it
+  // is. The others are always there for whoever opens them: wait for one that has not drawn yet,
+  // so a slow table is never mistaken for a table without the section.
+  if (name === 'Game' || name === 'About Fischer Random') {
+    if ((await section.count()) === 0) return;
+  } else {
+    await expect(section).toBeVisible();
+  }
   if ((await section.getAttribute('open')) === null) await section.locator('summary').click();
   await expect(section).toHaveAttribute('open', '');
 }
