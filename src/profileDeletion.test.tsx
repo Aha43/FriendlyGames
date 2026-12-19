@@ -147,7 +147,7 @@ describe('the explanation', () => {
     expect(gameApi.profileDeletionPreview).toHaveBeenCalledWith(CREDENTIAL);
     for (const line of [
       'This can’t be undone.',
-      'you are signed out on every device',
+      'you are signed out in every browser',
       'You resign your Chess game with Harald: Harald wins by resignation.',
       'You resign your Fischer Random game with Ingrid: Ingrid wins by resignation.',
       'You resign from the Yatzy table with Harald and Ingrid: they play on without you, and you get no place in the result.',
@@ -159,7 +159,7 @@ describe('the explanation', () => {
       'In your place they see “Deleted player”, with a seat number at a Yatzy table.',
       'If someone invited your email to a game, their link still works, but your address is removed from it.',
       'Your friends list (2 friends) and your friend invitation links (1).',
-      'Your sign-in on all 3 devices.',
+      'Your sign-in in all 3 browsers where your email was entered and not logged out.',
       'Games under “Play on one device” in this browser are not touched.',
       'Entering the same email later makes a new player with none of your games.',
     ]) {
@@ -176,7 +176,7 @@ describe('the explanation', () => {
     const dialog = await asking(user);
     expect(dialog).toHaveTextContent('You have no ongoing games and no open challenges.');
     expect(dialog).toHaveTextContent('Games you share with other players stay with them, results and all.');
-    expect(dialog).toHaveTextContent('Your sign-in on this device.');
+    expect(dialog).toHaveTextContent('Your sign-in in this browser.');
   });
 
   it('a table that would end on the scorecards is described as that, with who wins', () => {

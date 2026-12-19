@@ -46,7 +46,7 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
   const uncertain = useRef(false);
   // The same, for the page: while it is so, the dialog says so and never words anything as if
   // that request had been called off. A refusal of a later try does not end it.
-  const [unanswered, setUnanswered] = useState(() => pendingProfileDeletion(identity.playerId) !== null);
+  const [unanswered, setUnanswered] = useState(() => pendingProfileDeletion(identity.credential, identity.playerId) !== null);
   const open = useRef(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const handlers = useRef({ onDeleted, onIdentityRejected, onBusy });
@@ -90,13 +90,13 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
     // One ID per confirmation; a repeat after a lost answer reuses it, so the server recognises
     // it. So does a confirmation made while an earlier request is still unanswered: whichever
     // arrives, it is the one request this browser remembers.
-    const earlier = pendingProfileDeletion(identity.playerId);
+    const earlier = pendingProfileDeletion(identity.credential, identity.playerId);
     if (earlier) {
       uncertain.current = true;
       setUnanswered(true);
     }
     requestId.current ??= earlier?.requestId ?? newRequestId();
-    rememberProfileDeletion({ playerId: identity.playerId, requestId: requestId.current, sentAt: Date.now() });
+    rememberProfileDeletion(identity.credential, { playerId: identity.playerId, requestId: requestId.current, sentAt: Date.now() });
     try {
       await gameApi.deleteProfile(identity.credential, requestId.current, typed.trim(), check.deletion.impactToken);
       handlers.current.onDeleted();
@@ -104,7 +104,7 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
       if (e instanceof ApiError && e.status === 401) {
         // Signed out. After an unanswered request that is what a completed deletion looks like;
         // the pending request stays noted so the app can say so as it forgets this account.
-        if (!uncertain.current) forgetProfileDeletion();
+        if (!uncertain.current) forgetProfileDeletion(identity.credential);
         return handlers.current.onIdentityRejected();
       }
       if (e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
@@ -123,7 +123,7 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
       // answer is to its repeat and says nothing about the first, which may only be late: its
       // note and its ID stay.
       if (!uncertain.current) {
-        forgetProfileDeletion();
+        forgetProfileDeletion(identity.credential);
         requestId.current = null;
       }
       if (!open.current) return;
@@ -172,7 +172,7 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
       </h2>
       <p>
         <strong>This can’t be undone.</strong> Your email, your name and your friends list are removed, and you are
-        signed out on every device.
+        signed out in every browser.
       </p>
 
       {unanswered && (
@@ -224,7 +224,7 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
               {impact.removes.friendInvitations > 0 ? ` (${impact.removes.friendInvitations})` : ''}.
             </li>
             <li>
-              Your sign-in on {impact.removes.devices > 1 ? `all ${impact.removes.devices} devices` : 'this device'}. Old
+              Your sign-in in {impact.removes.devices > 1 ? `all ${impact.removes.devices} browsers where your email was entered and not logged out` : 'this browser'}. Old
               links to your games no longer open them.
             </li>
           </ul>

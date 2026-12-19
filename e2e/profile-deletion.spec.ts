@@ -93,6 +93,8 @@ test('a real deletion: confirmed by typed email, the others keep chess, Fischer 
     await arne.page.keyboard.press('Enter');
     await expect(arne.page.getByRole('dialog', { name: arne.name }).getByRole('button', { name: 'Close' })).toBeFocused();
     await expect(arne.page.getByRole('button', { name: 'Delete profile…' })).toBeVisible(); // offered once the email is read
+    await arne.page.keyboard.press('Tab'); // Log out (#174) comes first, apart from deleting
+    await expect(arne.page.getByRole('button', { name: 'Log out' })).toBeFocused();
     await arne.page.keyboard.press('Tab');
     await expect(arne.page.getByRole('button', { name: 'Delete profile…' })).toBeFocused();
     await arne.page.keyboard.press('Enter');
@@ -115,7 +117,7 @@ test('a real deletion: confirmed by typed email, the others keep chess, Fischer 
   await expect(dialog).toContainText(`You resign from the Yatzy table with ${harald.name} and ${ingrid.name}: they play on without you`);
   await expect(dialog).toContainText('The 1 finished game you share stays with the other players');
   await expect(dialog).toContainText('In your place they see “Deleted player”');
-  await expect(dialog).toContainText('Your sign-in on all 2 devices.');
+  await expect(dialog).toContainText('Your sign-in in all 2 browsers where your email was entered and not logged out.');
 
   // Empty, wrong, then right. Enter in the field is never the button.
   await expect(field(dialog)).toHaveValue('');

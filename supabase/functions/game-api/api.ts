@@ -273,7 +273,7 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
       // What this backend offers and whether the owner has cut over (#133). No sign-in: the site
       // reads it to choose how it starts games.
       return json(200, {
-        contract: { level: CONTRACT_LEVEL, challenges: true, yatzyResignation: true, profileDeletion: true, legacyStarts: await legacyStarts(sql) },
+        contract: { level: CONTRACT_LEVEL, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, legacyStarts: await legacyStarts(sql) },
       });
     }
     if (route === 'POST /challenges/link/preview') {
@@ -298,6 +298,8 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
     const player = await authenticate(sql, request);
     // From here on every transaction begins by checking that the caller is still a player.
     sql = guarded(raw, player.id);
+    // On the unguarded connection: it takes its own, stronger lock on the player first.
+    if (route === 'POST /logout') return json(200, await revokeCredential(raw, player.id, request.headers.get('x-device-credential')!));
     if (route === 'GET /profile/deletion') return json(200, { deletion: await previewProfileDeletion(raw, player) });
     if (route === 'GET /me') return json(200, { player: await loadMe(sql, player.id) });
     if (route === 'GET /games') {
@@ -548,6 +550,36 @@ async function addCredentialFor(sql: Db, email: string, credentialHash: string) 
     )
     select t.id, t.display_name, t.email from target t join issued i on i.player_id = t.id`;
   return row ? { id: row.id as string, displayName: row.display_name as string, email: row.email as string } : null;
+}
+
+/**
+ * Log out (#174): the credential this request was sent with stops working, and nothing else
+ * changes. The player, their games and their other browsers' credentials are untouched; no
+ * profile is deleted and nothing is resigned. A request that was already authenticated may still
+ * finish; the next one with this credential is answered 401, which is also what a repeat of this
+ * request gets: it can revoke nothing further.
+ *
+ * The first browser's hash is also on the player's row (kept for the function from before #29).
+ * When that is the one revoked, it is replaced there by a hash no secret matches, as a deleted
+ * profile's is, so that no version of the function accepts it again.
+ */
+async function revokeCredential(sql: Sql, playerId: string, credential: string) {
+  const hash = await hashHex(credential);
+  // 32 random bytes: a hash that is the SHA-256 of nothing anyone holds.
+  const unmatchable = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
+  await sql.begin(async (tx) => {
+    // The player's row is locked for update before anything else, and nothing is locked before
+    // it. Replacing the hash on the row needs that lock; taking a shared one first (as the
+    // caller guard does) and asking for this one later lets two log-outs sent together wait on
+    // each other for ever. Other work of the same player only makes this wait its turn.
+    const [row] = await tx`select deleted_at from players where id = ${playerId} for update`;
+    if (!row || row.deleted_at !== null) throw UNAUTHENTICATED();
+    await tx`delete from player_credentials where credential_hash = decode(${hash}, 'hex') and player_id = ${playerId}`;
+    await tx`
+      update players set credential_hash = decode(${unmatchable}, 'hex')
+       where id = ${playerId} and credential_hash = decode(${hash}, 'hex')`;
+  });
+  return { loggedOut: true };
 }
 
 export async function authenticate(sql: Db, request: Request): Promise<Player> {

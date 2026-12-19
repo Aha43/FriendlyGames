@@ -1,6 +1,6 @@
-import { useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { gameApi, NetworkError, ApiError } from '../shared/gameApi';
-import { saveIdentity, type Identity } from '../shared/identity';
+import { loadIdentity, saveIdentity, type Identity } from '../shared/identity';
 
 interface OnboardingProps {
   /** What brought the player here: a game invitation, a friend invitation (#111), or nothing in particular. */
@@ -22,13 +22,31 @@ export default function Onboarding({ invited, onDone }: OnboardingProps) {
   // The server refused the typed name because another player has it (#76).
   const [nameTaken, setNameTaken] = useState(false);
   const nameInput = useRef<HTMLInputElement>(null);
+  // Whether this form is still on the page: its answer may come after it has gone.
+  const shown = useRef(false);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    // Who the browser holds while this entry is under way: nobody, as a rule.
+    const before = loadIdentity()?.credential ?? null;
     try {
       const { player, deviceCredential } = await gameApi.enterPlayer(email.trim(), needsName ? name.trim() : undefined);
+      // The answer came late (#174): meanwhile this form was taken away, or another tab let
+      // someone in (or out). The browser is theirs now. This entry is dropped: nothing is saved,
+      // nobody is replaced, and the credential it was just given, which no browser will ever
+      // hold, is ended on the server (if that request fails, it is simply never used).
+      if (!shown.current || (loadIdentity()?.credential ?? null) !== before) {
+        gameApi.logOut(deviceCredential).catch(() => undefined);
+        return;
+      }
       const identity = { playerId: player.id, displayName: player.displayName, credential: deviceCredential };
       if (!saveIdentity(identity)) {
         setError('This browser won’t let FriendlyGames remember you (private browsing or blocked storage?). Try a normal window.');
@@ -36,6 +54,7 @@ export default function Onboarding({ invited, onDone }: OnboardingProps) {
       }
       onDone(identity);
     } catch (e) {
+      if (!shown.current) return; // nobody is at this form any more
       if (e instanceof ApiError && e.code === 'player_not_found') {
         setNeedsName(true);
         requestAnimationFrame(() => nameInput.current?.focus());

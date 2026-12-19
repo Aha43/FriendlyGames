@@ -222,6 +222,7 @@ describe('shared game', () => {
   });
 
   it('shows the invitation link to the creator while waiting', async () => {
+    localStorage.setItem('friendlygames.identity', JSON.stringify(identity));
     localStorage.setItem('friendlygames.invitations', JSON.stringify({ [GAME_ID]: 'T'.repeat(43) }));
     await renderPage(game({ status: 'waiting', revision: 0, players: { white: { id: 'p-arne', displayName: 'Arne' }, black: null } }));
     expect(screen.getByRole('status')).toHaveTextContent('Your move. Your friend can join at any time');
@@ -236,7 +237,8 @@ describe('shared game', () => {
 
     it('lets the creator make the opening, then says it is saved and keeps the invitation', async () => {
       const user = userEvent.setup();
-      localStorage.setItem('friendlygames.invitations', JSON.stringify({ [GAME_ID]: 'T'.repeat(43) }));
+      localStorage.setItem('friendlygames.identity', JSON.stringify(identity));
+    localStorage.setItem('friendlygames.invitations', JSON.stringify({ [GAME_ID]: 'T'.repeat(43) }));
       await renderPage(waiting());
       expect(plate('Arne (you)')).toHaveTextContent('To move');
       expect(plate('Waiting for friend')).not.toHaveTextContent('To move');
