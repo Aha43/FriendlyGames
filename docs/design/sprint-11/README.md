@@ -171,7 +171,9 @@ the server gives.
   region takes focus (it has no ring: it is a place to continue from, not a control), unless
   the new page has already put focus on something of its own. Opening the app moves nothing.
   A tab, a focus view or a section of a table is not a page and is untouched: each keeps the
-  focus rule it had. The two one-device boards are two pages.
+  focus rule it had. A page is whatever replaces the content: each table, each invitation or
+  challenge link (told apart by its token, which is compared and never shown), and each of the
+  two one-device boards.
 - **Each page has a name in the browser**: *Your games*, *Game table*, *Play on one device*,
   *Invitation*, *Friend invitation*, *Challenge*, each followed by "· FriendlyGames". So Back
   and Forward, the history list and a screen reader say where they lead. The name never holds
