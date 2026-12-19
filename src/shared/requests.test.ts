@@ -53,6 +53,8 @@ const start = (intent: StartIntent, identity = ARNE) => sendStart(sender(identit
 
 beforeEach(() => {
   localStorage.clear();
+  // Arne is the player this browser holds: links are kept for the stored session only (#174).
+  localStorage.setItem('friendlygames.identity', JSON.stringify(ARNE));
   rejected.mockReset();
 });
 afterEach(() => {

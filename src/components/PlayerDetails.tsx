@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, gameApi, type PreviousOpponent } from '../shared/gameApi';
-import { useProfileDeletion } from '../shared/contract';
-import type { Identity } from '../shared/identity';
+import { useLogout, useProfileDeletion } from '../shared/contract';
+import { pendingProfileDeletion, type Identity } from '../shared/identity';
 import DeleteProfile from './DeleteProfile';
 
 /** Whose details: the signed-in player's own, or someone they can play with (from their own Play with list). */
@@ -14,6 +14,8 @@ interface PlayerDetailsProps {
   onIdentityRejected: () => void;
   /** The player's own profile was deleted (#138). Only their own details can lead there. */
   onProfileDeleted?: () => void;
+  /** Log this browser out (#174). Only the player's own details offer it, and only when the backend can end the sign-in. */
+  onLogOut?: () => void;
 }
 
 /** What Tab moves between inside the dialog, in order. */
@@ -32,12 +34,12 @@ let serial = 0;
  * email they entered with, read from the server for them alone.
  *
  * The player's own details also lead to deleting their profile (#138), when the backend can;
- * another player's details never do.
+ * another player's details never do. The same goes for logging this browser out (#174).
  *
  * A modal dialog: everything behind it is inert, focus starts on Close and returns to whatever
  * opened it, Tab stays inside, Escape closes (which, while deleting, is "keep my profile").
  */
-export default function PlayerDetails({ identity, subject, onClose, onIdentityRejected, onProfileDeleted }: PlayerDetailsProps) {
+export default function PlayerDetails({ identity, subject, onClose, onIdentityRejected, onProfileDeleted, onLogOut }: PlayerDetailsProps) {
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const [titleId] = useState(() => `player-details-${++serial}`);
@@ -46,6 +48,13 @@ export default function PlayerDetails({ identity, subject, onClose, onIdentityRe
   const self = subject.kind === 'self';
   const canDelete = useProfileDeletion();
   const [deleting, setDeleting] = useState(false);
+  const canLogOut = useLogout();
+  // Logging out with a deletion request unanswered: say first what can then no longer be found out.
+  const [leaving, setLeaving] = useState(false);
+  const logOut = () => {
+    if (!leaving && pendingProfileDeletion(identity.credential, identity.playerId)) return setLeaving(true);
+    onLogOut?.();
+  };
   // A deletion request is on its way: the dialog stays until it is answered.
   const busy = useRef(false);
   const leave = () => {
@@ -183,7 +192,34 @@ export default function PlayerDetails({ identity, subject, onClose, onIdentityRe
           <button ref={close} type="button" className="button button-primary" onClick={onClose}>
             Close
           </button>
+          {self && canLogOut && onLogOut && !leaving && (
+            <button type="button" className="button" onClick={logOut}>
+              Log out
+            </button>
+          )}
         </div>
+        {self && canLogOut && onLogOut && !leaving && (
+          <p className="details-note">
+            Log out makes this browser forget you and ends its sign-in. Your other browsers stay signed in, and nothing is
+            resigned or deleted. It is not a lock: anyone who enters your email here can open your games.
+          </p>
+        )}
+        {self && leaving && (
+          <div className="details-leaving" role="alertdialog" aria-labelledby={`${titleId}-leaving`}>
+            <p id={`${titleId}-leaving`}>
+              You asked to delete your profile and the answer has not arrived. That request may still go through. If you log
+              out now, this browser forgets the account and can no longer find out whether it did.
+            </p>
+            <div className="button-row">
+              <button type="button" className="button button-danger" onClick={logOut}>
+                Log out anyway
+              </button>
+              <button type="button" className="button" onClick={() => setLeaving(false)}>
+                Stay signed in
+              </button>
+            </div>
+          </div>
+        )}
         {self && canDelete && onProfileDeleted && typeof email === 'string' && (
           <p className="details-delete">
             <button type="button" className="text-button" onClick={() => setDeleting(true)}>

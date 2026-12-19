@@ -11,6 +11,7 @@ const IDENTITY_KEY = 'friendlygames.identity';
 const INVITES_KEY = 'friendlygames.invitations';
 const DELETION_KEY = 'friendlygames.profileDeletion';
 const DELETION_UNCONFIRMED_KEY = 'friendlygames.profileDeletionUnconfirmed';
+const LOGOUT_UNCONFIRMED_KEY = 'friendlygames.logoutUnconfirmed';
 
 function read<T>(key: string): T | null {
   try {
@@ -43,10 +44,28 @@ export function saveIdentity(identity: Identity): boolean {
   return write(IDENTITY_KEY, identity);
 }
 
-export function forgetIdentity(): void {
+// Storage is shared by every tab of this site, and a tab can outlive its player: another tab may
+// have logged out, or another player may have entered since (#174). So everything kept for an
+// account is read and written only by the session it belongs to: each call names the credential
+// it acts for, and does nothing unless that is the one stored now. A late answer for a player who
+// has left can then never put their links into the next player's browser, or take that player's away.
+
+/** Whether storage still holds the session with this credential. */
+export function storedIs(credential: string): boolean {
+  return loadIdentity()?.credential === credential;
+}
+
+/**
+ * Forget the account in this browser: the credential, its invitation links and its note of an
+ * unanswered deletion. Only if it is still the one stored; another player's is left alone.
+ * Returns whether anything was forgotten.
+ */
+export function forgetIdentity(credential: string): boolean {
+  if (!storedIs(credential)) return false;
   write(IDENTITY_KEY, null);
   write(INVITES_KEY, null);
   write(DELETION_KEY, null);
+  return true;
 }
 
 // A profile deletion that was sent and not yet answered (#138). Only the request's ID is kept,
@@ -65,46 +84,72 @@ export interface PendingProfileDeletion {
 /** How long the server recognises a repeated deletion request (docs/backend.md). */
 export const PROFILE_DELETION_MEMORY_MS = 24 * 60 * 60 * 1000;
 
-export function rememberProfileDeletion(pending: PendingProfileDeletion): void {
-  write(DELETION_KEY, pending);
+export function rememberProfileDeletion(credential: string, pending: PendingProfileDeletion): void {
+  if (storedIs(credential)) write(DELETION_KEY, pending);
 }
 
-/** The unanswered deletion request of this player, if any. */
-export function pendingProfileDeletion(playerId: string): PendingProfileDeletion | null {
+/** The unanswered deletion request of this player, if any, as long as this session is the one stored. */
+export function pendingProfileDeletion(credential: string, playerId: string): PendingProfileDeletion | null {
+  if (!storedIs(credential)) return null;
   const pending = read<PendingProfileDeletion>(DELETION_KEY);
   if (!pending || pending.playerId !== playerId || typeof pending.requestId !== 'string') return null;
   return { playerId, requestId: pending.requestId, ...(typeof pending.sentAt === 'number' ? { sentAt: pending.sentAt } : {}) };
 }
 
 // Signed out while a deletion request was unanswered: the account data is gone from this browser
-// and only this fact stays, so the explanation survives a reload. It names nobody.
-export function rememberUnconfirmedSignOut(): void {
-  write(DELETION_UNCONFIRMED_KEY, true);
+// and only this fact stays, so the explanation survives a reload. It names nobody. `true`: the
+// server turned this browser away, which is what a completed deletion looks like. `'logout'`: the
+// player logged out themselves (#174), so the request can no longer be asked about from here.
+export function rememberUnconfirmedSignOut(how: true | 'logout' = true): void {
+  write(DELETION_UNCONFIRMED_KEY, how);
 }
 
 export function signedOutUnconfirmed(): boolean {
   return read<boolean>(DELETION_UNCONFIRMED_KEY) === true;
 }
 
+/** Logged out with a deletion request unanswered. */
+export function loggedOutUnanswered(): boolean {
+  return read<string>(DELETION_UNCONFIRMED_KEY) === 'logout';
+}
+
 export function forgetUnconfirmedSignOut(): void {
   write(DELETION_UNCONFIRMED_KEY, null);
 }
 
-export function forgetProfileDeletion(): void {
-  write(DELETION_KEY, null);
+export function forgetProfileDeletion(credential: string): void {
+  if (storedIs(credential)) write(DELETION_KEY, null);
+}
+
+// Logging out (#174) asks the server to end this browser's credential. Until the server has
+// answered, only this fact is kept: no credential, no player. If the answer never comes (offline,
+// a closed tab), the browser can still say so after a reload instead of claiming it was done.
+export function rememberLogoutUnconfirmed(): void {
+  write(LOGOUT_UNCONFIRMED_KEY, true);
+}
+
+export function logoutUnconfirmed(): boolean {
+  return read<boolean>(LOGOUT_UNCONFIRMED_KEY) === true;
+}
+
+export function forgetLogoutUnconfirmed(): void {
+  write(LOGOUT_UNCONFIRMED_KEY, null);
 }
 
 // Invitation tokens are returned once, to the creator. Keep them on the creator's device
 // until the friend has joined, so the link can be shared again.
-export function rememberInvitation(gameId: string, token: string): void {
+export function rememberInvitation(credential: string, gameId: string, token: string): void {
+  if (!storedIs(credential)) return;
   write(INVITES_KEY, { ...(read<Record<string, string>>(INVITES_KEY) ?? {}), [gameId]: token });
 }
 
-export function invitationFor(gameId: string): string | null {
+export function invitationFor(credential: string, gameId: string): string | null {
+  if (!storedIs(credential)) return null;
   return read<Record<string, string>>(INVITES_KEY)?.[gameId] ?? null;
 }
 
-export function forgetInvitation(gameId: string): void {
+export function forgetInvitation(credential: string, gameId: string): void {
+  if (!storedIs(credential)) return;
   const invites = read<Record<string, string>>(INVITES_KEY);
   if (!invites?.[gameId]) return;
   delete invites[gameId];

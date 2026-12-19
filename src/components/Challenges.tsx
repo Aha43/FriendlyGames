@@ -210,7 +210,7 @@ export function HostChallenge({ identity, challenge, onChanged, onIdentityReject
   const sending = useRef(false);
   const guests = challenge.seats.filter((s) => s.position !== 0);
   const byLink = guests.some((s) => s.player === null);
-  const token = byLink ? invitationFor(challenge.id) : null;
+  const token = byLink ? invitationFor(identity.credential, challenge.id) : null;
   const names = guests.map((s) => s.player?.displayName ?? 'a friend, by link');
   const someoneAccepted = guests.some((s) => s.response === 'accepted');
   const mark = useStillHere();
@@ -223,7 +223,7 @@ export function HostChallenge({ identity, challenge, onChanged, onIdentityReject
     const here = mark();
     try {
       await gameApi.cancelChallenge(identity.credential, challenge.id);
-      forgetInvitation(challenge.id);
+      forgetInvitation(identity.credential, challenge.id);
       if (here()) onChanged();
     } catch (e) {
       if (!here()) return;

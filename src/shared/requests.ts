@@ -185,7 +185,7 @@ export function sendStart({ identity, onIdentityRejected }: Sender, intent: Star
         // A retry that arrives after everyone has accepted: the game is already there.
         if (challenge.state === 'started' && challenge.gameId) return done({ kind: 'started', gameId: challenge.gameId });
         // Saved in this browser at once, so the link is there under Waiting whatever happens to the view.
-        if (link) rememberInvitation(challenge.id, link.token);
+        if (link) rememberInvitation(identity.credential, challenge.id, link.token);
         return done({ kind: 'sent', token: link?.token ?? null });
       }
       if (intent.game === 'yatzy') {
@@ -198,7 +198,7 @@ export function sendStart({ identity, onIdentityRejected }: Sender, intent: Star
       }
       const { game, invitation } = await gameApi.createGame(credential, intent.with.email, requestId, intent.game);
       if (!live()) return;
-      if (invitation) rememberInvitation(game.id, invitation.token);
+      if (invitation) rememberInvitation(identity.credential, game.id, invitation.token);
       done({ kind: 'created', gameId: game.id, token: invitation?.token ?? null });
     } catch (e) {
       if (!live()) return;

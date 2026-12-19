@@ -101,9 +101,9 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
         return;
       }
       setGame((current) => (current && current.id === next.id && current.revision > next.revision ? current : next));
-      if (next.status !== 'waiting') forgetInvitation(next.id);
+      if (next.status !== 'waiting') forgetInvitation(identity.credential, next.id);
     },
-    [onTable],
+    [onTable, identity.credential],
   );
 
   const refresh = useCallback(async () => {
@@ -271,7 +271,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
   // Plates show the game's real state, even while an earlier position is being reviewed.
   const plateStatus = confirmedPosition.status;
   const typeName = GAME_TYPES[view.type].label;
-  const token = game.status === 'waiting' ? invitationFor(game.id) : null;
+  const token = game.status === 'waiting' ? invitationFor(identity.credential, game.id) : null;
   const creator = game.players.white?.id === identity.playerId;
 
   function badge(seat: Seat): PlateBadge {
@@ -410,7 +410,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
                 gameId={game.id}
                 hasOpening={game.moveCount > 0}
                 onCancelled={() => {
-                  forgetInvitation(game.id);
+                  forgetInvitation(identity.credential, game.id);
                   setFlash('Invitation cancelled. The game is removed and its link no longer works.');
                   navigate('#/', { replace: true });
                 }}
@@ -495,7 +495,7 @@ function RenewInvitation({
     setError(null);
     try {
       const { invitation } = await gameApi.renewInvitation(identity.credential, gameId);
-      rememberInvitation(gameId, invitation.token);
+      rememberInvitation(identity.credential, gameId, invitation.token);
       setToken(invitation.token);
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) return onIdentityRejected();

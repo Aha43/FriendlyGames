@@ -241,6 +241,8 @@ export interface Contract {
   yatzyResignation?: boolean;
   /** A backend that can delete a player's profile (#137). */
   profileDeletion?: boolean;
+  /** A backend that can end this browser's credential when the player logs out (#174). */
+  logout?: boolean;
   /** `refused` once the owner has cut over: games then start through challenges only. */
   legacyStarts: 'allowed' | 'refused';
 }
@@ -437,6 +439,12 @@ export const gameApi = {
       displayName === undefined ? { email } : { email, displayName },
     ),
   me: (credential: string) => request<{ player: PlayerSummary & { email: string } }>('GET', '/me', credential),
+  /**
+   * Log out (#174): the server ends this credential, and nothing else. Sent once and never
+   * repeated by itself. `401` means the credential already does not work, which is the same
+   * result; no answer at all leaves it unknown whether it was ended.
+   */
+  logOut: (credential: string) => request<{ loggedOut: true }>('POST', '/logout', credential, undefined, 'never'),
   listGames: (credential: string) => request<{ games: AnyGame[] }>('GET', '/games', credential),
   /**
    * Finished chess-family games per opponent with an exact tally, and finished tables on their

@@ -17,6 +17,8 @@ let lastKnown: Starts = 'unknown';
 let resignation = false;
 // Whether the backend can delete a player's profile (#138). False until it says so.
 let profileDeletion = false;
+// Whether the backend can end this browser's credential at Log out (#174). False until it says so.
+let logout = false;
 
 export async function askStarts(): Promise<Starts> {
   try {
@@ -24,12 +26,14 @@ export async function askStarts(): Promise<Starts> {
     lastKnown = contract?.challenges === true ? 'challenges' : 'legacy';
     resignation = contract?.yatzyResignation === true;
     profileDeletion = contract?.profileDeletion === true;
+    logout = contract?.logout === true;
   } catch (e) {
     // "No such route" is an answer: a backend from before challenges. Anything else is no answer.
     if (e instanceof ApiError && e.status === 404) {
       lastKnown = 'legacy';
       resignation = false;
       profileDeletion = false;
+      logout = false;
     } else return lastKnown;
   }
   return lastKnown;
@@ -40,6 +44,7 @@ export function forgetStarts(): void {
   lastKnown = 'unknown';
   resignation = false;
   profileDeletion = false;
+  logout = false;
 }
 
 /**
@@ -57,6 +62,15 @@ export function useYatzyResignation(): boolean {
  */
 export function useProfileDeletion(): boolean {
   return useOffered(() => profileDeletion);
+}
+
+/**
+ * Whether the deployed backend can log this browser out (#174), asked the same way. Until it has
+ * said yes, the player's details offer no Log out: a button that only forgot the player here
+ * would promise an ended sign-in that it cannot deliver.
+ */
+export function useLogout(): boolean {
+  return useOffered(() => logout);
 }
 
 function useOffered(read: () => boolean): boolean {

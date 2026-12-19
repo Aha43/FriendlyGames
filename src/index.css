@@ -2140,3 +2140,8 @@ main:focus { outline: none; }
   .your-games-paste, .type-switch a { min-height: 2.75rem; display: inline-flex; align-items: center; }
   .back-link { display: inline-flex; align-items: center; min-height: 2.75rem; }
 }
+
+/* ---------- Log out (#174) ---------- */
+.details-card .button-row { flex-wrap: wrap; }
+.details-leaving { margin-top: 0.9rem; padding-top: 0.8rem; border-top: 1px solid rgba(43, 29, 16, 0.15); font-size: 0.9rem; }
+.details-leaving p { margin: 0 0 0.7rem; }
