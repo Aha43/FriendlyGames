@@ -291,6 +291,23 @@ describe('a credential the browser no longer holds', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['a good answer', () => reply(200, { games: [{ id: 'theirs' }] })],
+    ['a refusal as unknown', () => reply(401, { error: { code: 'unauthenticated', message: 'A valid device credential is required.' } })],
+    ['any other refusal', () => reply(409, { error: { code: 'stale_revision', message: 'Refresh.' } })],
+  ])('sent while still held, answered after the browser changed hands: %s is dropped, not handed on', async (_name, answer) => {
+    let held = true;
+    guardSessions(() => held);
+    fetchMock.mockImplementationOnce(async () => {
+      held = false; // another tab let someone else in while this was under way
+      return answer();
+    });
+    const outcome = await gameApi.listGames('c').catch((e) => e);
+    expect(outcome).toBeInstanceOf(SessionEndedError);
+    expect(outcome).not.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('is still sent by the two requests made on purpose after leaving, and by requests with no credential', async () => {
     guardSessions(() => false);
     fetchMock.mockResolvedValue(reply(200, {}));

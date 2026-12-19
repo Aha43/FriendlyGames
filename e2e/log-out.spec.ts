@@ -185,3 +185,90 @@ test('log out when the server cannot be reached: the browser forgets the player 
   await expect(page.getByRole('status')).toHaveCount(0);
   expect(asked).toBe(1);
 });
+
+// Found in review of #180. An answer held back while another tab of the same browser lets
+// someone else in: when it arrives, it is the earlier player's and changes nothing.
+test('answers that arrive after the browser changed hands: a late email entry replaces nobody, and a late friend-link acceptance is not shown to the next player', async ({ openContext, api }, testInfo) => {
+  test.slow();
+  const run = `${Date.now()}-${testInfo.project.name}-${crypto.randomUUID().slice(0, 8)}`;
+  const arne = await player(api, 'Arne', run);
+  const berit = await player(api, 'Berit', run);
+  const harald = await player(api, 'Harald', run);
+  const browser = await openContext('shared');
+  const tab = await browser.newPage();
+  const other = await browser.newPage();
+
+  // 1. Arne's entry is answered by the server, but the answer is held on its way to the page.
+  let release!: () => void;
+  const held = new Promise<void>((go) => (release = go));
+  let issued = '';
+  await tab.route('**/players', async (route) => {
+    const response = await route.fetch();
+    issued = (await response.json()).deviceCredential;
+    await held;
+    await route.fulfill({ response });
+  });
+  await tab.goto('/#/');
+  await tab.getByLabel('Your email').fill(arne.email);
+  await tab.getByRole('button', { name: 'Continue' }).click();
+  await expect.poll(() => issued).not.toBe('');
+
+  // Meanwhile Berit enters in the other tab.
+  await other.goto('/#/');
+  await enter(other, berit.email);
+  const berits = (await heldCredential(other))!;
+  await expect(details(tab, berit.name)).toBeVisible(); // the first tab followed
+
+  release();
+  // Berit stays, in both tabs and in storage; Arne's late credential is held by nobody and ended.
+  await expect(async () => {
+    await api('GET', '/me', { credential: issued, expect: 401 });
+  }).toPass({ timeout: 15_000 });
+  expect(await heldCredential(tab)).toBe(berits);
+  expect(await stored(tab)).not.toContain(issued);
+  await tab.reload();
+  await lobbyLoaded(tab);
+  await expect(details(tab, berit.name)).toBeVisible();
+  await api('GET', '/me', { credential: berits, expect: 200 });
+  await tab.unroute('**/players');
+
+  // 2. Berit logs out; Arne enters and opens Harald's friend link. His acceptance reaches the
+  // server, and its answer is held.
+  await details(tab, berit.name).click();
+  await tab.getByRole('dialog').getByRole('button', { name: 'Log out' }).click();
+  await expect(entryPage(tab)).toBeVisible();
+  await enter(tab, arne.email);
+  const { invitation } = await api('POST', '/friend-invitations', { credential: harald.credential, data: { requestId: crypto.randomUUID() }, expect: 201 });
+  let releaseAccept!: () => void;
+  const heldAccept = new Promise<void>((go) => (releaseAccept = go));
+  let accepted = false;
+  await tab.route('**/friend-invitations/accept**', async (route) => {
+    const response = await route.fetch();
+    accepted = response.ok();
+    await heldAccept;
+    await route.fulfill({ response });
+  });
+  await tab.goto(`/#/friend/${invitation.token}`);
+  await tab.getByRole('button', { name: `Accept and connect with ${harald.name}` }).click();
+  await expect.poll(() => accepted).toBe(true);
+
+  // Meanwhile, in the other tab: Arne logs out and Berit enters.
+  await other.goto('/#/');
+  await lobbyLoaded(other);
+  await details(other, arne.name).click();
+  await other.getByRole('dialog').getByRole('button', { name: 'Log out' }).click();
+  await expect(entryPage(other)).toBeVisible();
+  await enter(other, berit.email);
+  await expect(details(tab, berit.name)).toBeVisible();
+
+  releaseAccept();
+  // Berit is not told she is connected: the link was used by Arne, and the page, started over
+  // for her, says what the server says to her.
+  await expect(tab.getByRole('main')).not.toContainText(`You and ${harald.name} are connected`);
+  await expect(tab.getByRole('button', { name: `Accept and connect with ${harald.name}` })).toHaveCount(0);
+  await expect(tab.getByRole('main')).toContainText(/no longer|already|used/i);
+  // And it is true: Harald is Arne's friend, not Berit's.
+  const friendsOf = async (credential: string) => (await api('GET', '/opponents?friends=1', { credential, expect: 200 })).opponents.map((o: { id: string }) => o.id);
+  expect(await friendsOf(arne.credential)).toContain(harald.id);
+  expect(await friendsOf((await heldCredential(tab))!)).not.toContain(harald.id);
+});

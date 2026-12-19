@@ -143,6 +143,15 @@ until it is dismissed or someone enters.
   and `focus`, and before every request that carries a credential (which is then not sent).
   If they differ it shows what a reload would: the entry page, or the stored player's pages
   from the start, at `#/` if it was on a game.
+- An answer is for the session that asked. Every request with a credential is checked again
+  when its answer arrives; if the browser changed hands meanwhile, the answer, good or bad, is
+  dropped and the page gets "no answer". A write may still have been carried out for the
+  earlier player, who finds it when they are back. Link and join pages also check before
+  showing a result or going to a game, and start over when the session changes.
+- An email entry that is answered after someone else got in (or after its form was taken
+  away) saves nothing and replaces nobody. The credential it was just issued, which no
+  browser will hold, is ended with `POST /logout`; if that fails it is simply never used, and
+  counts as one more browser sign-in until the profile is deleted.
 - A `401` is about the credential it was answered to. "We don't recognise this browser any
   more" and its button act on that tab's own player only.
 - Limits: a tab that gets no event and makes no request shows the old player's last page

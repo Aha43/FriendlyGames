@@ -320,9 +320,10 @@ export class NetworkError extends Error {
 }
 
 /**
- * The request was not sent: its credential is no longer the one this browser holds (#174).
- * Another tab logged out, or someone else entered there. To a page it is a request that got no
- * answer; the app then shows whoever the browser holds now.
+ * The request was not sent, or its answer was not handed on: its credential is no longer the one
+ * this browser holds (#174). Another tab logged out, or someone else entered there. To a page it
+ * is a request that got no answer; the app then shows whoever the browser holds now. A write may
+ * have been carried out for the earlier player, who finds it when they are back.
  */
 export class SessionEndedError extends NetworkError {}
 
@@ -375,13 +376,20 @@ async function request<T>(
   // Every game request says which game types this client can show (#53); the server sends no
   // others. It also declares the contract level this client knows (#133): 2 is challenges.
   const url = path === '/players' ? path : `${path}${path.includes('?') ? '&' : '?'}types=${SUPPORTED_TYPES.join(',')}&contract=${CONTRACT_LEVEL}`;
+  // Asked before sending and again when the answer is there: the browser may have changed hands
+  // while the request was under way. Its answer, good or bad, is then the earlier player's. It is
+  // dropped here, for every page at once, and never reaches whoever the page shows next.
+  const left = () => credential !== undefined && !afterLeaving && sessionGuard !== null && !sessionGuard(credential);
+  const gone = () => new SessionEndedError('This browser is no longer signed in as that player.');
   for (let attempt = 0; ; attempt++) {
-    if (credential && !afterLeaving && sessionGuard && !sessionGuard(credential)) {
-      throw new SessionEndedError('This browser is no longer signed in as that player.');
-    }
+    if (left()) throw gone();
     try {
-      return await attemptRequest<T>(method, url, credential, body);
+      const answer = await attemptRequest<T>(method, url, credential, body);
+      if (left()) throw gone();
+      return answer;
     } catch (error) {
+      if (error instanceof SessionEndedError) throw error;
+      if (left()) throw gone();
       if (attempt >= RETRY_DELAYS_MS.length || !repeatable(error, repeat)) throw error;
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
     }

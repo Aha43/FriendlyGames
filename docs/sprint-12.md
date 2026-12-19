@@ -148,6 +148,11 @@ turn it into verified account access. Global logout/account management stays def
   a credential the browser no longer holds is not sent. This covers a tab that got no event.
 - The two existing recovery paths (`signedOut` after a 401, and the *Enter my email* button)
   now act on the tab's own session only, per the re-review.
+- **From the review of #180:** an email entry answered late no longer replaces whoever got in
+  meanwhile, and ends the credential it was issued; friend, challenge and game-invitation
+  pages start over when the session changes and do not show or act on the earlier player's
+  answer. Beyond those pages, the request layer now drops any answer whose session the
+  browser no longer holds, so the same mistake cannot be made by a page added later.
 
 ## Rules and privacy gate (#175)
 
