@@ -6,6 +6,22 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ## Unreleased
 
+### Added
+
+- **Log out**, in your own details. This browser forgets you and its sign-in is ended on the
+  game server, so a tab left open as you stops working. Your other browsers stay signed in,
+  nothing is resigned or deleted, and games played on one device stay. It is not a lock:
+  anyone who enters your email can still open your games. The button appears once the
+  backend that can end a sign-in is deployed. If the server cannot be reached, the browser
+  still forgets you and says that ending the sign-in could not be confirmed (#174).
+
+### Changed
+
+- Tabs of one browser now agree on who is signed in: when you log out or someone else
+  enters in one tab, the others follow instead of going on as the previous player, and a
+  late answer for the previous player can no longer touch the next one's saved links (#174).
+- Delete profile now speaks of the browsers you are signed in in, not of devices (#174).
+
 ## v0.8.0 — Less scrolling, easier play (2026-12-19)
 
 Sprint 11. The release date is when this version was prepared; the `v0.8.0` tag marks the

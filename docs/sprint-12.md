@@ -126,6 +126,29 @@ no 'Keep my profile' or 'nothing was deleted' claim. #174 tests these exact boun
 Email entry still opens a player without ownership verification; revocation does not
 turn it into verified account access. Global logout/account management stays deferred.
 
+### As built in #174
+
+`POST /logout` and `logout: true` in the contract; the site as described in
+[backend.md](backend.md#log-out-174), with order and rollback in
+[deployment.md](deployment.md#log-out-174-order-and-rollback). Decisions made while building:
+
+- **Local first, then the server.** The browser forgets the account before the request is
+  sent, so a reload or a closed tab can never leave it signed in. The credential is kept only
+  by the one call that sends it. A note that names nobody is written before sending and
+  removed on a confirmed answer, so an unanswered log-out is still reported after a reload.
+- **Nobody enters while it is unanswered** (at most 10 s). The answer therefore cannot land in
+  a later session of this tab; if someone entered in another tab meanwhile, the tab shows
+  them and says nothing about the log-out.
+- **Storage is scoped by credential, not by player**, so the same player entered again is a
+  different session and a late answer of the earlier one is dropped too.
+- **A tab follows storage** rather than only clearing itself: when the stored player differs,
+  it shows that player's pages from the start, as a reload would. It never shows one
+  player's loaded pages under another's name.
+- **A request-level check** was added beyond the three events the plan names: a request with
+  a credential the browser no longer holds is not sent. This covers a tab that got no event.
+- The two existing recovery paths (`signedOut` after a 401, and the *Enter my email* button)
+  now act on the tab's own session only, per the re-review.
+
 ## Rules and privacy gate (#175)
 
 The current boundary is not enough unchanged. `GameTypeAdapter.turn` returns one
