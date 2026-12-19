@@ -11,7 +11,7 @@ No version bump, application change, backend deploy or release belongs to this p
 | Order | Issue | Result / gate |
 | --- | --- | --- |
 | Plan | [#173](https://github.com/Aha43/FriendlyGames/issues/173) | This plan, Claude review, owner merge. |
-| 1 | [#174](https://github.com/Aha43/FriendlyGames/issues/174) | Log out from your own details, clear this browser's private state, enter another player. |
+| 1 | [#174](https://github.com/Aha43/FriendlyGames/issues/174) | Revoke this browser's credential, clear private state and enter another player; owner backend deploy before enabling. |
 | 2 | [#175](https://github.com/Aha43/FriendlyGames/issues/175) | Deterministic rules, private saved-record/API contract and migration proof. Codex contract review before #176. |
 | 3 | [#176](https://github.com/Aha43/FriendlyGames/issues/176) | Backend, caller-specific views, independent actions and lifecycle integration. Owner deploy/verify before #177 merges. |
 | 4 | [#177](https://github.com/Aha43/FriendlyGames/issues/177) | Family choice, challenge, word setup, guessing, results and management on desktop/phone. |
@@ -36,13 +36,17 @@ reuse the rules and presentation later; do not implement or list that variant no
   an option of one stored game type, not two engines or a new top-level tab.
 - Each privately enters a five-letter word for the other, reviews its canonical
   spelling, then explicitly locks it. No change after locking. No guessing until
-  both words are locked. A typo has no automatic repair: resign and make a new game.
+  both words are locked. A typo has no automatic repair: leave setup or resign
+  according to the phase rule below, then make a new game.
 - No dictionary check of secrets or guesses. Explain the trust rule: agree on
   ordinary words. Servers enforce format, not whether the string is a real word.
 - Trim surrounding whitespace, Unicode NFC, case-insensitive comparison. English:
   A–Z. Norwegian: A–Z plus Æ, Ø, Å. Exactly five letters; no punctuation, digits,
-  inner spaces or other letters. Do not transliterate. Reject invalid input without
-  spending an attempt. Accents other than Norwegian Å are not admitted.
+  inner spaces or other letters. Validate normalized input by code point against
+  explicit upper/lower alphabets and use a fixed case mapping for those 29 letters;
+  do not let generic case conversion admit expansions such as ß or İ. Do not
+  transliterate. Reject invalid input without spending an attempt. Accents other
+  than Norwegian Å are not admitted.
 - Six guesses each, independently and asynchronously, with no timer, expiry or
   speed advantage. Each accepted submission consumes one attempt, even if a player
   repeats a previous guess with a new request ID; retrying the same request does not.
@@ -53,12 +57,20 @@ reuse the rules and presentation later; do not implement or list that variant no
   do not finish a duel before both are done just because a winner seems inevitable.
 - Before completion each sees their own guesses/clues and the word they set, but
   never the word they are solving, the other board or the other's attempt count.
-  The other player's broad choosing/playing/finished status is visible. After both
+  The other player's broad choosing/playing/finished status is visible; solved and
+  exhausted are indistinguishable in that status. After both
   finish, show both words, both full boards and the result.
-- Either participant may resign during setup or play, even after finishing their
-  own board: immediate forfeit, opponent wins. Profile deletion uses that same
-  outcome, preserving anonymous shared history. Resignation also ends the game
-  and permits the final reveal. Finished games are immutable.
+- **Owner decision after review:** before both words lock, either participant can
+  leave without a win/loss. This is a terminal no-result duel, separately labelled
+  in Finished and eligible for the usual participant deletion; it is not a draw
+  or a rated loss. No guesses exist, and no secret words are revealed to the other
+  player when setup ends. They may rematch through a fresh challenge.
+- After both words lock, resignation is a forfeit, even after finishing one's own
+  board: opponent wins, game ends and the final reveal is allowed. Profile deletion
+  follows the same phase rule (no result in setup, forfeit after both lock), with
+  anonymous shared history. Locking the second word versus leaving/deleting is
+  serialized under the game lock; re-check the phase and any changed deletion
+  impact before committing. Finished games are immutable.
 
 These are the planning defaults for Claude to review; the owner has chosen the
 head-to-head scope and both languages without dictionaries. Any requested rule
@@ -78,12 +90,41 @@ before clearing it. Late successes, 401s, contract reads, polling, link writes a
 navigation must not affect a signed-out or later session, including the same player
 signing back in. Cover other same-origin tabs and storage failure honestly.
 
-Log out does not cancel an already sent action or deletion; preserve the existing
-honest warning that an unanswered deletion may complete. Do not retain credentials
-for recovery. It does not resign or delete anything, affect other devices, revoke
-the credential server-side or add verified authentication. Email entry still opens
-a player without ownership verification: do not describe this as secure account
-access. Server-side revocation and account management are outside this sprint.
+**Owner decision after review:** Log out revokes only the credential used by this
+browser's request on the server; other browser credentials are untouched. #174 owns
+the small endpoint and capability gate as well as the UI. A stale tab using that
+credential can no longer start an authenticated request after revocation commits.
+Requests already authorized/in flight may still finish: no retroactive cancellation
+claim. Repeated revocation is safe and cannot revoke another credential or delete a
+profile. Prove same-credential and different-credential tabs/devices separately.
+
+Invalidate the session and stop new local work while logout settles. Clear local
+identity even if revocation cannot be confirmed (offline/timeout), and show an honest
+revocation-not-confirmed message rather than trapping the user signed in or claiming
+all old tabs stopped. Do not keep a credential in storage for recovery; define the
+bounded request and safe response/session handling in #174. A late answer must not
+sign out or overwrite the next player. Until the endpoint is deployed, the new site
+must not offer a button promising server revocation.
+
+Every account-scoped storage write checks the stored identity/session before writing.
+Tabs re-check it on `storage`, `visibilitychange` and `pageshow`, including frozen and
+back-forward-cached pages; clear stale UI and polling rather than adopting another
+player's private data. A tab receiving no signal may show stale UI until refresh,
+but the revoked credential cannot authorize a new server request. Offline failure
+and already-authorized requests are explicit exceptions. Device counts count browser
+sign-ins, not physical devices: correct that wording in Delete profile while preserving
+its actual credential count (old unused credentials are not bulk removed).
+
+Log out does not cancel an already sent action or deletion, resign, delete anything,
+or add verified authentication. If a deletion was unanswered, show a **generic,
+identity-free warning on the signed-out entry screen** that it may still complete
+and can no longer be confirmed by this browser. Keep only the existing generic flag,
+not the credential/email/player ID. It survives reload until explicitly dismissed or
+entry into a new session; remove it before showing the next player's private screens.
+Explain this loss of recovery before completing logout when such a request exists;
+no 'Keep my profile' or 'nothing was deleted' claim. #174 tests these exact boundaries.
+Email entry still opens a player without ownership verification; revocation does not
+turn it into verified account access. Global logout/account management stays deferred.
 
 ## Rules and privacy gate (#175)
 
@@ -96,15 +137,34 @@ Yatzy rankings and without a general plugin framework.
 Before #176, deliver a reviewed decision document and executable rules/record proof:
 
 - Stored type/schema, language, two seats, setup/playing/finished states, full ordered
-  secret/guess/resign record, replay and win/draw/forfeit outcomes. Deterministic rules
+  secret/guess/leave/resign record, replay and no-result/win/draw/forfeit outcomes. Deterministic rules
   separate from auth, storage and presentation. Preserve prior games byte-for-byte.
 - Caller-specific projections for detail, list, history, action success/error/stale
-  revision/duplicate, challenge started replies, rematch and profile impact. Persisted
+  revision/duplicate, challenge started replies, rematch and profile impact. Explicitly
+  cover `revision`, `updatedAt`, `moveCount`, list ordering and pagination/cap inputs:
+  no exposed shared-row counter/time/order change on an opponent's guess. Expose
+  caller-specific progress and only the agreed broad phase signals. Persisted
   payload must never be sent as a client view. The browser never gets the hidden target
   to compute clues; the server evaluates each guess.
 - Atomic revision-based writes with independent eligibility, canonical retry intent
-  and request IDs. Define simultaneous secret locks/guesses and conflicts: no lost
-  writes, double attempts, unintended resubmission or cross-player data leak.
+  and request IDs. Keep the internal shared row revision/lock for serialization,
+  but use caller progress plus relevant phase for action preconditions. The other
+  player's ordinary guess must neither reject mine as stale nor reveal a shared
+  revision in its answer. Terminal/phase changes still refuse invalid actions;
+  never automatically resend a refused guess as a new intent. Define simultaneous
+  secret locks/guesses and conflicts: no lost writes, double attempts, unintended
+  resubmission or cross-player data leak.
+- Inventory every persisted word/guess, including `game_actions.kind/move` and retry
+  intent. Prefer one canonical stored copy with references for deduplication; any
+  readable duplicate needs explicit contract review, access/deletion coverage and
+  rationale. Do not widen action notation checks casually or let Norwegian letters
+  pass one path but fail another.
+- Inventory all family branches, not just `turn/apply/view`: player shape, creation,
+  invitations, history, rematch, cancel, resignation, profile impact and execution,
+  challenge seating/options/acceptance and retry comparisons (today mode-only).
+  List each branch's duel behavior and every widened database constraint: game type,
+  seats, result/termination, action kind/notation. Additive means replacing constraints
+  with compatible wider checks, not rewriting old records.
 - New-type opt-in, options/retry comparison, existing challenge/cutover compatibility,
   result representation separate from chess tallies and Yatzy standings. Resign,
   profile deletion, anonymous names, finished deletion, rematch, source-game deletion,
@@ -112,6 +172,22 @@ Before #176, deliver a reviewed decision document and executable rules/record pr
 - Additive migration proposal/rehearsal and a concrete rollback floor. Old function
   on new schema with new records must be exercised. Keep today's legacy v0.6.0 checks;
   add v0.8.0 compatibility coverage for this release rather than relabelling the old tests.
+  **#176 owns the tooling extension:** explicit separate release/commit inputs and
+  cache/build isolation for v0.6.0 and v0.8.0, respecting each lockfile/dependencies
+  rather than weakening the existing lockfile check. Avoid dependency changes unless
+  needed. Exercise both real released builds.
+- The supported rollback floor once duels exist is the first reviewed duel-aware
+  backend, identified by commit in #176. Rehearse `4317032` as a limited old function:
+  it omits duels and refuses profile deletion for a player in an unfinished unknown
+  type. It is **not a fully supported rollback**. Keep the compatible schema in place;
+  do not promise that reloading an old rolled-back server fixes that limitation.
+- For v0.8.0 clients on the new backend, #176 filters unsupported-type notices (keeps
+  them for a supporting client, not deletes them). A profile deletion that would
+  act on an unfinished duel must safely refuse with the compatible update-required
+  answer before confirmation/execution; never hide an effect and perform it anyway.
+  Prove the actual old UI response, no raw type IDs or secret data, and no partial
+  deletion. Opponent listings still include people met in duels, using only metadata
+  the old client understands. Any incompatible shape needs a reviewed capability gate.
 - Focused 320px/desktop layouts for secret confirmation, guesses, Norwegian keyboard
   and final boards. Clues have text/symbol/accessible equivalents beyond colour.
 
@@ -142,7 +218,10 @@ games remain safe and are tested. Owner deployment precedes enabling the new sit
 
 ## Delivery and qualification
 
-1. #174 is expected site-only: merge publishes Log out; no backend deploy needed.
+1. #174 includes the narrow revocation endpoint, capability and UI. Merge publishes
+   a site that withholds the new Log out action until supported. Owner backs up and
+   deploys/verifies the backend before enabling it through the capability; record
+   actual commits. Preserve compatibility for an old site and other credentials.
 2. #175 proves the contract; no playable type enabled yet.
 3. #176 merges backend/migration code with the family still unavailable in the site.
    Owner runs `make deploy-backend` (backup, migration, function), then `make prod-status`
@@ -154,7 +233,7 @@ games remain safe and are tested. Owner deployment precedes enabling the new sit
    package/lockfile and dated release notes only there. Owner accepts/merges and runs
    `make release`. A reviewed follow-up records the tag/release and actual live commits.
 
-Rules need boundary/duplicate-letter/Unicode/draw/forfeit tests. Real API tests cover
+Rules need boundary/duplicate-letter/Unicode/no-result/draw/forfeit tests. Real API tests cover
 serialized privacy on every path and deterministic concurrency orderings. Browser
 journeys cover independent play, lock/guess retry, reload, session switch and final
 boards at desktop and phone sizes. Keep existing game tests and truthful failure
@@ -163,10 +242,20 @@ Any rollback must use the boundary proved in #175/#176; a backup does not get
 restored as an incidental test or code fix. No production-writing tests without
 owner authorization. Do not close milestones automatically.
 
+## Plan review incorporated
+
+Claude reviewed PR #179 at `4384f7a` against `main@540171c` in
+[this comment](https://github.com/Aha43/FriendlyGames/pull/179#issuecomment-7870353605).
+The owner chose current-browser credential revocation and no result when leaving
+before both words lock. This revision assigns the metadata/precondition, storage,
+family-branch, rollback, old-client and multi-release tooling work explicitly to
+#175/#176, and cross-tab/deletion-warning work to #174. Claude re-reviews the revised
+plan before the owner decides its merge; no implementation is started by this update.
+
 ## Outside this sprint
 
 Dictionary checks, setter-and-guesser, local word play, hints, hard mode, daily words,
 clocks, public matchmaking, ratings, tournaments, verified authentication, account
-lists, global logout/revocation, Maxi Yatzy and player voice. The earlier provisional
+lists, global logout, Maxi Yatzy and player voice. The earlier provisional
 0.9.0 Maxi Yatzy idea is superseded by this owner-selected release; other future ideas
 have no promised version here. #11, #116 and the other backlog remain untouched.
