@@ -1,7 +1,8 @@
 # Sprint 11 — Less scrolling, easier play
 
-[v0.8.0](https://github.com/Aha43/FriendlyGames/milestone/12), prepared for release on
-2026-12-19 (see the integrated result at the end). Planned
+[v0.8.0](https://github.com/Aha43/FriendlyGames/milestone/12), **released on 2026-12-19**
+(tag `v0.8.0` at `efe16b7`; see the integrated result and the release record at the end).
+Planned
 2026-12-14 under #154. The owner accepted this scope: reduce long pages and repeated
 scrolling, keep current actions prominent, and allow more game families without a tab
 for every game. Claude reviews this planning PR; the owner approves its merge.
@@ -205,7 +206,8 @@ each are in the [specification](design/sprint-11/README.md).
 reads "v0.7.0 · Build 905ca2e"; `/health` reports backend `4317032`, ok, pooled;
 `/contract` reports level 3 with challenges, Yatzy resignation and profile deletion, and
 `legacyStarts: "refused"`. `905ca2e` is `main` and the commit this release is prepared
-from. The footer shows v0.8.0 once the release PR is merged and built.
+from. The footer shows v0.8.0 once the release PR is merged and built (it did: see Released
+below).
 
 **Site only.** `git diff 4317032..905ca2e -- supabase` is empty: the function, the shared
 rules it is built from and the migrations are the ones deployed for v0.7.0. Nothing in the sprint
@@ -309,6 +311,31 @@ The known limitations of the release are in the [changelog](../CHANGELOG.md). In
 view and does not close it; no screen reader or other assistive technology was tried, and
 nothing here is an accessibility certification; browser tests are Chromium only.
 
-**Not done by this preparation:** no tag, no GitHub release, no deploy, no cutover, no
-milestone closed. The owner accepts and merges, runs `make release`, and the publication is
-recorded in a reviewed follow-up. #11 and #116 stay open.
+**Not done by the preparation (#171):** no tag, no GitHub release, no deploy, no cutover, no
+milestone closed. Those were the owner's; what he did is recorded next.
+
+## Released (2026-12-19)
+
+- **Review and acceptance.** Codex reviewed PR #171 at `4d2e6ed` and asked for two
+  corrections to the record, which are in `89104ef`. The owner reported his phone trial
+  (above) and merged #171 from his GitHub account at 12:44 UTC as `efe16b7`, identical in
+  content to `89104ef`.
+- **Tag and release.** Annotated tag `v0.8.0` → `efe16b7`, tagged by the owner at 12:45 UTC
+  with the message "v0.8.0 — Less scrolling, easier play". The
+  [GitHub release](https://github.com/Aha43/FriendlyGames/releases/tag/v0.8.0) of the same
+  name was published from his account at 12:45 UTC with `make release`: not a draft, not a
+  prerelease, the latest release, its notes equal to the v0.8.0 section of the changelog.
+- **Site.** Workers Builds published `efe16b7` (success 12:46 UTC). Read at 12:49 UTC,
+  changing nothing: footer "v0.8.0 · Build efe16b7".
+- **Backend.** Unchanged and not deployed: `/health` reports `4317032`, ok, pooled;
+  `/contract` level 3 with `legacyStarts: "refused"`. Nothing under `supabase/` differs
+  between `4317032` and `efe16b7`.
+- **CI on the released commit.** `main@efe16b7` passed on real Supabase at the first attempt,
+  [run 50488933559](https://github.com/Aha43/FriendlyGames/actions/runs/50488933559): 763
+  unit tests; backend 292 and migration rehearsal 22; browser journeys 148 (Chromium, desktop
+  and phone), none flaky; the v0.6.0 site 4; no unexpected backend error. The run finished
+  at 12:54 UTC, after the tag and the release; before them stood the passing run on the
+  reviewed head `89104ef` ([50476046988](https://github.com/Aha43/FriendlyGames/actions/runs/50476046988)),
+  which has the same content.
+- **Left as they are:** the v0.8.0 milestone and the older ones are open and the owner's to
+  close; #11 and #116 stay open. No next sprint is selected.
