@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useOwnSession } from '../shared/session';
 import { Answer } from '../components/Challenges';
 import { typeLabel } from '../games/registry';
 import { ApiError, gameApi, NetworkError, type ChallengeLinkPreview } from '../shared/gameApi';
@@ -35,19 +36,21 @@ export default function ChallengePage({ identity, token, onIdentity, onIdentityR
   const [declined, setDeclined] = useState(false);
   const open = useRef(false);
   const credential = identity?.credential;
+  // Answers are for the session that asked (#174): see useOwnSession.
+  const mine = useOwnSession(credential);
 
   const load = useCallback(async () => {
     setLoaded({ state: 'loading' });
     try {
       const { challenge } = await gameApi.previewChallengeLink(token, credential);
-      if (open.current) setLoaded({ state: 'ready', challenge });
+      if (open.current && mine()) setLoaded({ state: 'ready', challenge });
     } catch (e) {
-      if (!open.current) return;
+      if (!open.current || !mine()) return;
       if (e instanceof ApiError && e.status === 401) return onIdentityRejected();
       if (e instanceof ApiError && e.code === 'unsupported_game') return setLoaded({ state: 'outdated', message: e.message });
       setLoaded({ state: isMomentary(e) ? 'unreachable' : 'unavailable' });
     }
-  }, [token, credential, onIdentityRejected]);
+  }, [token, credential, onIdentityRejected, mine]);
 
   useEffect(() => {
     open.current = true;
@@ -60,8 +63,9 @@ export default function ChallengePage({ identity, token, onIdentity, onIdentityR
 
   /** What a refused answer means for this page; momentary failures are left to the buttons. */
   function refused(e: unknown, here: () => boolean): never {
-    // The player has left this page: the answer is theirs to find, not to be shown elsewhere.
-    if (!here()) throw e;
+    // The player has left this page, or the browser (#174): the answer is theirs to find, not to
+    // be shown elsewhere or to whoever is here now.
+    if (!here() || !mine()) throw e;
     const startedGame = e instanceof ApiError && e.code === 'challenge_started' ? (e.game?.id ?? e.challenge?.gameId ?? null) : null;
     if (e instanceof ApiError && e.status === 401) onIdentityRejected();
     else if (startedGame) {
@@ -200,7 +204,7 @@ export default function ChallengePage({ identity, token, onIdentity, onIdentityR
                   try {
                     const { game: started } = await gameApi.acceptChallengeLink(identity.credential, token);
                     // Gone elsewhere meanwhile: the game is in their lobby, and they are not pulled back.
-                    if (started && here()) return toGame(started.id);
+                    if (started && here() && mine()) return toGame(started.id);
                   } catch (e) {
                     refused(e, here);
                   }
@@ -208,7 +212,7 @@ export default function ChallengePage({ identity, token, onIdentity, onIdentityR
                 onDecline={async (reason, here) => {
                   try {
                     await gameApi.declineChallengeLink(identity.credential, token, reason);
-                    if (here()) setDeclined(true);
+                    if (here() && mine()) setDeclined(true);
                   } catch (e) {
                     refused(e, here);
                   }

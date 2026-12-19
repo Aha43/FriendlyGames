@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useOwnSession } from '../shared/session';
 import { ApiError, gameApi, NetworkError, type FriendInvitationPreview } from '../shared/gameApi';
 import { setFlash } from '../shared/flash';
 import type { Identity } from '../shared/identity';
@@ -35,18 +36,20 @@ export default function FriendInvitePage({ identity, token, onIdentity, onIdenti
   const sending = useRef(false);
   const open = useRef(false);
   const credential = identity?.credential;
+  // Answers are for the session that asked (#174): see useOwnSession.
+  const mine = useOwnSession(credential);
 
   const load = useCallback(async () => {
     setLoaded({ state: 'loading' });
     try {
       const { invitation } = await gameApi.previewFriendInvitation(token, credential);
-      if (open.current) setLoaded({ state: 'ready', invitation });
+      if (open.current && mine()) setLoaded({ state: 'ready', invitation });
     } catch (e) {
-      if (!open.current) return;
+      if (!open.current || !mine()) return;
       if (e instanceof ApiError && e.status === 401) return onIdentityRejected();
       setLoaded({ state: isMomentary(e) ? 'unreachable' : 'unavailable' });
     }
-  }, [token, credential, onIdentityRejected]);
+  }, [token, credential, onIdentityRejected, mine]);
 
   useEffect(() => {
     open.current = true;
@@ -65,9 +68,11 @@ export default function FriendInvitePage({ identity, token, onIdentity, onIdenti
     try {
       // Safe to repeat: the same player accepting again gets the same connection.
       const { friend } = await gameApi.acceptFriendInvitation(identity.credential, token);
-      if (open.current) setAccepted(friend.displayName);
+      // Accepted for the player who pressed the button. If the browser holds someone else by
+      // now, it is not said to them: the connection is in that first player's friends list.
+      if (open.current && mine()) setAccepted(friend.displayName);
     } catch (e) {
-      if (!open.current) return;
+      if (!open.current || !mine()) return;
       if (e instanceof ApiError && e.status === 401) return onIdentityRejected();
       if (isMomentary(e)) {
         setError('Couldn’t confirm that you’re connected: the game server didn’t answer. Trying again is safe.');

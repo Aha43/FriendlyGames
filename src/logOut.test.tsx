@@ -480,3 +480,187 @@ describe('what is kept for an account is kept for the stored session only', () =
     }
   });
 });
+
+// Found in review of #180: three kinds of answer that were under way when the browser changed
+// hands in another tab. Each is checked with the tab told of the change (it has then shown the
+// new player already) and with the tab told nothing.
+describe('an answer that was under way when the browser changed hands', () => {
+  const TOKEN = 'T'.repeat(43);
+  const told = [
+    ['this tab was told', true],
+    ['this tab was told nothing', false],
+  ] as const;
+  const beritEnters = async (tell: boolean) => {
+    if (tell) await fromAnotherTab(() => store(BERIT));
+    else store(BERIT);
+  };
+  const entered = (who: typeof ARNE, email: string) => ({ player: { id: who.playerId, displayName: who.displayName, email }, deviceCredential: who.credential, created: false });
+
+  describe('an email entry', () => {
+    it.each(told)('answered after another player got in (%s): saves nothing, replaces nobody, and ends the credential nobody will hold', async (_name, tell) => {
+      store(null);
+      const answer = held<ReturnType<typeof entered>>();
+      vi.spyOn(gameApi, 'enterPlayer').mockReturnValue(answer.promise);
+      render(<App />);
+      const user = userEvent.setup();
+      await user.type(await entryPage(), ARNE_EMAIL);
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+      await beritEnters(tell);
+      localStorage.setItem(LINKS, JSON.stringify({ [GAME_ID]: LINK }));
+      const before = stored();
+
+      await act(async () => answer.resolve(entered(ARNE_AGAIN, ARNE_EMAIL)));
+      expect(stored()).toBe(before);
+      expect(JSON.parse(localStorage.getItem(IDENTITY)!)).toEqual(BERIT);
+      expect(stored()).not.toContain(ARNE_AGAIN.credential);
+      expect(gameApi.logOut).toHaveBeenCalledTimes(1);
+      expect(gameApi.logOut).toHaveBeenCalledWith(ARNE_AGAIN.credential);
+      // The tab is, or becomes at its next look, Berit's; never Arne's.
+      await act(async () => window.dispatchEvent(new Event('focus')));
+      expect(await screen.findByRole('button', { name: 'Your details, Berit' })).toBeVisible();
+      expect(screen.queryByRole('button', { name: 'Your details, Arne' })).not.toBeInTheDocument();
+      expect(games).not.toHaveBeenCalledWith(ARNE_AGAIN.credential);
+    });
+
+    it('answered after the same player got in through another tab: that tab’s sign-in stays', async () => {
+      store(null);
+      const answer = held<ReturnType<typeof entered>>();
+      vi.spyOn(gameApi, 'enterPlayer').mockReturnValue(answer.promise);
+      render(<App />);
+      const user = userEvent.setup();
+      await user.type(await entryPage(), ARNE_EMAIL);
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+      store(ARNE);
+      await act(async () => answer.resolve(entered(ARNE_AGAIN, ARNE_EMAIL)));
+      expect(JSON.parse(localStorage.getItem(IDENTITY)!)).toEqual(ARNE);
+      expect(gameApi.logOut).toHaveBeenCalledWith(ARNE_AGAIN.credential);
+    });
+
+    it('on a link page, answered after another player got in: the same', async () => {
+      store(null);
+      window.location.hash = `#/friend/${TOKEN}`;
+      vi.spyOn(gameApi, 'previewFriendInvitation').mockResolvedValue({ invitation: { inviter: { displayName: 'Harald' }, state: 'open' } });
+      const answer = held<ReturnType<typeof entered>>();
+      vi.spyOn(gameApi, 'enterPlayer').mockReturnValue(answer.promise);
+      render(<App />);
+      const user = userEvent.setup();
+      await user.type(await entryPage(), ARNE_EMAIL);
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+      await beritEnters(true);
+      const before = stored();
+      await act(async () => answer.resolve(entered(ARNE_AGAIN, ARNE_EMAIL)));
+      expect(stored()).toBe(before);
+      expect(await screen.findByRole('button', { name: 'Your details, Berit' })).toBeVisible();
+    });
+
+    it('answered in time is entered as before, and ends nothing', async () => {
+      store(null);
+      vi.spyOn(gameApi, 'enterPlayer').mockResolvedValue(entered(ARNE, ARNE_EMAIL));
+      render(<App />);
+      const user = userEvent.setup();
+      await user.type(await entryPage(), ARNE_EMAIL);
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+      expect(await screen.findByRole('button', { name: 'Your details, Arne' })).toBeVisible();
+      expect(JSON.parse(localStorage.getItem(IDENTITY)!)).toEqual(ARNE);
+      expect(gameApi.logOut).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a friend link', () => {
+    it.each(told)('accepted by the player who has left (%s): the next player is not told they are connected', async (_name, tell) => {
+      window.location.hash = `#/friend/${TOKEN}`;
+      const preview = vi.spyOn(gameApi, 'previewFriendInvitation').mockResolvedValue({ invitation: { inviter: { displayName: 'Harald' }, state: 'open' } });
+      const answer = held<{ friend: { id: string; displayName: string }; duplicate: boolean }>();
+      const accept = vi.spyOn(gameApi, 'acceptFriendInvitation').mockReturnValue(answer.promise);
+      render(<App />);
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Accept and connect with Harald' }));
+      expect(accept).toHaveBeenCalledWith(ARNE.credential, TOKEN);
+      await beritEnters(tell);
+
+      await act(async () => answer.resolve({ friend: { id: 'p-harald', displayName: 'Harald' }, duplicate: false }));
+      expect(document.body).not.toHaveTextContent('You and Harald are connected');
+      expect(document.body).not.toHaveTextContent('are now friends');
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      if (tell) {
+        // The page started over for Berit: her own look at the link, and her own choice to make.
+        expect(await screen.findByRole('button', { name: 'Your details, Berit' })).toBeVisible();
+        expect(preview).toHaveBeenLastCalledWith(TOKEN, BERIT.credential);
+        expect(await screen.findByRole('button', { name: 'Accept and connect with Harald' })).toBeEnabled();
+      }
+      expect(accept).toHaveBeenCalledTimes(1);
+    });
+
+    it('a refusal for the player who has left changes nothing for the next', async () => {
+      window.location.hash = `#/friend/${TOKEN}`;
+      vi.spyOn(gameApi, 'previewFriendInvitation').mockResolvedValue({ invitation: { inviter: { displayName: 'Harald' }, state: 'open' } });
+      const answer = held<never>();
+      vi.spyOn(gameApi, 'acceptFriendInvitation').mockReturnValue(answer.promise);
+      render(<App />);
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Accept and connect with Harald' }));
+      await beritEnters(false);
+      const before = stored();
+      await act(async () => answer.reject(new ApiError(401, 'unauthenticated', 'A valid device credential is required.')));
+      expect(stored()).toBe(before);
+      expect(screen.queryByRole('heading', { name: 'We don’t recognise this browser any more' })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('a challenge link', () => {
+    const look = () =>
+      vi.spyOn(gameApi, 'previewChallengeLink').mockResolvedValue({ challenge: { host: { displayName: 'Harald' }, type: 'chess', state: 'open' } } as Awaited<ReturnType<typeof gameApi.previewChallengeLink>>);
+
+    it.each(told)('accepted by the player who has left (%s): the next player is not taken to that game', async (_name, tell) => {
+      window.location.hash = `#/challenge/${TOKEN}`;
+      const preview = look();
+      const answer = held<Awaited<ReturnType<typeof gameApi.acceptChallengeLink>>>();
+      vi.spyOn(gameApi, 'acceptChallengeLink').mockReturnValue(answer.promise);
+      const opened = vi.spyOn(gameApi, 'getGame').mockReturnValue(new Promise(() => {}));
+      render(<App />);
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Accept' }));
+      await beritEnters(tell);
+
+      await act(async () => answer.resolve({ challenge: { id: 'c1', state: 'started', gameId: GAME_ID }, game: { id: GAME_ID } } as never));
+      expect(window.location.hash).toBe(`#/challenge/${TOKEN}`);
+      expect(opened).not.toHaveBeenCalled();
+      if (tell) {
+        expect(await screen.findByRole('button', { name: 'Your details, Berit' })).toBeVisible();
+        expect(await screen.findByText('You’re answering as Berit.')).toBeVisible();
+        expect(preview).toHaveBeenLastCalledWith(TOKEN, BERIT.credential);
+      }
+    });
+
+    it.each(told)('declined by the player who has left (%s): the next player is not told they declined', async (_name, tell) => {
+      window.location.hash = `#/challenge/${TOKEN}`;
+      look();
+      const answer = held<Awaited<ReturnType<typeof gameApi.declineChallengeLink>>>();
+      vi.spyOn(gameApi, 'declineChallengeLink').mockReturnValue(answer.promise);
+      render(<App />);
+      const user = userEvent.setup();
+      await user.click(await screen.findByRole('button', { name: 'Decline…' }));
+      await user.click(screen.getByRole('radio', { name: 'No time right now, let’s play later' }));
+      await user.click(screen.getByRole('button', { name: 'Decline' }));
+      await beritEnters(tell);
+
+      await act(async () => answer.resolve({ challenge: { id: 'c1', state: 'declined' } } as never));
+      expect(screen.queryByRole('heading', { name: 'You declined Harald’s challenge' })).not.toBeInTheDocument();
+      expect(document.body).not.toHaveTextContent('Harald has been told');
+    });
+  });
+
+  describe('a game invitation link', () => {
+    it.each(told)('joined by the player who has left (%s): the next player is not taken to that game', async (_name, tell) => {
+      window.location.hash = `#/join/${TOKEN}`;
+      const answer = held<Awaited<ReturnType<typeof gameApi.redeemInvitation>>>();
+      vi.spyOn(gameApi, 'redeemInvitation').mockReturnValue(answer.promise);
+      const opened = vi.spyOn(gameApi, 'getGame').mockReturnValue(new Promise(() => {}));
+      render(<App />);
+      await screen.findByRole('heading', { name: 'Joining the game…' });
+      await beritEnters(tell);
+      await act(async () => answer.resolve({ game: { id: GAME_ID } } as never));
+      expect(window.location.hash).not.toContain(GAME_ID);
+      expect(opened).not.toHaveBeenCalled();
+      // Told, the tab has left the join address, which was the first player's to use.
+      if (tell) expect(window.location.hash).toBe('#/');
+    });
+  });
+});

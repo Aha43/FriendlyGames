@@ -331,6 +331,9 @@ export default function App() {
   // A new session starts: whatever was still being said about the last one is over before any of
   // this player's own pages are shown.
   const enter = (entered: Identity) => {
+    // Only the session the browser holds is entered. An entry that is not the stored one came
+    // late, after someone else got in: the tab shows them, and nothing is said or cleared.
+    if (!storedIs(entered.credential)) return void inStep();
     dismissFarewell();
     dismissLogout();
     forgetPrivateViews();
@@ -372,10 +375,10 @@ export default function App() {
     );
   } else if (route.page === 'friend') {
     // Shown before any player exists too: the holder of the link first sees who invites them.
-    content = <FriendInvitePage key={route.token} identity={identity} token={route.token} onIdentity={enter} onIdentityRejected={onIdentityRejected} />;
+    content = <FriendInvitePage key={`${route.token}:${identity?.credential ?? ''}`} identity={identity} token={route.token} onIdentity={enter} onIdentityRejected={onIdentityRejected} />;
   } else if (route.page === 'challenge') {
     // Also before any player exists: its holder first sees who challenges them, and to what.
-    content = <ChallengePage key={route.token} identity={identity} token={route.token} onIdentity={enter} onIdentityRejected={onIdentityRejected} />;
+    content = <ChallengePage key={`${route.token}:${identity?.credential ?? ''}`} identity={identity} token={route.token} onIdentity={enter} onIdentityRejected={onIdentityRejected} />;
   } else if (logout === 'leaving') {
     content = (
       <div className="page">
