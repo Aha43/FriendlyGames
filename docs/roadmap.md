@@ -20,6 +20,7 @@ One issue still means one branch and one focused PR.
 | [v0.6.0 — Invite friends before choosing a game](https://github.com/Aha43/FriendlyGames/milestone/10) | Connect friends, open on Your games, show player details and pending recipient emails. | Released through owner-run `make release`; [Sprint 9](sprint-09.md), tag `v0.6.0` at `b145194`, and actual deployments recorded separately. #116 stays open. |
 | [v0.7.0 — Joining and leaving the table](https://github.com/Aha43/FriendlyGames/milestone/11) | Explicit challenges, multiplayer resignation, profile deletion with anonymous history, visible version and four seasons. | Released through owner-run `make release`; [Sprint 10](sprint-10.md), tag `v0.7.0` at `9431c19`, and actual deployments recorded separately. The owner cut over to challenges only on 2026-12-14 at 12:00:16 UTC. #116 stays open. |
 | [v0.8.0 — Less scrolling, easier play](https://github.com/Aha43/FriendlyGames/milestone/12) | Shorter Your games, focused starts and board/dice-first layouts accommodating future game families. | Released 2026-12-19 through owner-run `make release`; [Sprint 11](sprint-11.md), tag `v0.8.0` at `efe16b7`, site only on backend `4317032`; actual deployments recorded [separately](deployment.md). |
+| [v0.9.0 — Word duel with friends](https://github.com/Aha43/FriendlyGames/milestone/13) | Head-to-head five-letter guessing in Norwegian and English, without dictionaries, plus Log out of this browser. | Proposed [Sprint 12](sprint-12.md) (#173–#178): Claude plan review, owner merge, Log out, rules/private-record contract gate, backend deployed before frontend, release qualification. |
 
 `package.json` is the source version; read it rather than maintaining a second
 current-version value here. It is not proof of a tag/release or first-game acceptance. Actual
@@ -35,10 +36,12 @@ the convention from Sprint 3 onwards; historical sprint documents stay intact.
 
 The owner’s [roadmap input](https://docs.google.com/document/d/1EY5PiGce92GbPpZTKTVEjOOvbr0DDptL3BRUWvtxJcM/edit)
 names 1.0.0 as the friends-and-family readiness destination. After Sprint 10,
-the owner selected the shorter-page UI as 0.8.0 (Sprint 11). Chess colour/rematch
-choices are deferred to an unassigned later release. Other provisional ideas remain Maxi
-Yatzy (0.9.0), player voice (0.10.0) and a two-player word game (0.11.0). These are discussion inputs,
-not permission to implement. Plan and accept each release separately.
+the owner selected the shorter-page UI as 0.8.0 (Sprint 11). The owner then selected
+Word duel and Log out as 0.9.0 (Sprint 12),
+superseding the provisional order of later releases. Chess colour/rematch choices,
+Maxi Yatzy and player voice are deferred without promised versions. Setter-and-guesser
+and dictionary checking are later word-game variants/improvements, not part of this
+sprint. Plan and accept each release separately.
 
 ## Planning rules
 

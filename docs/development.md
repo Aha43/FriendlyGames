@@ -1,8 +1,11 @@
 # Development workflow
 
-The [roadmap](roadmap.md) names version destinations. No next sprint is
-selected; the owner chooses it and Codex plans it. [Sprint 11](sprint-11.md)
-records released v0.8.0 — Less scrolling, easier play. Sprint 10 records released v0.7.0
+The [roadmap](roadmap.md) names version destinations. The proposed next route is
+[Sprint 12](sprint-12.md), v0.9.0 — Word duel with friends and Log out. Claude
+reviews the plan and the owner approves its merge before implementation; the
+rules/private-record proof is a further gate before backend work.
+[Sprint 11](sprint-11.md) records released v0.8.0 — Less scrolling, easier play.
+Sprint 10 records released v0.7.0
 and its completed challenge cutover of 2026-12-14. Sprint 9
 records the released v0.6.0. Sprint 5 records the [deployed chess-family boundary](game-types.md),
 Sprint 6 records the previous-opponent picker, and Sprint 7 records Yatzy.
