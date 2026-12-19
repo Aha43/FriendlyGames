@@ -99,6 +99,10 @@ else: `200 { loggedOut: true }`.
   credential is that one, the copy is replaced in the same transaction by 32 random bytes that
   are the hash of nothing, as a deleted profile's is. Another credential's copy is never
   touched. No migration.
+- The transaction locks the player's row for update before anything else, on a connection
+  without the usual caller guard (which takes a shared lock first): two log-outs of the first
+  credential sent together would otherwise wait on each other. It refuses a deleted profile
+  itself. Several log-outs at once, beside the player's other requests, all get an answer.
 - The player, their games, challenges and friends, and their other browsers' credentials are
   unchanged. Nothing is resigned or deleted.
 - A request that was already authenticated may still finish. The next request with the
