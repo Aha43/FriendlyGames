@@ -241,8 +241,8 @@ tables, which the before-account had two of.
 - **Roll and score, Free on a phone:** with the lower rows of the card on screen (scrolled
   735 px) the pinned bar carries the five dice with Keep, Throw and Score; nothing is
   scrolled back to. Nine card rows are readable above the bar at 640 px with four players
-  and the small dice showing. The layouts said eleven; that figure was without the dice in
-  the bar.
+  and the small dice showing. The accepted prototype specified eleven readable rows with
+  the small dice showing: nine against eleven is a measured difference from the layout.
 - **Chess on a phone:** status, both plates and the whole board are on the first screen.
 
 ### What the checks cover
@@ -289,7 +289,8 @@ After #159 (`a9b7ff9`) and after #160 (`905ca2e`) the backend job failed with th
 runtime crash and passed unchanged on the second attempt. On pull request #170 one browser
 journey (`yatzy-resignation.spec.ts:50`) timed out once and passed on repeat; its cause was
 not established, and the helper it used was since made to wait for the section it opens.
-The runtime crashes are the #116 pattern; #116 stays open.
+The bus errors are tracked under #116 and their cause is not established; they have not
+been shown to share the retired-worker cause recorded there. #116 stays open.
 
 ### Owner's trials
 

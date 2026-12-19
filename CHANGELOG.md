@@ -96,7 +96,8 @@ one v0.7.0 runs on, with no migration, deploy or cutover.
 - A notice about a declined challenge is one line only when the name fits; a very long name
   wraps and pushes the lists down.
 - On a phone in Free order the pinned bar covers part of the card: with four players and the
-  small dice showing, about nine rows are readable above it on a 640 px tall screen.
+  small dice showing, nine rows are readable above it on a 640 px tall screen, where the
+  accepted layout specified eleven.
 - Accessibility was checked by keyboard and by reading roles and names in Chromium. It was
   not tried with a screen reader, switch, voice control or magnifier, and contrast was not
   measured. This release claims no accessibility certification. Still smaller than 44 px: a
@@ -107,10 +108,11 @@ one v0.7.0 runs on, with no migration, deploy or cutover.
   run in Chromium only.
 - Everything listed for v0.7.0 about identity, deletion, notices, seasons, friend links and
   the footer version still holds. The challenge cutover it mentions was made on 2026-12-14.
-- In CI the local backend still fails now and then without a fault in the code (#116): two
-  backend jobs on `main` in this sprint died with the runtime's "Bus error (core dumped)" and
-  passed unchanged when repeated, and one browser journey needed a repeat on a pull request.
-  Nothing like it has been observed on the live site; #116 stays open.
+- In CI the local backend still fails now and then, with a cause that is not established
+  (tracked under #116): two backend jobs on `main` in this sprint died with the runtime's
+  "Bus error (core dumped)" and passed unchanged when repeated, and one browser journey needed
+  a repeat on a pull request. Nothing like it has been observed on the live site; #116 stays
+  open.
 
 ## v0.7.0 — Joining and leaving the table (2026-12-13)
 
