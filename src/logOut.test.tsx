@@ -663,4 +663,68 @@ describe('an answer that was under way when the browser changed hands', () => {
       if (tell) expect(window.location.hash).toBe('#/');
     });
   });
+
+  // The same player, logged out and entered again in another tab: a new session with a new
+  // credential. What the earlier session asked for is still not this one's to be shown.
+  describe('when it is the same player who came back with a new credential', () => {
+    const arneReturns = async (tell: boolean) => {
+      if (tell) await fromAnotherTab(() => store(ARNE_AGAIN));
+      else store(ARNE_AGAIN);
+    };
+
+    it.each(told)('a friend link accepted by the earlier session (%s) is not confirmed in the new one, which looks at the link itself', async (_name, tell) => {
+      window.location.hash = `#/friend/${TOKEN}`;
+      const preview = vi.spyOn(gameApi, 'previewFriendInvitation').mockResolvedValue({ invitation: { inviter: { displayName: 'Harald' }, state: 'open' } });
+      const answer = held<{ friend: { id: string; displayName: string }; duplicate: boolean }>();
+      const accept = vi.spyOn(gameApi, 'acceptFriendInvitation').mockReturnValue(answer.promise);
+      render(<App />);
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Accept and connect with Harald' }));
+      await arneReturns(tell);
+      const before = stored();
+
+      await act(async () => answer.resolve({ friend: { id: 'p-harald', displayName: 'Harald' }, duplicate: false }));
+      expect(document.body).not.toHaveTextContent('You and Harald are connected');
+      expect(stored()).toBe(before);
+      expect(accept).toHaveBeenCalledTimes(1);
+      if (tell) {
+        await waitFor(() => expect(preview).toHaveBeenLastCalledWith(TOKEN, ARNE_AGAIN.credential));
+        // Started over: not "accepting", not "accepted"; the button is this session's to press.
+        expect(await screen.findByRole('button', { name: 'Accept and connect with Harald' })).toBeEnabled();
+      }
+    });
+
+    it.each(told)('a challenge link accepted by the earlier session (%s) does not take the new one to the game', async (_name, tell) => {
+      window.location.hash = `#/challenge/${TOKEN}`;
+      const preview = vi.spyOn(gameApi, 'previewChallengeLink').mockResolvedValue({ challenge: { host: { displayName: 'Harald' }, type: 'chess', state: 'open' } } as Awaited<ReturnType<typeof gameApi.previewChallengeLink>>);
+      const answer = held<Awaited<ReturnType<typeof gameApi.acceptChallengeLink>>>();
+      vi.spyOn(gameApi, 'acceptChallengeLink').mockReturnValue(answer.promise);
+      const opened = vi.spyOn(gameApi, 'getGame').mockReturnValue(new Promise(() => {}));
+      render(<App />);
+      await userEvent.setup().click(await screen.findByRole('button', { name: 'Accept' }));
+      await arneReturns(tell);
+
+      await act(async () => answer.resolve({ challenge: { id: 'c1', state: 'started', gameId: GAME_ID }, game: { id: GAME_ID } } as never));
+      expect(window.location.hash).toBe(`#/challenge/${TOKEN}`);
+      expect(opened).not.toHaveBeenCalled();
+      if (tell) await waitFor(() => expect(preview).toHaveBeenLastCalledWith(TOKEN, ARNE_AGAIN.credential));
+    });
+
+    it.each(told)('an email entry answered late (%s) does not replace the session that is already here', async (_name, tell) => {
+      store(null);
+      const answer = held<ReturnType<typeof entered>>();
+      vi.spyOn(gameApi, 'enterPlayer').mockReturnValue(answer.promise);
+      render(<App />);
+      const user = userEvent.setup();
+      await user.type(await entryPage(), ARNE_EMAIL);
+      await user.click(screen.getByRole('button', { name: 'Continue' }));
+      await arneReturns(tell);
+      const before = stored();
+      const LATE = { ...ARNE, credential: 'Y'.repeat(43) };
+      await act(async () => answer.resolve(entered(LATE, ARNE_EMAIL)));
+      expect(stored()).toBe(before);
+      expect(JSON.parse(localStorage.getItem(IDENTITY)!).credential).toBe(ARNE_AGAIN.credential);
+      expect(gameApi.logOut).toHaveBeenCalledWith(LATE.credential);
+      expect(games).not.toHaveBeenCalledWith(LATE.credential);
+    });
+  });
 });
