@@ -1,10 +1,10 @@
 // Going from page to page (#160): where focus goes and what the page is called. The views
 // inside a page (tabs, Start a game, the sections of a table) are not pages and move nothing.
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
-import { gameApi } from './shared/gameApi';
+import { ApiError, gameApi } from './shared/gameApi';
 
 const CREDENTIAL = 'C'.repeat(43);
 
@@ -80,5 +80,39 @@ describe('going to another page', () => {
     // The switch is the first thing in the page, so the next Tab is back on it.
     await userEvent.setup().tab();
     expect(screen.getByRole('link', { name: 'Chess' })).toHaveFocus();
+  });
+
+  it.each([
+    ['friend', 'previewFriendInvitation'],
+    ['challenge', 'previewChallengeLink'],
+  ] as const)('one %s link after another is another page: its content takes focus, and no token reaches the title', async (page, preview) => {
+    const A = 'A'.repeat(43);
+    const B = 'B'.repeat(43);
+    vi.spyOn(gameApi, preview).mockRejectedValue(new ApiError(404, 'not_found', 'gone'));
+    window.location.hash = `#/${page}/${A}`;
+    render(<App />);
+    const main = screen.getByRole('main');
+    const link = await within(main).findByRole('link', { name: 'Your games' });
+    link.focus();
+    await go(`#/${page}/${B}`);
+    await waitFor(() => expect(main).toHaveFocus());
+    expect(document.title).not.toContain(A);
+    expect(document.title).not.toContain(B);
+    expect(gameApi[preview]).toHaveBeenLastCalledWith(B, CREDENTIAL);
+  });
+
+  it('one game invitation link after another is another page too', async () => {
+    const A = 'A'.repeat(43);
+    const B = 'B'.repeat(43);
+    vi.spyOn(gameApi, 'redeemInvitation').mockReturnValue(new Promise(() => {}));
+    window.location.hash = `#/join/${A}`;
+    render(<App />);
+    const main = screen.getByRole('main');
+    // Nothing to press while it is joining: focus is put in the page by hand, as a reader's cursor would be.
+    main.focus();
+    (document.activeElement as HTMLElement).blur();
+    await go(`#/join/${B}`);
+    await waitFor(() => expect(main).toHaveFocus());
+    expect(document.title).toBe('Invitation · FriendlyGames');
   });
 });

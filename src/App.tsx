@@ -50,9 +50,18 @@ const PAGE_TITLES: Record<Route['page'], string> = {
 export default function App() {
   const route = useRoute();
   const main = useRef<HTMLElement>(null);
-  // Which page this is, for noticing that it changed. A table is its game, and each one-device
-  // board is its own page: switching boards replaces the page, and the link that was pressed with it.
-  const place = route.page === 'game' ? `game:${route.gameId}` : route.page === 'local' ? `local:${route.type}` : route.page;
+  // Which page this is, for noticing that it changed: whatever the content below is keyed by. A
+  // table is its game, an invitation or a challenge is its link, and each one-device board is its
+  // own page, because going from one to another replaces the content and what had focus in it.
+  // It is compared and never shown: a link's token stays out of the title and everything else.
+  const place =
+    route.page === 'game'
+      ? `game:${route.gameId}`
+      : route.page === 'local'
+        ? `local:${route.type}`
+        : route.page === 'home'
+          ? 'home'
+          : `${route.page}:${route.token}`;
   const arrived = useRef(place);
   useEffect(() => {
     document.title = `${PAGE_TITLES[route.page]} · FriendlyGames`;
