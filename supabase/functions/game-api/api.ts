@@ -298,7 +298,8 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
     const player = await authenticate(sql, request);
     // From here on every transaction begins by checking that the caller is still a player.
     sql = guarded(raw, player.id);
-    if (route === 'POST /logout') return json(200, await revokeCredential(sql, player.id, request.headers.get('x-device-credential')!));
+    // On the unguarded connection: it takes its own, stronger lock on the player first.
+    if (route === 'POST /logout') return json(200, await revokeCredential(raw, player.id, request.headers.get('x-device-credential')!));
     if (route === 'GET /profile/deletion') return json(200, { deletion: await previewProfileDeletion(raw, player) });
     if (route === 'GET /me') return json(200, { player: await loadMe(sql, player.id) });
     if (route === 'GET /games') {
@@ -567,6 +568,12 @@ async function revokeCredential(sql: Sql, playerId: string, credential: string) 
   // 32 random bytes: a hash that is the SHA-256 of nothing anyone holds.
   const unmatchable = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
   await sql.begin(async (tx) => {
+    // The player's row is locked for update before anything else, and nothing is locked before
+    // it. Replacing the hash on the row needs that lock; taking a shared one first (as the
+    // caller guard does) and asking for this one later lets two log-outs sent together wait on
+    // each other for ever. Other work of the same player only makes this wait its turn.
+    const [row] = await tx`select deleted_at from players where id = ${playerId} for update`;
+    if (!row || row.deleted_at !== null) throw UNAUTHENTICATED();
     await tx`delete from player_credentials where credential_hash = decode(${hash}, 'hex') and player_id = ${playerId}`;
     await tx`
       update players set credential_hash = decode(${unmatchable}, 'hex')

@@ -101,16 +101,47 @@ describe('logging out', () => {
     expect((await stored(arne)).credentials).toHaveLength(1);
   });
 
-  it('sent twice at the same moment ends that one credential once and nothing else', async () => {
+  // The first browser's credential is the hard case: its copy on the player's row is replaced,
+  // which needs a stronger lock than the one every request of that player starts with. Many
+  // rounds, with the player's other requests under way, so that a wait on each other would show.
+  it.each([
+    ['the first credential', true],
+    ['a later credential', false],
+  ])('sent several times at once for %s, with the player’s other requests under way, ends that one credential and answers every request', async (_name, first) => {
+    for (let round = 0; round < 8; round++) {
+      const arne = await newPlayer('Arne');
+      const other = await secondBrowser(arne);
+      const [leaving, staying] = first ? [arne, other] : [other, arne];
+      const started = Date.now();
+      const answers = await Promise.all([
+        logOut(leaving.credential),
+        me(staying.credential),
+        logOut(leaving.credential),
+        call('GET', '/games', { credential: staying.credential }),
+        logOut(leaving.credential),
+        call('POST', '/friend-invitations', { credential: staying.credential, body: { requestId: crypto.randomUUID() } }),
+        logOut(leaving.credential),
+      ]);
+      expect(Date.now() - started, 'no request waited on another').toBeLessThan(5000);
+      const outs = [answers[0], answers[2], answers[4], answers[6]].map(({ status }) => status);
+      // Each was either let in before the credential went (200) or turned away after (401).
+      expect(outs.every((status) => status === 200 || status === 401), outs.join()).toBe(true);
+      expect(outs).toContain(200);
+      expect([answers[1].status, answers[3].status, answers[5].status]).toEqual([200, 200, 201]);
+      expect((await me(leaving.credential)).status).toBe(401);
+      expect((await me(staying.credential)).status).toBe(200);
+      expect((await stored(arne)).credentials).toEqual([sha256(staying.credential).toString('hex')]);
+    }
+  });
+
+  it('is refused for a deleted profile like any other request, and changes nothing', async () => {
     const arne = await newPlayer('Arne');
     const phone = await secondBrowser(arne);
-    const answers = await Promise.all([logOut(arne.credential), logOut(arne.credential), logOut(arne.credential)]);
-    // Each was either let in before the credential went (200) or turned away after (401).
-    expect(answers.every(({ status }) => status === 200 || status === 401)).toBe(true);
-    expect(answers.some(({ status }) => status === 200)).toBe(true);
-    expect((await me(arne.credential)).status).toBe(401);
-    expect((await me(phone.credential)).status).toBe(200);
-    expect((await stored(arne)).credentials).toEqual([sha256(phone.credential).toString('hex')]);
+    const { deletion } = (await call('GET', '/profile/deletion', { credential: arne.credential })).body;
+    const gone = await call('POST', '/profile/deletion', { credential: arne.credential, body: { requestId: crypto.randomUUID(), email: arne.email, impactToken: deletion.impactToken } });
+    expect(gone.status).toBe(200);
+    expect((await logOut(phone.credential)).status).toBe(401);
+    expect((await stored(arne)).deleted).toBe(true);
   });
 
   it('of the only browser leaves the player with no credential, and the email opens the same player again', async () => {
