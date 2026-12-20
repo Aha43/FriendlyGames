@@ -171,6 +171,8 @@ export interface WordDuelState {
   outcome: Outcome | null;
 }
 
+const RECORD_KEYS = 'language,log,schemaVersion';
+
 export function newRecord(language: Language): WordDuelRecord {
   return { schemaVersion: SCHEMA_VERSION, language, log: [] };
 }
@@ -248,7 +250,10 @@ function step(state: WordDuelState, entry: LogEntry): RuleError | null {
  * would not have accepted at that point. A record that fails is never shown, played or counted.
  */
 export function replay(record: unknown): WordDuelState | { error: RuleError } {
-  if (typeof record !== 'object' || record === null) return invalid('Not a saved Word duel.');
+  if (typeof record !== 'object' || record === null || Array.isArray(record)) return invalid('Not a saved Word duel.');
+  // Exactly these three fields. Anything else is not part of a saved game, and could be a place
+  // for a word to sit where no rule looks: it would outlive the clean-up of a no-result ending.
+  if (Object.keys(record).sort().join() !== RECORD_KEYS) return invalid('A saved Word duel with a field it should not have.');
   const { schemaVersion, language, log } = record as Partial<WordDuelRecord>;
   if (schemaVersion !== SCHEMA_VERSION) return invalid('An unknown version of a saved Word duel.');
   if (!isLanguage(language)) return invalid('A saved Word duel in an unknown language.');
@@ -289,7 +294,8 @@ function accept(record: WordDuelRecord, entry: LogEntry): Applied {
   let log = [...record.log, entry];
   // Leaving before both words are locked takes the words out of the record itself.
   if (entry.type === 'leave') log = log.map((e) => (e.type === 'word' ? { ...e, word: null } : e));
-  return { record: { ...record, log }, state };
+  // Built from the three fields, never copied whole: what is saved is what was validated.
+  return { record: { schemaVersion: SCHEMA_VERSION, language: record.language, log }, state };
 }
 
 /** A word or a guess: whether the seat may make one now is decided first, then the word itself. */

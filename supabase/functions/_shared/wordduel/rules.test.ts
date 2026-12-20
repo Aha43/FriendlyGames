@@ -295,6 +295,36 @@ describe('a game that ends with no result', () => {
     }
   });
 
+  // Found in review of #182: a field the rules do not know must not ride along through the
+  // clean-up. A record with one is refused before anything is replayed or written...
+  it.each([
+    ['in setup, to be left', [['word', 0, 'plant']] as Play[]],
+    ['before any word', [] as Play[]],
+    ['while playing', [['word', 0, 'plant'], ['word', 1, 'crane']] as Play[]],
+  ])('a record with an unknown field %s is refused by every step, and nothing is produced from it', (_name, script) => {
+    const tainted = { ...play('en', script), extraWord: 'PLANT' } as unknown as WordDuelRecord;
+    expect(errorOf(replay(tainted))).toBe('invalid_record');
+    for (const result of [applyLeave(tainted, 1), applyLeave(tainted, 0), applyResign(tainted, 0), applyWord(tainted, 1, 'crane'), applyGuess(tainted, 0, 'crane')]) {
+      expect(errorOf(result)).toBe('invalid_record');
+      expect('record' in result).toBe(false);
+      expect(JSON.stringify(result)).not.toContain('PLANT');
+    }
+  });
+
+  // ...and what a step returns is built from the three known fields alone, whatever it was given.
+  it('every step returns a record of exactly the three fields', () => {
+    let record = newRecord('en');
+    for (const [type, seat, word] of [['word', 0, 'plant'], ['word', 1, 'crane'], ['guess', 0, 'sloth'], ['resign', 1]] as Play[]) {
+      const next = type === 'word' ? applyWord(record, seat, word) : type === 'guess' ? applyGuess(record, seat, word) : applyResign(record, seat);
+      if ('error' in next) throw new Error(next.error.code);
+      record = next.record;
+      expect(Object.keys(record).sort()).toEqual(['language', 'log', 'schemaVersion']);
+    }
+    const left = applyLeave(play('en', [['word', 0, 'plant']]), 1);
+    expect('record' in left && Object.keys(left.record).sort()).toEqual(['language', 'log', 'schemaVersion']);
+    expect(JSON.stringify(left)).not.toContain('PLANT');
+  });
+
   it('is not a draw, a win or a forfeit', () => {
     const outcome = stateOf(play('en', [['word', 0, 'plant'], ['leave', 1]])).outcome!;
     expect(outcome).toEqual({ kind: 'none', by: 1 });
@@ -342,6 +372,10 @@ describe('a saved record', () => {
     ['no language', { schemaVersion: 1, log: [] }],
     ['no history', { schemaVersion: 1, language: 'en' }],
     ['a history that is not a list', { schemaVersion: 1, language: 'en', log: {} }],
+    ['an extra field beside the three', { ...good(), extraWord: 'PLANT' }],
+    ['an extra field that is empty', { ...good(), note: null }],
+    ['a second history under another name', { ...good(), history: good().log }],
+    ['an extra field in a game with no result', { schemaVersion: 1, language: 'en', log: [{ type: 'word', seat: 0, word: null }, { type: 'leave', seat: 1 }], kept: 'PLANT' }],
     ['an entry that is not one', withLog([null])],
     ['an entry of an unknown kind', withLog([{ type: 'peek', seat: 0 }])],
     ['a third seat', withLog([{ type: 'word', seat: 2, word: 'PLANT' }])],
