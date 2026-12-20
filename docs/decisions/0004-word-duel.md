@@ -1,10 +1,10 @@
 # 0004 — Word duel: rules, the private saved game and its contract
 
-**Status: proposal for Codex's contract review (#175).** The rules module and its tests are
-built and proved. Everything about storage, the API and the adapter is a proposal: no game
-can be selected, no endpoint exists, and the schema is untouched. #176 implements what this
-review accepts. Product tradeoffs are listed for the owner in
-[Decisions for review](#decisions-for-review).
+**Status: contract for #176, after review (#175).** The rules module and its tests are built
+and proved. Storage, the API and the adapter are a contract not yet implemented: no game can
+be selected, no endpoint exists, and the schema is untouched. Codex accepted the six
+technical choices and the owner confirmed the five product ones on 2026-12-20; both are
+recorded under [Decisions](#decisions).
 
 ## Decision in one paragraph
 
@@ -23,7 +23,7 @@ game with no result and removes the words from the record in the same write.
 ## Rules module (proved)
 
 `supabase/functions/_shared/wordduel/rules.ts`: no dependency, no randomness, no clock, no
-dictionary. 237 unit tests (`rules.test.ts`), and the fixture tables (`fixtures.ts`) are run
+dictionary. 245 unit tests (`rules.test.ts`), and the fixture tables (`fixtures.ts`) are run
 again inside the Edge runtime in CI (`supabase/functions/wordduel-proof`, local and CI only,
 never deployed; `tests/backend/wordduel-runtime.test.ts`).
 
@@ -87,9 +87,15 @@ caller's version counting the other's guesses (21); words kept after no result (
 
 - `seat` 0 is `p1`, 1 is `p2`. A `word` entry is the word that seat set **for the other**.
 - Words are stored canonical (upper case, NFC). Clues, counts, phase, result and winner are
-  not stored: `replay` derives them. A stored word that is not canonical, an unknown key, a
-  step the rules would have refused: each of 36 malformed shapes tested makes the whole
-  record `invalid_record`; such a game is not shown, played or counted, as for other types.
+  not stored: `replay` derives them. A stored word that is not canonical, an unknown key in
+  an entry, a step the rules would have refused: each of 40 malformed shapes tested makes the
+  whole record `invalid_record`; such a game is not shown, played or counted, as for other
+  types.
+- **The record has exactly three fields**, and `replay` refuses any other before it looks at
+  the log (found in review: a field such as `extraWord: "PLANT"` was accepted, and carried
+  through `applyLeave`, so a word could outlive the no-result clean-up). Every step refuses
+  such a record and produces nothing from it, and what a step returns is built from the
+  three fields, never copied whole.
 - **No result drops the words.** `applyLeave` returns a record in which every `word` entry
   holds `null`, with the `leave` last: `[{word, seat 0, null}, {leave, seat 1}]`. It still
   replays (who had locked, who left). `null` is valid in exactly that record and in no other,
@@ -120,7 +126,10 @@ caller's version counting the other's guesses (21); words kept after no result (
 | Result and winner | none | yes | "no result", and who left |
 
 `status` is `choosing` until a seat has locked a word, `playing` from then on (also while it
-waits for the other word), and `finished` when it guesses no more. That a seat has locked,
+waits for the other word), and `finished` when it guesses no more. The page words the
+in-between state itself: to the player who has locked while the other is choosing it says
+**"Word locked—waiting for your opponent."** (the owner's wording), and of the other player
+"word locked". That a seat has locked,
 and that it has finished, are the two signals about the other player; a seat that solved in
 one and a seat that failed in six give the same view to the other, at every count (tested).
 Tests go through every moment of fifteen scripted games and check, for each seat, that the
@@ -143,7 +152,14 @@ after it.
 finishes its guesses, or the game ends, and false for an ordinary guess (tested on every
 step of every script). Only on a shared event does the write set `updated_at = now()`.
 Lists are ordered, and capped at 200, by `updated_at`; history takes its finished time from
-it; the opponents list takes "last shared game" from it. So an ordinary guess moves no
+it; the opponents list takes "last shared game" from it.
+
+**Stable order.** `GET /games` orders by `updated_at desc` alone today (`api.ts:693`), so
+games with the same time have no defined order, also at the 200th place. #176 makes it
+`order by g.updated_at desc, g.id desc`, for every type: the same games are returned, in the
+same order, on every read, and which games fall inside the cap never depends on anything
+but those two columns. The type filter is applied before the cap, as today, so a client
+that does not ask for duels has its 200 chosen without them. So an ordinary guess moves no
 counter, time, order or cap selection the other player can observe. It does not move the
 guesser's own list order either. That is the price of one row with one time, and I think it
 is right: own progress is in `revision`, which the page polls.
@@ -239,8 +255,8 @@ A duel is acted on through the existing `POST /games/:id/actions`, with
 | `GET /history` | A duel family beside chess and tables: per opponent, wins, draws and losses from `result` and the caller's seat. **No-result games are not counted**; they are listed with the finished games, marked. Built from columns; no word |
 | `POST /challenges`, accept, decline, cancel, links, previews | Type and `language`. No word exists yet |
 | Rematch | From any finished duel, a no-result one included: a new challenge in the same language |
-| `GET /notices` | Type only. #176 filters notices by the client's declared types |
-| `GET` / `POST /profile/deletion` | Below. The impact names the game and the effect, never a word or a count |
+| `GET /notices` | Type only. Filtered by the client's declared types: a notice about a duel is not sent to a client that did not ask for `wordduel`, and is kept, unread, for one that does |
+| `GET` / `POST /profile/deletion` | Below. The impact names the game and the effect, never a word or a count. **Refused for a client that did not declare `wordduel` while the player is in an unfinished duel** (old-client policy below) |
 | `DELETE /games/:id` | Any participant, finished games only, as today |
 | `GET /opponents` | Counts shared games and the last shared `updated_at` (shared events only) |
 | Errors and logs | Fixed sentences; no word, no payload, no shared revision |
@@ -341,33 +357,50 @@ So:
   back, and they need not be, since the older function tolerates the wider ones.
 - **Order for #176:** migration (additive) → function → site. A site that knows the type
   offers it only when `/contract` says `wordDuel: true`.
-- **Old clients.** A v0.8.0 site never names `wordduel` in `types`, so it gets no duel in
-  lists, reads, challenges or history. What is not filtered by type today (notices, the
-  profile-deletion impact) is #176's to decide and test with the real v0.8.0 site, as its
-  issue says; this contract only requires that no answer to any client carries a duel's
-  payload.
+- **Old clients: the agreed policy.** A v0.8.0 site never names `wordduel` in `types`, so
+  it gets no duel in lists, reads, challenges or history. The two paths not filtered by type
+  today are closed in #176:
+  1. **Notices are filtered** by the client's declared types. A duel's notice is not sent to
+     a client that cannot name or open it. It is not deleted or marked read: a client that
+     knows the type gets it.
+  2. **A profile deletion that would act on an unfinished duel is refused** for a client
+     that did not declare the type, before anything is changed, at preview and again at
+     execution, with the existing update-required answer (`unsupported_game`, "needs a newer
+     version"). Reloading gets the new site, where the impact can be shown truthfully. A
+     player with no unfinished duel is not held back; finished duels are kept as every
+     finished game is.
+  Both are tested against the real v0.8.0 site in #176, as its issue says. No answer to any
+  client carries a duel's payload.
 
 ## Layout sketch
 
 `docs/design/sprint-12/prototype.html` (static, not the app) with screenshots at 320 px and
-1100 px in `img/`. The clues in it are the rules module's own output.
+1100 px in `img/`. The clues in it are the rules module's own output. It was redrawn after
+the owner's decisions of 2026-12-20.
 
 | | 320 px | Desktop |
 | --- | --- | --- |
-| Locking the word | ![](../design/sprint-12/img/phone-confirm.png) | ![](../design/sprint-12/img/desktop-confirm.png) |
-| Guessing | ![](../design/sprint-12/img/phone-play.png) | ![](../design/sprint-12/img/desktop-play.png) |
-| Finished first | ![](../design/sprint-12/img/phone-wait.png) | ![](../design/sprint-12/img/desktop-wait.png) |
-| Both boards | ![](../design/sprint-12/img/phone-finish.png) | ![](../design/sprint-12/img/desktop-finish.png) |
+| 1 · Locking the word | ![](../design/sprint-12/img/phone-confirm.png) | ![](../design/sprint-12/img/desktop-confirm.png) |
+| 2 · Locked, the other choosing | ![](../design/sprint-12/img/phone-locked.png) | ![](../design/sprint-12/img/desktop-locked.png) |
+| 3 · Guessing | ![](../design/sprint-12/img/phone-play.png) | ![](../design/sprint-12/img/desktop-play.png) |
+| 4 · Finished first | ![](../design/sprint-12/img/phone-wait.png) | ![](../design/sprint-12/img/desktop-wait.png) |
+| 5 · Both boards | ![](../design/sprint-12/img/phone-finish.png) | ![](../design/sprint-12/img/desktop-finish.png) |
+| 6 · No result | ![](../design/sprint-12/img/phone-none.png) | ![](../design/sprint-12/img/desktop-none.png) |
 
 - **Confirmation** shows the canonical word in tiles, says it cannot be changed, and names
   the button after the word ("Lock GRÅTE").
+- **Locked and waiting** reads "Word locked—waiting for your opponent."
 - **Clues beyond colour:** a correct tile is solid with a ✓; a present tile has a dotted
   border and a ◦; an absent tile is plain. Each tile and key has a text label ("R: right
   place"), and a legend is on the page.
-- **Keyboard** with Å after P and Ø Æ after L in a Norwegian game. The player's own keyboard
-  should type into the board too (#177).
-- **Finish:** both boards side by side with both words and both counts.
-- Measured at 320 px: no sideways overflow; keys 22 × 46 px; finish tiles 23 px.
+- **Keyboard in four rows:** the three QWERTY rows as everyone knows them, and a fourth with
+  Æ Ø Å between *Guess* and *Delete* (in an English game, those two alone). It runs to the
+  card's edges. The player's own keyboard should type into the board too (#177).
+- **Finish:** both words, both counts and both boards; **one above the other on a phone**,
+  side by side from 700 px. Only the rows that were used are drawn.
+- **No result** names who left: "Harald left before both words were locked."
+- Measured at 320 px: no sideways overflow; the narrowest key is 25 × 46 px (it was 22 px
+  with eleven keys to a row); finish tiles 38 px, stacked.
 
 ## Not proved here
 
@@ -383,30 +416,30 @@ So:
   were not examined. The function logs none.
 - The sketch is a picture: not keyboard-tested, not read by a screen reader.
 
-## Decisions for review
+## Decisions
 
-For Codex (contract):
+**Technical, accepted by Codex in review of `63baf3e`:**
 
-1. **`attempt` instead of `expectedRevision`** for this type, and no stale refusal from the
-   opponent's steps. Accept, or prefer a per-seat revision under another name?
-2. **`updated_at` moves only on shared events**, so the guesser's own list order does not
-   move on their own ordinary guess.
-3. **No word in `game_actions`**; a retry is compared through the attempt number; a lock
-   retried after a no-result ending is answered without comparison.
-4. **`result`** reuses `draw` and adds `p1` / `p2` / `none`; **`termination`** reuses
-   `resignation` and adds `duel-complete` / `left-setup`.
-5. **Family `duel`** as a third family, rather than flags on the two existing ones.
-6. **`leave` and `resign` as two typed actions**, each refused in the other phase, instead
-   of one action the server interprets.
+1. A guess names the caller's own `attempt`; `expectedRevision` is not read for this type,
+   and the opponent's steps never refuse the caller's.
+2. `updated_at` moves only on shared events, so an ordinary guess moves nobody's list
+   order, the guesser's own included.
+3. No word in `game_actions`: one stored copy, a retry compared through the attempt number,
+   and a lock retried after a no-result ending answered without comparison.
+4. `result` reuses `draw` and adds `p1` / `p2` / `none`; `termination` reuses `resignation`
+   and adds `duel-complete` / `left-setup`.
+5. A third family, `duel`.
+6. `leave` and `resign` as two typed actions, each refused in the other phase.
 
-For the owner (product):
+Added in that review: unknown top-level fields are refused (above); list order is
+`updated_at desc, id desc`, also at the cap; and the old-client policy is fixed as written
+under Compatibility.
 
-7. **Status wording.** A player who has locked a word shows as `playing` while the other is
-   still choosing. The page can say "has locked a word". Fine, or a fourth status?
-8. **Who left is shown** in a no-result game ("Harald left before the game began").
-9. **Finish at 320 px:** both boards side by side with 23 px tiles, or one above the other
-   with larger tiles and scrolling?
-10. **Keys at 320 px are 22 px wide and 46 px tall** (eleven to a row with Å, Ø, Æ): under
-    the 24 px minimum target width. Accept with the device keyboard as the alternative, or
-    use four rows?
-11. **Language codes** `en` and `no`, shown as English and Norwegian.
+**Product, confirmed by the owner on 2026-12-20:**
+
+7. Locked while the other chooses: "Word locked—waiting for your opponent." No fourth
+   status.
+8. A no-result game names who left.
+9. Finished boards are stacked on phones.
+10. The keyboard has four rows, for larger keys.
+11. Internal language codes `en` and `no`.
