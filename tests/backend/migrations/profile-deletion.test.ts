@@ -125,11 +125,18 @@ describe('the profile-deletion migration', () => {
         expect((await then('POST', `/invitations/redeem?${OLD}`, { credential: ingrid.credential, body: { token: theirs.body.invitation.token } })).status).toBe(200);
         const friendLink = await then('POST', '/friend-invitations', { credential: william.credential, body: { requestId: crypto.randomUUID() } });
         expect((await then('POST', '/friend-invitations/accept', { credential: ingrid.credential, body: { token: friendLink.body.invitation.token } })).status).toBe(200);
+        // Everything in this transaction happens at one instant. Games that last changed at the same
+        // instant had no defined order before #176 and are ordered by ID since, so the lists of the
+        // two versions are compared as the same games, each exactly as answered, in any order.
+        const games = async (api: typeof now, credential: string) => {
+          const answer = await api('GET', `/games?${OLD}`, { credential });
+          return { ...answer, body: { ...answer.body, games: [...answer.body.games].sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id)) } };
+        };
         const seen = async (api: typeof now) => ({
-          games: await api('GET', `/games?${OLD}`, { credential: harald.credential }),
+          games: await games(api, harald.credential),
           history: await api('GET', `/history?${OLD}`, { credential: harald.credential }),
           opponents: await api('GET', '/opponents?friends=1', { credential: harald.credential }),
-          theirs: await api('GET', `/games?${OLD}`, { credential: william.credential }),
+          theirs: await games(api, william.credential),
         });
         const before = { rows: await snapshot(tx), answers: await seen(then) };
 

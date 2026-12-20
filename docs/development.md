@@ -2,8 +2,8 @@
 
 The [roadmap](roadmap.md) names version destinations. The active route is
 [Sprint 12](sprint-12.md), v0.9.0 — Word duel with friends and Log out. Log out
-(#174) is deployed; the rules/private-record proof (#175) is the gate before
-backend work.
+(#174) is deployed and the rules/private-record contract (#175) is reviewed and merged;
+the Word duel backend (#176) follows it, then the screen (#177).
 [Sprint 11](sprint-11.md) records released v0.8.0 — Less scrolling, easier play.
 Sprint 10 records released v0.7.0
 and its completed challenge cutover of 2026-12-14. Sprint 9
@@ -100,12 +100,20 @@ traceable in CI without publishing anything private:
   run once more on the same saved log. Reading a saved log again cannot hide a backend failure.
   If the log cannot be read, or the checker dies twice, the backend job fails with "Nothing was
   checked".
-- Mixed versions are tested with the real previous release, not an imitation (#133):
-  `tests/previous-release.ts` extracts the v0.6.0 function and site from git into `.cache/`
-  (fetching that one commit in a shallow clone). The migration rehearsal runs the v0.6.0
-  function on the migrated schema, and `make e2e-legacy` runs the v0.6.0 site against the
-  local backend before and after the challenge cutover. `make e2e-legacy` flips the local
-  cutover switch and puts it back; it refuses anything but a local backend.
+- Mixed versions are tested with the real earlier releases, not imitations (#133, #176).
+  `tests/previous-release.ts` names each release by two full commits, its site and the
+  backend that was live with it (v0.6.0: `b145194` for both; v0.8.0: site `efe16b7`, backend
+  `4317032`), and extracts each from git into its own directory, `.cache/<version>/site` and
+  `.cache/<version>/backend` (fetching that one commit in a shallow clone). Nothing of one
+  release is built or loaded from the other's files. `node scripts/previous-site.ts <version>`
+  builds a release's site with the dependencies installed here, and stops if that release's
+  lockfile names others (this project's own version aside): the check is made for each
+  release on its own, and `tests/tooling/previous-site.test.ts` makes it again without a
+  build. The migration rehearsals run the v0.6.0 or the v0.8.0 function on the migrated
+  schema. `make e2e-legacy` runs both released sites against the local backend, each on its
+  own port with its own tests (`e2e-legacy/v0.6.0`, `e2e-legacy/v0.8.0`): v0.6.0 before and
+  after the challenge cutover, v0.8.0 with Word duels in the database. It flips the local
+  cutover switch and puts it back, and refuses anything but a local backend.
 - Do not add retries to backend tests or widen expected statuses to get past such a failure.
   There is exactly one repeat, in the test client itself (#130): the Supabase CLI's local
   function server recycles a function worker after one second of accumulated CPU time, and

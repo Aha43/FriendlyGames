@@ -335,7 +335,7 @@ A client that knows challenges sends `contract=2` next to `types=` on every requ
 declaration means level 1: every client up to v0.6.0. All challenge, notice and
 waiting-game-cancellation routes answer a level-1 caller `422 unsupported_game` with a reload
 message. `GET /contract` (no sign-in) says what the backend offers:
-`{ contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, legacyStarts: "allowed" | "refused" } }`.
+`{ contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, wordDuel: true, legacyStarts: "allowed" | "refused" } }`.
 A site on a backend from before challenges gets `404` there and keeps the old immediate start.
 Level 3 (#135) is a client that reads Yatzy tables with a resigned seat and may resign from a
 table; see [Resigning from a table](#resigning-from-a-table-135).
@@ -741,6 +741,10 @@ Outcomes are derived from the moves: checkmate, stalemate, insufficient material
 threefold repetition and the fifty-move rule end the game automatically. Resignation
 ends it as a win for the other player. Draw offers, undo and clocks are deferred.
 
+A Word duel is the exception to steps 3 and 5: its two players act independently, so an
+action there names the caller's own progress instead of the game's revision. See
+[Word duel](#word-duel-176).
+
 ## Game types (#53)
 
 The common service (`game-api/api.ts`) owns players, credentials, membership, invitations,
@@ -768,7 +772,9 @@ static registry picks the adapter from the stored row; nothing falls back to che
 - Each adapter belongs to a **family**. `chess`: White/Black seats, white/black/draw results,
   email or single-opponent creation, resignation, rematch and per-opponent history. `table`
   (Yatzy): ordered seats `p1`–`p4`, a roster of previous opponents, one ranking per table and
-  none of those chess flows. See [game-types.md](game-types.md).
+  none of those chess flows. `duel` (Word duel, #176): two seats `p1`/`p2`, started only by an
+  accepted challenge, no turns, and a view made for each player's own seat. See
+  [game-types.md](game-types.md).
 
 ## Yatzy tables (#85)
 
@@ -876,6 +882,113 @@ Rules and format: [decision 0001](decisions/0001-chess960-engine.md) and
   repetition (castling rights count) and the fifty-move rule end the game; resignation too.
 - A view carries `chess960: { initialFen, moves, turn }` instead of `chess`.
 
+## Word duel (#176)
+
+A fourth game type, `wordduel`, for two players. The contract, with every decision and its
+reason, is [decision 0004](decisions/0004-word-duel.md); the rules are
+`supabase/functions/_shared/wordduel/rules.ts`. **The backend knows the type; the site does
+not offer it yet** (#177). `GET /contract` says `wordDuel: true`, and a client gets a duel
+only by naming `wordduel` in `types`.
+
+**Starting.** Only by a challenge: `POST /challenges { requestId, type: "wordduel",
+language: "en" | "no", friendPlayerId | friendEmail }`. The language is fixed then, is part of
+what a repeated request is compared by, and is named in the challenge, its link preview and
+its notices (`language`, present for this type only). When the guest accepts, the game is
+made active with the challenger in `p1`, the guest in `p2`, and an empty record: no word
+exists before a player locks one. There is no other way in: `POST /games` and
+`POST /games/:id/rematch` answer `422 unsupported_action` for this type, before and after the
+cutover, and it has no invitation, waiting game or cancel. Playing again is
+`POST /challenges { requestId, rematchOf }` from a finished duel (a no-result one included):
+a new challenge in the same language with the asker in `p1`, which the other player answers.
+Nothing but the language is taken from the finished game.
+
+**Actions**: `POST /games/:id/actions { requestId, action }`.
+
+| Action | When | Otherwise |
+| --- | --- | --- |
+| `{ type: "word", word }` | setup, caller has not locked | `409 word_locked`, `409 game_finished`; `422 word_length`, `422 word_letters` |
+| `{ type: "guess", word, attempt }` | both words locked, caller not finished, `attempt` (1–6) is the caller's next | `409 stale_progress` with `game` if it is not; `409 not_started`, `no_guesses_left`, `game_finished`; the word errors |
+| `{ type: "leave" }` | setup: ends with **no result** | `409 phase_changed` with `game`; `409 game_finished` |
+| `{ type: "resign" }` | both words locked: the other player wins | `409 phase_changed` with `game`; `409 game_finished` |
+
+- **No shared revision.** `expectedRevision` is not read for this type and may be left out
+  (present, it must still be a number). What must hold is the caller's own progress and the
+  phase. The other player's guess never refuses the caller's: both take the row lock in turn
+  and the second is applied to what the first saved. A guess sent again under a new request
+  ID names an attempt already made and is refused (`stale_progress`); the server never
+  resends a guess for the player. The attempt number is checked before the word.
+- **Shapes are strict** (`400 bad_request`): the action's own fields and nothing else. A
+  word that is not five letters of the language is `422`, writes nothing and uses no attempt;
+  its message never repeats what was typed.
+- **A repeat** (same request ID, same action) is answered `200` with `duplicate: true` and
+  the game as the caller may see it now. No answer is stored. Another action under the same
+  ID is `409 request_id_reused`. After a no-result ending the locked word is gone and a late
+  repeat of that lock cannot be compared: it is answered as a repeat, whatever it carries,
+  and writes nothing.
+- **Leaving and resigning are two actions** and neither is turned into the other. `leave`
+  that meets the second word gets `phase_changed` and the game as it now is; the player
+  decides again.
+
+**What a player is sent.** The saved record holds both secret words and every guess, and is
+never sent. Every answer that carries a duel (a read, the list, an action's success, a repeat,
+`stale_progress`, `phase_changed`, a challenge that started, a rematch that exists) carries
+the caller's view of it, made at that moment:
+
+- `game.wordduel`: `{ language, phase, seat, you: { status, word, guesses, guessesLeft },
+  opponent: { status }, moves, nextGuess, outcome, version }`. `opponent` gains `word` and
+  `guesses` only once the game has ended with a result. Until then the other player is one
+  of `choosing`, `playing`, `finished`, and a seat that solved looks like one that ran out.
+- `revision` is the caller's own version of the game (it changes exactly when their view
+  does); `moveCount` their own guesses; `turn` is `null`; **`canAct`** says whether the game
+  waits for something only they can do. The row's revision, which counts both players'
+  steps, is never sent.
+- `updatedAt` moves only when something both players are told happens: a word locked, a
+  player finishing their guesses, the end. An ordinary guess moves neither it nor the order
+  of anyone's list.
+- `result` is `p1`, `p2`, `draw` or `none`; `termination` `duel-complete`, `resignation` or
+  `left-setup`. A game with no result holds no word afterwards: the words are removed from
+  the record in the write that ends it, and the view says who left.
+
+**History.** `GET /history` adds `duels` for a client that asks for the type, beside
+`history` and `tables` and never part of either: per opponent `{ gameType, opponent, wins,
+draws, losses, noResult, games: [{ id, finishedAt, outcome, termination, yourSeat,
+moveCount }] }`, where `outcome` may be `none` and `moveCount` is the caller's own guesses.
+No word is read for it.
+
+**Order of lists (every type).** `GET /games` orders by the time of last change and then by
+ID, newest first, so games that share a time come in the same order on every read and the
+cap of 200 falls in the same place. Before #176 the order among such games was undefined.
+
+**Deleting a profile.** For a client that asks for the type, the impact has `endsDuels: [{
+gameId, type, language, opponent, effect }]`: `no_result` while a word is still to be
+locked, `forfeit` once both are. The effect is part of what is confirmed, so a word locked in
+between is `409 impact_changed`. Execution applies whichever holds with the row locked, as
+action `leave` or `resign`; the seat becomes anonymous as in every game. Finished duels are
+kept, and either player may delete one, as for any finished game.
+
+**Where a word is.** In the saved game's record and nowhere else: not in the action log (a
+guess is stored as `attempt:1`…`attempt:6`, a lock with no notation; the database refuses
+anything else), not in a challenge, link, notice, URL or log line. Backups the owner makes
+hold the records as they were then.
+
+**A client that does not ask for the type** (v0.6.0, v0.8.0, and the site until #177):
+
+- gets no duel in lists, history or challenges, and `422 unsupported_game` for one named by
+  ID, with nothing written. People met in a duel are still in `GET /opponents`.
+- **Notices are filtered by the types the client declared.** A notice about a duel challenge
+  is not sent to it. It is not deleted or marked read: a client that knows the type gets it.
+- **Deleting the profile is refused while the player is in an unfinished duel, or has a
+  pending challenge to one**: `422 unsupported_game` at the preview and again at execution,
+  before anything changes. Such a client could not word the effect, and an effect is never
+  hidden and then carried out. (The pending challenge is an addition to the reviewed
+  contract: the v0.8.0 page would otherwise name the type by its ID.) The v0.8.0 page shows
+  "Couldn’t check what this would do, so nothing can be deleted yet." With no unfinished duel
+  and no such challenge, it deletes as before and is sent exactly the impact it knows.
+
+Tested on the real stack in `tests/backend/wordduel*.test.ts` (both orders of every pair of
+requests that can meet, with the first held open until the second is waiting), in the
+migration rehearsal, and with the released v0.6.0 and v0.8.0 sites in `make e2e-legacy`.
+
 ## API
 
 Base URL: `<project>/functions/v1/game-api`. Requests and responses are JSON. All
@@ -901,10 +1014,11 @@ endpoints accept the `types` query parameter described under Game types.
 | `POST /invitations/redeem` | `{ token }` | `200 { game }` |
 | `GET /games` | | `200 { games: [game…] }` (newest activity first, at most 200) |
 | `GET /games/:id` | | `200 { game }` |
-| `GET /history` | | `200 { history: [{ gameType, opponent, wins, draws, losses, games: [{ id, finishedAt, outcome, termination, yourSeat, moveCount }] }] }` (chess family only); with `yatzy` in `types` also `tables: [{ id, gameType, finishedAt, yourSeat, players, result: { yatzy } }]` |
+| `GET /history` | | `200 { history: [{ gameType, opponent, wins, draws, losses, games: [{ id, finishedAt, outcome, termination, yourSeat, moveCount }] }] }` (chess family only); with `yatzy` in `types` also `tables: [{ id, gameType, finishedAt, yourSeat, players, result: { yatzy } }]`; with `wordduel` in `types` also `duels` (#176) |
 | `POST /games` (Yatzy table, #85) | `{ type: "yatzy", mode: "forced"\|"free", friendPlayerIds: [1–3 IDs], requestId? }` | `201 { game, invitation: null, duplicate: false }`: an **active** table, host `p1`, guests `p2`… in the order given; retry `200 { …, duplicate: true }`; `404 opponent_not_found`; `400` for a malformed roster or mode |
 | `POST /games/:id/rematch` | | `201 { game, duplicate: false }`, or `200 { game, duplicate: true }` if it already exists |
 | `POST /games/:id/actions` | `{ requestId, expectedRevision, action }` | `200 { game, duplicate }` |
+| `POST /games/:id/actions` (Word duel, #176) | `{ requestId, action }` with `word`, `guess` + `attempt`, `leave` or `resign` | `200 { game, duplicate }`, `game` being the caller's view; see [Word duel](#word-duel-176) |
 | `GET /games/:id/deletion` (#93) | | `200 { deletion: { gameId, removesFromPlayWith: [{ id, displayName }] } }` (participant, finished game) |
 | `DELETE /games/:id?warned=…` (#93) | | `200 { deleted: true, gameId, removesFromPlayWith }` (participant, finished game, `warned` matching who is affected); `409 deletion_changed` with `deletion` otherwise; `409 not_finished`; `404 game_not_found` once deleted |
 
@@ -943,9 +1057,9 @@ Challenge routes (#133; all need `contract=2`, see "Challenges"):
 
 | Method and path | Body | Success |
 |---|---|---|
-| `GET /contract` | | `200 { contract: { level, challenges, legacyStarts } }` (no credential) |
+| `GET /contract` | | `200 { contract: { level, challenges, yatzyResignation, profileDeletion, logout, wordDuel, legacyStarts } }` (no credential) |
 | `POST /logout` | | `200 { loggedOut: true }`: ends the credential the request was sent with (#174); a repeat is `401` |
-| `POST /challenges` | `{ requestId, type?, friendPlayerId \| friendEmail \| friendPlayerIds + mode \| rematchOf }` | `201 { challenge, link: { token } \| null, duplicate: false }`; a retry `200 { …, duplicate: true }` |
+| `POST /challenges` | `{ requestId, type?, friendPlayerId \| friendEmail \| friendPlayerIds + mode \| rematchOf }`; with `type: "wordduel"` also `language` | `201 { challenge, link: { token } \| null, duplicate: false }`; a retry `200 { …, duplicate: true }` |
 | `GET /challenges` | | `200 { incoming, outgoing, limit }`: pending challenges awaiting the caller, and ones they host or have accepted |
 | `GET /challenges/:id` | | `200 { challenge }` (participants only) |
 | `POST /challenges/:id/accept` | | `200 { challenge, game \| null }` |
@@ -953,7 +1067,7 @@ Challenge routes (#133; all need `contract=2`, see "Challenges"):
 | `POST /challenges/:id/cancel` | | `200 { challenge }` (host) |
 | `POST /challenges/link/preview` | `{ token }` | `200 { challenge: { host: { displayName }, type, state } }` (credential optional) |
 | `POST /challenges/link/accept`, `.../decline` | `{ token, preset? \| text? }` | as accept and decline |
-| `GET /notices` | | `200 { notices: [{ id, kind, createdAt, challengeId, type, mode, actor, reason }] }` |
+| `GET /notices` | | `200 { notices: [{ id, kind, createdAt, challengeId, type, mode, actor, reason }] }`, for the game types the client declared (#176); `language` on a notice about a Word duel |
 | `POST /notices/:id/acknowledge` | | `200 { acknowledged: true }` |
 | `POST /games/:id/cancel` | | `200 { cancelled: true, gameId }` (creator of a waiting chess-family game) |
 | `POST /challenges/:id/link` (#137) | | `200 { challenge, link: { token } }` (host of a pending challenge by link that nobody has taken) |
@@ -1088,10 +1202,10 @@ Migrations live in `supabase/migrations/`.
 | `players` | id, display name, `credential_hash` (the first browser's; kept for compatibility with the previous function version, not used for authentication); `deleted_at` and, for 24 hours, the deletion proof on the anonymous record of a deleted profile (#137) |
 | `player_credentials` | one SHA-256 credential hash per browser that entered the player's email |
 | `player_contacts` | private email per player |
-| `games` | envelope: type, schema version, status, result, termination, revision, timestamps, `payload` (chess family: `{ initialFen, moves }`; Yatzy: `{ mode, players, log }`), `create_request_id`, `rematch_of` |
-| `game_participants` | game, player, seat (`white`/`black`, or `p1`–`p4` at a table; unique per game and per player) |
+| `games` | envelope: type, schema version, status, result, termination, revision, timestamps, `payload` (chess family: `{ initialFen, moves }`; Yatzy: `{ mode, players, log }`; Word duel: `{ schemaVersion, language, log }`, the one place its words are kept), `create_request_id`, `rematch_of` |
+| `game_participants` | game, player, seat (`white`/`black`, `p1`–`p4` at a table, `p1`/`p2` in a duel; unique per game and per player) |
 | `game_invitations` | token hash, seat, invited email, redemption; `recipient_removed_at` when the invited address was removed because its player deleted their profile (#137) |
-| `game_actions` | every accepted move, castle, resignation, throw and score with request ID and resulting revision |
+| `game_actions` | every accepted move, castle, resignation, throw and score with request ID and resulting revision; for a Word duel the kind (`word`, `guess`, `leave`, `resign`) and a guess's number, never a word |
 | `deleted_game_requests` | creator and creation request ID of each deleted game, with the deletion time (#93); nothing else about the game |
 | `friend_invitations` | a friend link: creator, creation request ID, token hash, created and expiry times, who accepted and when (#110); no recipient |
 | `player_connections` | a lasting connection between two players, one row per pair (#110) |

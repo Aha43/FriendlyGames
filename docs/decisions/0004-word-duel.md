@@ -1,10 +1,10 @@
 # 0004 — Word duel: rules, the private saved game and its contract
 
-**Status: contract for #176, after review (#175).** The rules module and its tests are built
-and proved. Storage, the API and the adapter are a contract not yet implemented: no game can
-be selected, no endpoint exists, and the schema is untouched. Codex accepted the six
+**Status: the backend is built to this contract in #176** (see [As built](#as-built-in-176)
+for what was added or done differently); the screen is #177. Codex accepted the six
 technical choices and the owner confirmed the five product ones on 2026-12-20; both are
-recorded under [Decisions](#decisions).
+recorded under [Decisions](#decisions). The sections below are the contract as reviewed in
+#175, kept as written: "proposal" there means what #176 was to build.
 
 ## Decision in one paragraph
 
@@ -169,8 +169,8 @@ player polling sees the moment the opponent finishes, not what led to it.
 
 ## Storage change (proposal)
 
-`supabase/proposals/wordduel_games.sql` (nothing applies it; #176 moves it into
-`supabase/migrations` as reviewed). Six checks are dropped and re-added wider, as the Yatzy
+`supabase/migrations/20261220120000_wordduel_games.sql` (reviewed in #175 as
+`supabase/proposals/wordduel_games.sql`; #176 moved it, unchanged below its header). Six checks are dropped and re-added wider, as the Yatzy
 migration did. No table, column, index, trigger or function changes.
 
 | Check | Added |
@@ -371,6 +371,60 @@ So:
      finished game is.
   Both are tested against the real v0.8.0 site in #176, as its issue says. No answer to any
   client carries a duel's payload.
+
+## As built in #176
+
+The backend follows the contract above. What it adds, and the one place it goes further:
+
+1. **A pending challenge to a duel also holds back an older client's profile deletion.** The
+   agreed policy names an unfinished duel. The v0.8.0 page words a challenge it would cancel
+   or decline by its type, and would show this one as `wordduel`; it could not say what it
+   was closing. So the preview and the deletion are refused for a client that did not declare
+   the type while such a challenge is open too, with the same answer. This is an addition
+   for review, not part of what was accepted in #175.
+2. **`expectedRevision`** is not read for a duel and may be left out. If it is sent it must
+   still be a non-negative integer: a malformed request is refused as for every type. For the
+   other types it stays required; a request without it is now refused once the game's type is
+   known (after "not found" and "unsupported"), not before.
+3. **The attempt number is checked before the word.** A guess that is not the caller's next
+   is `stale_progress` even if its word is not one, so a stale request is never told
+   something about a word it should not have sent. A caller who may not guess at all is
+   told that first (`not_started`, `no_guesses_left`, `game_finished`).
+4. **The adapter boundary as built.** `view(payload, seat)` and `isRetryOf(…, payload,
+   seat)` as listed; `caller(payload, seat)` gives the envelope's `revision`, `moveCount` and
+   `canAct`; `apply` answers `shared` (whether both players are told) and marks the refusals
+   that carry the caller's view (`stale_progress`, `phase_changed`); `departure(payload)`
+   gives the action a departing player ends the game with. `leave` and `resign` are typed
+   actions of this adapter. A duel's actions go through their own function in the service
+   (`submitDuelAction`), beside the turn-and-revision path, which is unchanged. The adapter
+   never makes a view without a seat: there is no default.
+5. **History** is `duels`, beside `history` and `tables`, with `noResult` counted apart and
+   `outcome: "none"` on such a game; sent only to a client that asks for the type.
+6. **The deletion impact** is `endsDuels: [{ gameId, type, language, opponent, effect }]`,
+   sent only to a client that asks for the type; every other client gets exactly the impact
+   it got before.
+7. **`language`** is on a challenge, its link preview and its notices for this type only;
+   nothing is added to the answers about other types.
+8. **Legacy routes.** `POST /games` and `POST /games/:id/rematch` answer
+   `422 unsupported_action` for a duel whatever the cutover switch says: challenges only.
+   A rematch challenge seats the asker in `p1`.
+9. **Lists are ordered `updated_at desc, id desc`**, and so is the duel history. Three
+   earlier rehearsals compared a list from the old function with one from the new, made
+   inside one transaction where every game has the same time; they now compare the same
+   games in any order.
+
+Proved in #176 on the real stack (`tests/backend/wordduel.test.ts`,
+`wordduel-races.test.ts`, `wordduel-lifecycle.test.ts`, the rehearsal, `make e2e-legacy`):
+privacy on the serialized answers of every path while a game runs; both orders of two locks,
+two guesses, the second word against leaving, the last guess against a resignation, and the
+second word or a resignation against a profile deletion, each forced with one request held
+open until the other waits; retries after a lost answer; every outcome; deletion in each
+phase; deleting a finished duel; rematch; the v0.8.0 function over duel rows; and the
+released v0.6.0 and v0.8.0 sites. Twelve deliberate mistakes in the service each fail at
+least one of those tests.
+
+Still not proved: WebKit; a copy of production data; the hosting platform's own request
+logs (the function logs no body). The rollback floor is the function of #176's merge commit.
 
 ## Layout sketch
 

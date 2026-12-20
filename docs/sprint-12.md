@@ -240,7 +240,7 @@ records; game words/guesses are game history, like chess moves.
 
 The rules module (`supabase/functions/_shared/wordduel/`), its tests and fixtures, a
 runtime proof for CI (`supabase/functions/wordduel-proof`, never deployed), the proposed
-schema change (`supabase/proposals/wordduel_games.sql`, applied by nothing), its rehearsal
+schema change (`supabase/proposals/wordduel_games.sql`, applied by nothing; moved to `supabase/migrations` in #176), its rehearsal
 (`tests/backend/migrations/wordduel-format.test.ts`) and a layout sketch
 (`docs/design/sprint-12/`). The contract proposal, with every path, every stored copy of a
 word, every adapter and family change and the questions for review, is
@@ -255,6 +255,22 @@ the old-client policy (notices filtered by declared types; a profile deletion th
 on an unfinished duel refused for a client that did not declare the type), and the sketch
 shows the confirmed wording, who left a no-result game, stacked finished boards on phones
 and a four-row keyboard.
+
+### As built in #176
+
+The Word duel backend: the migration (the reviewed proposal, moved unchanged), the adapter
+and the service, as described in [backend.md](backend.md#word-duel-176), with order,
+rollback floor and limits in
+[deployment.md](deployment.md#word-duel-backend-176-order-and-rollback). **The site is not
+changed and does not offer the game.** What was added to the contract, or done differently,
+is listed in [decision 0004](decisions/0004-word-duel.md#as-built-in-176); the one addition
+that needs review is that a pending challenge to a duel, like an unfinished duel, holds back
+a profile deletion asked for by a site that does not know the type.
+
+The tooling for earlier releases now names v0.6.0 and v0.8.0 each by its own site and
+backend commits, with separate directories, builds, ports and tests, and the lockfile
+comparison made for each. While adding v0.8.0 the extraction failed on the size of its
+archive (Node's default megabyte of output), which is fixed.
 
 ## Frontend and shared lifecycle
 

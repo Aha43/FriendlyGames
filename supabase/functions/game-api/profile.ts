@@ -4,7 +4,7 @@
 import type { Sql, TransactionSql } from 'postgres';
 import { ApiError, DELETED_PLAYER, hashHex, lockEmail, SECRET, UNAUTHENTICATED, UNSUPPORTED, UUID, type Db, type Player } from './api.ts';
 import { close as closeChallenge, readChallenge } from './challenges.ts';
-import { adapterFor, type Seat } from './gameTypes.ts';
+import { adapterFor, creatableAdapter, type Seat } from './gameTypes.ts';
 
 /** How long the request that deleted a profile can still be answered after its answer was lost. */
 const PROOF_HOURS = 24;
@@ -35,6 +35,12 @@ export interface DeletionImpact {
     /** Everyone who wins when the table ends either way (several on equal cards); null while it goes on. */
     winners: Named[] | null;
   }[];
+  /**
+   * Word duels under way (#176), only for a client that declared the type. `no_result`: both
+   * words are not locked yet, so it ends with no result and no word is shown to anyone.
+   * `forfeit`: both are locked, so the opponent wins. Never a word, a guess or a count.
+   */
+  endsDuels?: { gameId: string; type: string; language: string | null; opponent: Named | null; effect: 'no_result' | 'forfeit' }[];
   /** The player's own games from before challenges that nobody joined: removed, no result. */
   cancelsWaitingGames: { gameId: string; type: string }[];
   /** Pending challenges: cancelled as host, declined as guest; `told` get the usual notice. */
@@ -65,8 +71,15 @@ interface Plan {
 
 const shown = (p: { displayName: string }): Named => ({ displayName: p.displayName });
 
-/** What deleting the profile would do right now. Read-only; `tx` may hold the rows locked. */
-async function plan(tx: Db, playerId: string): Promise<Plan> {
+/**
+ * What deleting the profile would do right now. Read-only; `tx` may hold the rows locked.
+ *
+ * `types` are the game types the client declared. A deletion that would end a duel, or close a
+ * challenge to one, is refused whole for a client that did not declare the type (#176): it
+ * could neither word the effect nor name the game, and an effect is never hidden and then
+ * carried out. The answer is the one such a client shows as "needs a newer version".
+ */
+async function plan(tx: Db, playerId: string, types: string[]): Promise<Plan> {
   const games = await tx<ActiveGame[]>`
     select g.id, g.game_type, g.schema_version, g.status, g.revision, g.payload, g.created_by, me.seat,
            (select json_agg(json_build_object('seat', p.seat, 'playerId', p.player_id,
@@ -85,6 +98,7 @@ async function plan(tx: Db, playerId: string): Promise<Plan> {
     keeps: { finishedGames: 0 },
     removes: { connections: 0, friendInvitations: 0, devices: 0 },
   };
+  const duels: NonNullable<DeletionImpact['endsDuels']> = [];
   const acted: ActiveGame[] = [];
   // The material part, by player ID: which games and challenges are affected, how, and for whom.
   // A move that changes none of that changes nothing here; a new game, an ended one, a table that
@@ -103,6 +117,22 @@ async function plan(tx: Db, playerId: string): Promise<Plan> {
     } else if (adapter.family === 'chess') {
       impact.resigns.push({ gameId: game.id, type: game.game_type, opponent: others[0] ? shown(others[0]) : null });
       material.push(`resign:${game.id}:${ids(others)}`);
+    } else if (adapter.family === 'duel') {
+      if (!types.includes(adapter.type)) throw UNSUPPORTED();
+      // The rules are asked what going away does now: no result while a word is still to be
+      // locked, a forfeit once both are. The effect is part of what the player confirms, so a
+      // word locked between the preview and the confirmation is a change they are shown.
+      const how = adapter.departure!(game.payload);
+      if (!how) continue;
+      const effect = how.type === 'leave' ? ('no_result' as const) : ('forfeit' as const);
+      duels.push({
+        gameId: game.id,
+        type: game.game_type,
+        language: ((game.payload as { language?: unknown }).language as string | undefined) ?? null,
+        opponent: others[0] ? shown(others[0]) : null,
+        effect,
+      });
+      material.push(`duel:${game.id}:${effect}:${ids(others)}`);
     } else {
       const view = adapter.view(game.payload).yatzy as { mode?: string; resigned?: Seat[] };
       const resigned = view.resigned ?? [];
@@ -143,6 +173,7 @@ async function plan(tx: Db, playerId: string): Promise<Plan> {
   for (const { id } of pending) {
     const row = await readChallenge(tx, id, false);
     if (!row || row.state !== 'pending') continue;
+    if (creatableAdapter(row.game_type!)?.family === 'duel' && !types.includes(row.game_type!)) throw UNSUPPORTED();
     const seats = row.seats ?? [];
     const host = row.created_by === playerId;
     // Who gets a notice: accepted guests when the host cancels; the host and the other accepted
@@ -165,6 +196,8 @@ async function plan(tx: Db, playerId: string): Promise<Plan> {
            (select count(*)::int from player_credentials where player_id = ${playerId}) as devices`;
   impact.keeps.finishedGames = counts.finished;
   impact.removes = { connections: counts.connections, friendInvitations: counts.invitations, devices: counts.devices };
+  // Only for a client that knows duels: every other client gets exactly the impact it always got.
+  if (types.some((type) => creatableAdapter(type)?.family === 'duel')) impact.endsDuels = duels;
 
   return { impact, token: await hashHex(`profile-deletion:${playerId}:${material.sort().join('|')}`), games: acted, challengeIds: pending.map((p) => p.id) };
 }
@@ -172,8 +205,8 @@ async function plan(tx: Db, playerId: string): Promise<Plan> {
 const preview = (p: Plan) => ({ impact: p.impact, impactToken: p.token, irreversible: true as const });
 
 /** What deleting would do, for the confirmation. Nothing is changed. */
-export async function previewProfileDeletion(sql: Sql, player: Player) {
-  const planned = preview(await plan(sql, player.id));
+export async function previewProfileDeletion(sql: Sql, player: Player, types: string[]) {
+  const planned = preview(await plan(sql, player.id, types));
   // Not for a player whose profile was deleted while this was read.
   const [row] = await sql`select deleted_at from players where id = ${player.id}`;
   if (!row || row.deleted_at !== null) throw UNAUTHENTICATED();
@@ -187,7 +220,7 @@ const randomHex = (bytes: number) => Array.from(crypto.getRandomValues(new Uint8
 /** Thrown inside the transaction to roll it back and look again (the email changed under us). */
 class StartOver extends Error {}
 
-export async function deleteProfile(sql: Sql, credential: string, body: Record<string, unknown>) {
+export async function deleteProfile(sql: Sql, credential: string, body: Record<string, unknown>, types: string[]) {
   // Expired proofs are cleared by the next request of this kind; they are never honoured anyway.
   await sql`
     update players set deletion_proof = null, deletion_proof_at = null
@@ -238,7 +271,7 @@ export async function deleteProfile(sql: Sql, credential: string, body: Record<s
         const still = await who(tx);
         if (!row || row.deleted_at !== null || !still || still.id !== now.id) throw UNAUTHENTICATED();
         if (still.email === null || canonical(still.email) !== canonical(now.email!)) throw new StartOver();
-        await erase(tx, now.id, now.email!, body.impactToken as string, proof);
+        await erase(tx, now.id, now.email!, body.impactToken as string, proof, types);
       });
       return { deleted: true };
     } catch (error) {
@@ -264,7 +297,7 @@ async function completed(sql: Db, credential: string, requestId: string): Promis
 }
 
 /** The deletion itself, with the email and the player row already locked. All or nothing. */
-async function erase(tx: TransactionSql, playerId: string, email: string, impactToken: string, proof: string) {
+async function erase(tx: TransactionSql, playerId: string, email: string, impactToken: string, proof: string, types: string[]) {
   // Games (the invitation of a waiting game first, as joining and cancelling lock it), then challenges.
   await tx`
     select 1 from game_invitations i join games g on g.id = i.game_id
@@ -281,7 +314,7 @@ async function erase(tx: TransactionSql, playerId: string, email: string, impact
 
   // What will happen, as things are now that they are locked. Anything else than what the player
   // confirmed, larger or smaller, is refused with what they would confirm now.
-  const planned = await plan(tx, playerId);
+  const planned = await plan(tx, playerId, types);
   if (planned.token !== impactToken) {
     throw new ApiError(409, 'impact_changed', 'Something has changed since you looked. Check what deleting would do now, and confirm again.', {
       deletion: preview(planned),
@@ -297,7 +330,19 @@ async function erase(tx: TransactionSql, playerId: string, email: string, impact
     }
     const adapter = adapterFor(game.game_type, game.schema_version)!;
     const revision = game.revision + 1;
-    if (adapter.family === 'chess') {
+    let kind = 'resign';
+    if (adapter.family === 'duel') {
+      // As it stands now, with the row locked: no result before both words are locked (and the
+      // words go from the record in this same write), a forfeit after.
+      const left = adapter.apply(game.payload, game.seat, adapter.departure!(game.payload)!);
+      if ('error' in left) throw new ApiError(left.error.status, left.error.code, left.error.message);
+      kind = left.stored.kind;
+      await tx`
+        update games
+           set payload = ${tx.json(left.payload as never)}, revision = ${revision}, status = 'finished',
+               result = ${left.outcome!.result}, termination = ${left.outcome!.termination}, updated_at = now()
+         where id = ${game.id}`;
+    } else if (adapter.family === 'chess') {
       await tx`
         update games set status = 'finished', result = ${game.seat === 'white' ? 'black' : 'white'}, termination = 'resignation',
                          revision = ${revision}, updated_at = now()
@@ -318,7 +363,7 @@ async function erase(tx: TransactionSql, playerId: string, email: string, impact
     }
     await tx`
       insert into game_actions (game_id, player_id, request_id, kind, move, revision)
-      values (${game.id}, ${playerId}, gen_random_uuid(), 'resign', null, ${revision})`;
+      values (${game.id}, ${playerId}, gen_random_uuid(), ${kind}, null, ${revision})`;
   }
 
   for (const id of planned.challengeIds) {

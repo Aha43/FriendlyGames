@@ -43,8 +43,9 @@ jobs:
       # the backend logged; this job does not fail on it (#116).
       - if: ${{ !cancelled() }}
         run: make backend-errors BACKEND_ERRORS_FLAGS=--report-only
-      # The v0.6.0 site, built from its tagged commit, against this backend: before and after the
-      # challenge cutover (#133). It flips the local switch, so it runs after the journeys.
+      # The v0.6.0 and v0.8.0 sites, each built from its own tagged commit, against this
+      # backend: v0.6.0 before and after the challenge cutover (#133), v0.8.0 beside Word duels
+      # (#176). It flips the local switch, so it runs after the journeys.
       - run: make e2e-legacy
 
   # Real-backend integration tests: a fresh local Supabase stack with the repository's

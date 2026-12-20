@@ -157,6 +157,24 @@ row locks, revisions, request IDs and the `types` opt-in for both. See
 Rollback once tables exist: the function may go back to `1c0850a` (#72), never before the #53
 dispatcher above.
 
+### A duel: two players who act independently (#176)
+
+Word duel is neither a chess game nor a table: nobody is "to move", and each player may see
+only their own side until the end. Its family, `duel`, adds what that needs and nothing more:
+
+- `view(payload, seat)` is given the caller's seat (chess and Yatzy ignore it), and a duel
+  makes no view without one.
+- `caller(payload, seat)` gives what the caller is sent in place of the row's own counters:
+  their version of the game, their own guess count, and whether it waits for them.
+- `apply` says whether a step is something both players are told; only then does the time of
+  last change move. Its refusals say whether they carry the caller's view.
+- `isRetryOf` is also given the saved game and the seat, because the action log holds no word.
+- `departure(payload)` is how a player who goes away ends the game as it stands.
+
+The common service keeps the row lock and the row's revision for every type. For a duel it
+does not ask for or send that revision (`submitDuelAction`); for chess and Yatzy nothing
+changes. The contract is [decision 0004](decisions/0004-word-duel.md).
+
 ### A second schema version of one type (#135)
 
 Resigning from a Yatzy table is the first change to how an existing type is saved. It uses
