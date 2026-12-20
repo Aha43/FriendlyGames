@@ -21,7 +21,7 @@ import {
   type GameView,
   type Player,
 } from './api.ts';
-import { creatableAdapter, DUEL_SEATS, duelOptions, TABLE_SEATS, yatzyOptions, type GameTypeAdapter } from './gameTypes.ts';
+import { adapterFor, clientReads, creatableAdapter, DUEL_SEATS, duelOptions, TABLE_SEATS, yatzyOptions, type GameTypeAdapter } from './gameTypes.ts';
 
 /** Pending challenges one player may host at a time, like waiting friend links. */
 export const PENDING_CHALLENGE_LIMIT = 20;
@@ -319,18 +319,27 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
     if (asked.via === 'rematch') {
       // The source is held against deletion until the challenge exists, as for a legacy rematch.
       const [source] = await tx`
-        select g.status, g.game_type, g.payload->>'language' as language,
+        select g.status, g.game_type, g.schema_version, g.payload, g.created_by,
                (select json_agg(json_build_object('seat', p.seat, 'playerId', p.player_id)) from game_participants p where p.game_id = g.id) as roster
           from games g join game_participants me on me.game_id = g.id and me.player_id = ${player.id}
          where g.id = ${asked.rematchOf}
            for share of g`;
       if (!source) throw new ApiError(404, 'game_not_found', 'Game not found.');
-      const adapter = types.includes(source.game_type) ? creatableAdapter(source.game_type) : null;
+      // The finished game is validated as it is for a direct read (found in review of #183): by
+      // its stored type AND schema version, for a client that reads that version, then its saved
+      // record and its whole roster. A game this API would refuse to show is never played again,
+      // and nothing is created from or joined to it. (A request ID already recorded was answered
+      // above, before this.) The rematch itself is made with the type's current rules.
+      const stored = adapterFor(source.game_type, source.schema_version);
+      if (!stored || !clientReads(stored, types)) throw UNSUPPORTED();
+      const adapter = creatableAdapter(source.game_type);
       if (!adapter) throw UNSUPPORTED();
-      if (adapter.family === 'table') throw new ApiError(422, 'unsupported_action', 'Play again is not available for this game.');
+      if (stored.family === 'table') throw new ApiError(422, 'unsupported_action', 'Play again is not available for this game.');
       if (source.status !== 'finished') throw new ApiError(409, 'not_finished', 'This game is still going.');
-      const roster = source.roster as { seat: string; playerId: string }[];
-      if (roster.length !== 2) throw new ApiError(409, 'invalid_seats', 'This game’s players are not set up correctly.');
+      const roster = (source.roster ?? []) as { seat: string; playerId: string }[];
+      if (!stored.seatsValid(source.payload, roster, source.created_by, 'finished') || roster.length !== 2) {
+        throw new ApiError(409, 'invalid_seats', 'This game’s players are not set up correctly.');
+      }
       const [existing] = await tx`select id from games where rematch_of = ${asked.rematchOf}`;
       if (existing) return { rematchGame: existing.id as string };
       // Both players asking is one challenge: the second request finds the first one's. Asking
@@ -340,7 +349,7 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
       const other = roster.find((r) => r.playerId !== player.id)!;
       // A duel again in the same language: only that is taken from the finished game, read from
       // its record's own field and never its words. The asker hosts, so sits in p1.
-      const again = adapter.family === 'duel' ? duelOptions(source.language) : null;
+      const again = adapter.family === 'duel' ? duelOptions((source.payload as { language?: unknown }).language) : null;
       if (adapter.family === 'duel' && !again) throw new ApiError(409, 'invalid_seats', 'This game’s players are not set up correctly.');
       // Colours swap, as in every chess rematch; the asker hosts.
       const swapped = (seat: string) => (seat === 'white' ? 'black' : 'white');

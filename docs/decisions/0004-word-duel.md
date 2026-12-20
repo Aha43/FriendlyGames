@@ -413,6 +413,12 @@ The backend follows the contract above. What it adds, and the one place it goes 
    inside one transaction where every game has the same time; they now compare the same
    games in any order.
 
+10. **A rematch challenge validates its finished game as a direct read does** (review of
+    #183): stored schema version, saved record and whole roster, before a challenge is
+    created or joined, for chess as for a duel. The check by type name and two players that
+    was there before let a game of an unknown schema version, or one seated `p1`/`p3`, be
+    played again. A request ID recorded earlier is still answered with its challenge.
+
 Proved in #176 on the real stack (`tests/backend/wordduel.test.ts`,
 `wordduel-races.test.ts`, `wordduel-lifecycle.test.ts`, the rehearsal, `make e2e-legacy`):
 privacy on the serialized answers of every path while a game runs; both orders of two locks,

@@ -902,6 +902,13 @@ cutover, and it has no invitation, waiting game or cancel. Playing again is
 a new challenge in the same language with the asker in `p1`, which the other player answers.
 Nothing but the language is taken from the finished game.
 
+A rematch challenge (of any type) is made from, or joined to, a finished game only if this
+API would show that game: its stored type and schema version are known and read by the
+client, and its saved record and whole roster are valid, exactly as for a direct read
+(`unsupported_game`, `invalid_seats`). Before the review of #183 the game's type name and a
+count of two players were enough. A request ID that was already recorded is still answered
+with the challenge it made.
+
 **Actions**: `POST /games/:id/actions { requestId, action }`.
 
 | Action | When | Otherwise |

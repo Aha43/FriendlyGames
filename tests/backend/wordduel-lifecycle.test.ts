@@ -336,3 +336,70 @@ describe('playing a Word duel again', () => {
     expect((await sql`select count(*)::int as n from games where rematch_of = ${duel.id}`)[0].n).toBe(0);
   });
 });
+
+describe('playing again from a finished game this API would not show (review of #183)', () => {
+  // Rows as something other than this API would have written them: a schema version it does not
+  // know, seats that do not fit, a record the rules refuse. Inserted directly, finished.
+  const DUEL = { schemaVersion: 1, language: 'en', log: [{ type: 'word', seat: 0, word: 'PLANT' }, { type: 'word', seat: 1, word: 'CRANE' }, { type: 'resign', seat: 1 }] };
+  const CHESS = { initialFen: 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1', moves: [] };
+  async function finished(type: string, schema: number, payload: unknown, result: string, seats: [string, TestPlayer][], creator: TestPlayer) {
+    const [{ id }] = await sql`
+      insert into games (game_type, schema_version, status, result, termination, revision, payload, created_by)
+      values (${type}, ${schema}, 'finished', ${result}, 'resignation', 3, ${sql.json(payload as never)}, ${creator.id})
+      returning id`;
+    for (const [seat, p] of seats) await sql`insert into game_participants (game_id, player_id, seat) values (${id}, ${p.id}, ${seat})`;
+    return id as string;
+  }
+  const challengesFrom = async (gameId: string) =>
+    (await sql`select (select count(*)::int from challenges where rematch_of = ${gameId} or rematch_source = ${gameId}) as challenges, (select count(*)::int from games where rematch_of = ${gameId}) as games`)[0];
+
+  it('answers as a direct read does, for either player, and creates nothing', async () => {
+    const [arne, harald, ingrid] = [await newPlayer('Arne'), await newPlayer('Harald'), await newPlayer('Ingrid')];
+    await connect(arne, harald);
+    const cases: [string, string, string][] = [
+      ['a duel of a schema version this backend does not know', await finished('wordduel', 99, DUEL, 'p1', [['p1', arne], ['p2', harald]], arne), 'unsupported_game'],
+      ['a duel seated p1 and p3', await finished('wordduel', 1, DUEL, 'p1', [['p1', arne], ['p3', harald]], arne), 'invalid_seats'],
+      ['a duel whose creator is not in p1', await finished('wordduel', 1, DUEL, 'p1', [['p1', arne], ['p2', harald]], harald), 'invalid_seats'],
+      ['a duel with a third seat', await finished('wordduel', 1, DUEL, 'p1', [['p1', arne], ['p2', harald], ['p3', ingrid]], arne), 'invalid_seats'],
+      ['a duel whose record has a field too many', await finished('wordduel', 1, { ...DUEL, extraWord: 'QUILT' }, 'p1', [['p1', arne], ['p2', harald]], arne), 'invalid_seats'],
+      ['a duel whose record the rules cannot replay', await finished('wordduel', 1, { ...DUEL, log: [{ type: 'guess', seat: 0, word: 'CRANE' }] }, 'p1', [['p1', arne], ['p2', harald]], arne), 'invalid_seats'],
+      ['a duel in a language there is none of', await finished('wordduel', 1, { ...DUEL, language: 'sv' }, 'p1', [['p1', arne], ['p2', harald]], arne), 'invalid_seats'],
+      ['a chess game of an unknown schema version', await finished('chess', 99, CHESS, 'white', [['white', arne], ['black', harald]], arne), 'unsupported_game'],
+      ['a chess game seated white and p2', await finished('chess', 1, CHESS, 'white', [['white', arne], ['p2', harald]], arne), 'invalid_seats'],
+    ]; // prettier-ignore
+    for (const [what, gameId, code] of cases) {
+      for (const p of [arne, harald]) {
+        const read = await get(p, `/games/${gameId}${D}`);
+        expect(read.body.error?.code, `${what}: read`).toBe(code);
+        const rematch = await post(p, `/challenges${D}`, { requestId: randomUUID(), rematchOf: gameId });
+        expect([rematch.status, rematch.body.error?.code], `${what}: rematch`).toEqual([read.status, code]);
+        expect(text(rematch.body)).not.toMatch(/PLANT|CRANE|QUILT/);
+      }
+      expect(await challengesFrom(gameId), what).toEqual({ challenges: 0, games: 0 });
+    }
+    expect((await get(arne, `/challenges${D}`)).body).toMatchObject({ incoming: [], outgoing: [] });
+    expect((await get(harald, `/challenges${D}`)).body).toMatchObject({ incoming: [], outgoing: [] });
+  });
+
+  it('is not joined either once the game has stopped being valid, while the request that was recorded before still finds its challenge', async () => {
+    const [arne, harald] = [await newPlayer('Arne'), await newPlayer('Harald')];
+    await connect(arne, harald);
+    const gameId = await finished('wordduel', 1, DUEL, 'p1', [['p1', arne], ['p2', harald]], arne);
+    const requestId = randomUUID();
+    const asked = await post(arne, `/challenges${D}`, { requestId, rematchOf: gameId });
+    expect(asked.status).toBe(201);
+    // Something else changes a seat afterwards.
+    await sql`update game_participants set seat = 'p3' where game_id = ${gameId} and player_id = ${harald.id}`;
+    // Harald asking would have joined Arne's challenge: refused, and no request of his is recorded.
+    const haraldsId = randomUUID();
+    const late = await post(harald, `/challenges${D}`, { requestId: haraldsId, rematchOf: gameId });
+    expect([late.status, late.body.error.code]).toEqual([409, 'invalid_seats']);
+    expect((await sql`select count(*)::int as n from challenge_request_aliases where request_id = ${haraldsId}`)[0].n).toBe(0);
+    // A new request of Arne's is refused too; his recorded one is answered with the challenge it made.
+    expect((await post(arne, `/challenges${D}`, { requestId: randomUUID(), rematchOf: gameId })).body.error.code).toBe('invalid_seats');
+    const again = await post(arne, `/challenges${D}`, { requestId, rematchOf: gameId });
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({ duplicate: true, challenge: { id: asked.body.challenge.id, state: 'pending', rematchOf: gameId } });
+    expect(await challengesFrom(gameId)).toEqual({ challenges: 1, games: 0 });
+  });
+});
