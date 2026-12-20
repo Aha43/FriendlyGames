@@ -154,6 +154,16 @@ turn it into verified account access. Global logout/account management stays def
   answer. Beyond those pages, the request layer now drops any answer whose session the
   browser no longer holds, so the same mistake cannot be made by a page added later.
 
+### Deployed (#174)
+
+Merged as `d28dac7` on 2026-12-19 at 23:57 UTC and deployed by the owner straight after:
+site and backend are both `d28dac7`, no migration. He reported that existing games, logout,
+a reload staying signed out and re-entry restoring games all worked. Read on 2026-12-20 at
+07:28 UTC, changing nothing: footer "v0.8.0 · Build d28dac7", `/health` `d28dac7`,
+`/contract` with `logout: true`, level 3, legacy starts refused. The full record, with the
+backup's names and sizes, is in [deployment.md](deployment.md). *Log out* is live under the
+v0.8.0 number; the changelog entry stays under Unreleased until v0.9.0.
+
 ## Rules and privacy gate (#175)
 
 The current boundary is not enough unchanged. `GameTypeAdapter.turn` returns one
