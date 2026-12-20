@@ -1,12 +1,15 @@
--- PROPOSAL (#175), not a migration: nothing applies this file. It is rehearsed inside a
--- rolled-back transaction by tests/backend/migrations/wordduel-format.test.ts, and #176 moves
--- it, as reviewed, into supabase/migrations. See docs/decisions/0004-word-duel.md.
+-- Word duel as a fourth game type, for two players (#176; contract: docs/decisions/0004-word-duel.md).
+-- This is the proposal reviewed in #175, unchanged below this header.
 --
--- Word duel as a fourth game type, for two players. Additive: only checks are widened, every
--- existing row already satisfies them and none is rewritten. Chess, Fischer Random and Yatzy
--- keep their seats, results, actions and invitations exactly as they are. No table, column,
--- index, trigger or function is added, changed or dropped. Challenges need no change: their
--- game type and options are validated by the function, not by a check.
+-- Additive: only checks are widened, every existing row already satisfies them and none is
+-- rewritten. Chess, Fischer Random and Yatzy keep their seats, results, actions and invitations
+-- exactly as they are. No table, column, index, trigger or function is added, changed or
+-- dropped. Challenges need no change: their game type and options are validated by the
+-- function, not by a check.
+--
+-- Not reversed once a duel exists: the older checks cannot be put back over duel rows, and need
+-- not be, since every earlier function works on the wider ones (rehearsed with 4317032 in
+-- tests/backend/migrations/wordduel-format.test.ts).
 
 -- A game is standard chess, Chess960, Yatzy or a Word duel.
 alter table public.games drop constraint games_game_type_check;

@@ -21,7 +21,7 @@ import {
   type GameView,
   type Player,
 } from './api.ts';
-import { creatableAdapter, TABLE_SEATS, yatzyOptions, type GameTypeAdapter } from './gameTypes.ts';
+import { adapterFor, clientReads, creatableAdapter, DUEL_SEATS, duelOptions, TABLE_SEATS, yatzyOptions, type GameTypeAdapter } from './gameTypes.ts';
 
 /** Pending challenges one player may host at a time, like waiting friend links. */
 export const PENDING_CHALLENGE_LIMIT = 20;
@@ -46,7 +46,7 @@ interface ChallengeRow {
   created_by: string;
   create_request_id: string;
   game_type: string | null;
-  options: { via: Via; mode?: string } | null;
+  options: { via: Via; mode?: string; language?: string } | null;
   rematch_of: string | null;
   rematch_source: string | null;
   state: State;
@@ -69,6 +69,8 @@ export interface ChallengeView {
   type: string;
   /** Yatzy: "forced" or "free"; otherwise null. */
   mode: string | null;
+  /** Word duel only (#176): the language both words and all guesses are in, "en" or "no". */
+  language?: string;
   state: State;
   revision: number;
   createdAt: string;
@@ -131,6 +133,7 @@ export function toView(row: ChallengeRow, viewerId: string): ChallengeView {
     id: row.id,
     type: row.game_type!,
     mode: row.options?.mode ?? null,
+    ...(row.options?.language ? { language: row.options.language } : {}),
     state: row.state,
     revision: row.revision,
     createdAt: row.created_at.toISOString(),
@@ -170,6 +173,8 @@ interface Target {
   via: Via;
   adapter: GameTypeAdapter;
   mode: string | null;
+  /** Word duel: the language chosen; otherwise null. Fixed when the challenge is made. */
+  language: string | null;
   /** Guests in turn order (player targets and tables). */
   guests: string[];
   email: string | null;
@@ -190,7 +195,7 @@ function playerId(value: unknown, field: string): string {
 /** What is being asked for, from the request alone (a rematch's type and roster come from its game). */
 function targetOf(body: Record<string, unknown>, types: string[]): Target | { via: 'rematch'; rematchOf: string } {
   if (body.rematchOf !== undefined) {
-    if (body.friendEmail !== undefined || body.friendPlayerId !== undefined || body.friendPlayerIds !== undefined || body.mode !== undefined) {
+    if (body.friendEmail !== undefined || body.friendPlayerId !== undefined || body.friendPlayerIds !== undefined || body.mode !== undefined || body.language !== undefined) {
       throw new ApiError(400, 'bad_request', 'A rematch takes "rematchOf" alone.');
     }
     if (typeof body.rematchOf !== 'string' || !UUID.test(body.rematchOf)) throw new ApiError(404, 'game_not_found', 'Game not found.');
@@ -199,6 +204,11 @@ function targetOf(body: Record<string, unknown>, types: string[]): Target | { vi
   const type = body.type ?? 'chess';
   const adapter = typeof type === 'string' && types.includes(type) ? creatableAdapter(type) : null;
   if (!adapter) throw new ApiError(400, 'unsupported_game_type', 'This game type is not available.');
+  // The language is a duel's own option: named for one, and for nothing else.
+  const duel = adapter.family === 'duel' ? duelOptions(body.language) : null;
+  if (adapter.family === 'duel' && !duel) throw new ApiError(400, 'bad_request', '"language" must be "en" or "no".');
+  if (adapter.family !== 'duel' && body.language !== undefined) throw new ApiError(400, 'bad_request', '"language" is for Word duel, not this game type.');
+  const language = duel?.language ?? null;
   if (adapter.family === 'table') {
     if (body.friendEmail !== undefined || body.friendPlayerId !== undefined) {
       throw new ApiError(400, 'bad_request', 'A table takes "friendPlayerIds", not "friendEmail" or "friendPlayerId".');
@@ -211,7 +221,7 @@ function targetOf(body: Record<string, unknown>, types: string[]): Target | { vi
     if (new Set(guests).size !== guests.length) throw new ApiError(400, 'bad_request', '"friendPlayerIds" must name each player once.');
     const options = yatzyOptions(body.mode, guests.length + 1);
     if (!options) throw new ApiError(400, 'bad_request', '"mode" must be "forced" or "free".');
-    return { via: 'table', adapter, mode: options.mode, guests, email: null, rematchOf: null };
+    return { via: 'table', adapter, mode: options.mode, language, guests, email: null, rematchOf: null };
   }
   if (body.friendPlayerIds !== undefined || body.mode !== undefined) {
     throw new ApiError(400, 'bad_request', '"friendPlayerIds" and "mode" are for tables, not this game type.');
@@ -220,16 +230,16 @@ function targetOf(body: Record<string, unknown>, types: string[]): Target | { vi
     throw new ApiError(400, 'bad_request', 'Give either "friendEmail" or "friendPlayerId", not both.');
   }
   if (body.friendPlayerId !== undefined) {
-    return { via: 'player', adapter, mode: null, guests: [playerId(body.friendPlayerId, 'friendPlayerId')], email: null, rematchOf: null };
+    return { via: 'player', adapter, mode: null, language, guests: [playerId(body.friendPlayerId, 'friendPlayerId')], email: null, rematchOf: null };
   }
-  return { via: 'email', adapter, mode: null, guests: [], email: requireEmail(body, 'friendEmail'), rematchOf: null };
+  return { via: 'email', adapter, mode: null, language, guests: [], email: requireEmail(body, 'friendEmail'), rematchOf: null };
 }
 
 /**
  * Whether an earlier challenge under the same request ID asked for the same thing. A rematch is
  * the game it was asked of, as recorded when asked: that stays when the game is deleted, so
  * another game under the same request ID is still a different request. For any other challenge
- * the request is the creator's own, with its type, mode and people.
+ * the request is the creator's own, with its type, mode or language, and people.
  */
 function sameRequest(earlier: ChallengeRow, asked: Target | { via: 'rematch'; rematchOf: string }, playerId: string): boolean {
   if (earlier.options?.via !== asked.via) return false;
@@ -237,6 +247,7 @@ function sameRequest(earlier: ChallengeRow, asked: Target | { via: 'rematch'; re
   if (earlier.created_by !== playerId) return false;
   const target = asked as Target;
   if (earlier.game_type !== target.adapter.type || (earlier.options?.mode ?? null) !== target.mode) return false;
+  if ((earlier.options?.language ?? null) !== target.language) return false;
   // An address that was removed (#137) cannot be compared: `recover` answers that case itself.
   if (target.via === 'email') return earlier.has_link && (earlier.recipient_removed_at !== null || earlier.invited_email?.toLowerCase() === target.email);
   const roster = (earlier.seats ?? []).map((s) => s.playerId).join();
@@ -308,18 +319,27 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
     if (asked.via === 'rematch') {
       // The source is held against deletion until the challenge exists, as for a legacy rematch.
       const [source] = await tx`
-        select g.status, g.game_type,
+        select g.status, g.game_type, g.schema_version, g.payload, g.created_by,
                (select json_agg(json_build_object('seat', p.seat, 'playerId', p.player_id)) from game_participants p where p.game_id = g.id) as roster
           from games g join game_participants me on me.game_id = g.id and me.player_id = ${player.id}
          where g.id = ${asked.rematchOf}
            for share of g`;
       if (!source) throw new ApiError(404, 'game_not_found', 'Game not found.');
-      const adapter = types.includes(source.game_type) ? creatableAdapter(source.game_type) : null;
+      // The finished game is validated as it is for a direct read (found in review of #183): by
+      // its stored type AND schema version, for a client that reads that version, then its saved
+      // record and its whole roster. A game this API would refuse to show is never played again,
+      // and nothing is created from or joined to it. (A request ID already recorded was answered
+      // above, before this.) The rematch itself is made with the type's current rules.
+      const stored = adapterFor(source.game_type, source.schema_version);
+      if (!stored || !clientReads(stored, types)) throw UNSUPPORTED();
+      const adapter = creatableAdapter(source.game_type);
       if (!adapter) throw UNSUPPORTED();
-      if (adapter.family !== 'chess') throw new ApiError(422, 'unsupported_action', 'Play again is not available for this game.');
+      if (stored.family === 'table') throw new ApiError(422, 'unsupported_action', 'Play again is not available for this game.');
       if (source.status !== 'finished') throw new ApiError(409, 'not_finished', 'This game is still going.');
-      const roster = source.roster as { seat: string; playerId: string }[];
-      if (roster.length !== 2) throw new ApiError(409, 'invalid_seats', 'This game’s players are not set up correctly.');
+      const roster = (source.roster ?? []) as { seat: string; playerId: string }[];
+      if (!stored.seatsValid(source.payload, roster, source.created_by, 'finished') || roster.length !== 2) {
+        throw new ApiError(409, 'invalid_seats', 'This game’s players are not set up correctly.');
+      }
       const [existing] = await tx`select id from games where rematch_of = ${asked.rematchOf}`;
       if (existing) return { rematchGame: existing.id as string };
       // Both players asking is one challenge: the second request finds the first one's. Asking
@@ -327,13 +347,23 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
       const [pending] = await tx`select id from challenges where rematch_of = ${asked.rematchOf} and state = 'pending'`;
       if (pending) return await join(pending.id as string);
       const other = roster.find((r) => r.playerId !== player.id)!;
-      // Colours swap, as in every rematch; the asker hosts.
+      // A duel again in the same language: only that is taken from the finished game, read from
+      // its record's own field and never its words. The asker hosts, so sits in p1.
+      const again = adapter.family === 'duel' ? duelOptions((source.payload as { language?: unknown }).language) : null;
+      if (adapter.family === 'duel' && !again) throw new ApiError(409, 'invalid_seats', 'This game’s players are not set up correctly.');
+      // Colours swap, as in every chess rematch; the asker hosts.
       const swapped = (seat: string) => (seat === 'white' ? 'black' : 'white');
-      seats = [
-        { seat: swapped(roster.find((r) => r.playerId === player.id)!.seat), playerId: player.id },
-        { seat: swapped(other.seat), playerId: other.playerId },
-      ];
-      target = { via: 'rematch', adapter, mode: null, guests: [other.playerId], email: null, rematchOf: asked.rematchOf };
+      seats =
+        adapter.family === 'duel'
+          ? [
+              { seat: DUEL_SEATS[0], playerId: player.id },
+              { seat: DUEL_SEATS[1], playerId: other.playerId },
+            ]
+          : [
+              { seat: swapped(roster.find((r) => r.playerId === player.id)!.seat), playerId: player.id },
+              { seat: swapped(other.seat), playerId: other.playerId },
+            ];
+      target = { via: 'rematch', adapter, mode: null, language: again?.language ?? null, guests: [other.playerId], email: null, rematchOf: asked.rematchOf };
     } else {
       target = asked as Target;
       if (target.via !== 'email') {
@@ -346,8 +376,9 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
         target.adapter.family === 'table'
           ? [player.id, ...target.guests].map((id, index) => ({ seat: TABLE_SEATS[index] as string, playerId: id }))
           : [
-              { seat: 'white', playerId: player.id },
-              { seat: 'black', playerId: target.via === 'email' ? null : target.guests[0] },
+              // The challenger first: White in chess, p1 in a duel.
+              { seat: target.adapter.family === 'duel' ? DUEL_SEATS[0] : 'white', playerId: player.id },
+              { seat: target.adapter.family === 'duel' ? DUEL_SEATS[1] : 'black', playerId: target.via === 'email' ? null : target.guests[0] },
             ];
     }
 
@@ -360,7 +391,7 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
       throw new ApiError(409, 'challenge_limit', `You have ${PENDING_CHALLENGE_LIMIT} challenges waiting. Cancel one, or wait for an answer.`);
     }
 
-    const options = { via: target.via, ...(target.mode ? { mode: target.mode } : {}) };
+    const options = { via: target.via, ...(target.mode ? { mode: target.mode } : {}), ...(target.language ? { language: target.language } : {}) };
     const [challenge] = await tx`
       insert into challenges (created_by, create_request_id, game_type, options, rematch_of, rematch_source)
       values (${player.id}, ${requestId}, ${target.adapter.type}, ${tx.json(options as never)}, ${target.rematchOf}, ${target.rematchOf})
@@ -453,7 +484,11 @@ async function start(tx: TransactionSql, row: ChallengeRow): Promise<{ gameId: s
   const adapter = creatableAdapter(row.game_type!);
   if (!adapter) throw UNSUPPORTED();
   const seats = row.seats!;
-  const payload = adapter.family === 'table' ? adapter.create(yatzyOptions(row.options?.mode, seats.length)!) : adapter.create();
+  // A duel starts in setup with nothing but its language: no word exists before each player locks one.
+  const language = adapter.family === 'duel' ? duelOptions(row.options?.language) : null;
+  if (adapter.family === 'duel' && !language) throw UNSUPPORTED();
+  const payload =
+    adapter.family === 'table' ? adapter.create(yatzyOptions(row.options?.mode, seats.length)!) : adapter.family === 'duel' ? adapter.create(language) : adapter.create();
   const [game] = row.rematch_of
     ? await tx`
         insert into games (game_type, schema_version, status, payload, created_by, rematch_of)
@@ -594,7 +629,7 @@ export async function previewChallengeLink(sql: Sql, viewer: Player | null, body
   if (!current) throw NOT_FOUND();
   if (!types.includes(row.game_type!)) throw UNSUPPORTED();
   const host = row.seats!.find((s) => s.position === 0)!;
-  const shown = { host: { displayName: host.displayName! }, type: row.game_type! };
+  const shown = { host: { displayName: host.displayName! }, type: row.game_type!, ...(row.options?.language ? { language: row.options.language } : {}) };
   if (viewer && viewer.id === row.created_by && row.state === 'pending') return { ...shown, state: 'own' as const, challengeId: row.id };
   if (viewer && row.claimed_by === viewer.id) {
     // The player who answered through this link: where it stands now.
@@ -685,14 +720,20 @@ export async function renewChallengeLink(sql: Sql, player: Player, id: string, t
 
 // ---------- notices ----------
 
-export async function listNotices(sql: Sql, player: Player) {
+/**
+ * The caller's notices, for the game types this client declared (#176): a notice about a type it
+ * cannot name or open is not sent to it. It is not deleted or marked read either, and is there
+ * for a client that knows the type.
+ */
+export async function listNotices(sql: Sql, player: Player, types: string[]) {
   const rows = await sql`
     select n.id, n.kind, n.created_at, n.challenge_id, n.reason_preset, n.reason_text, c.game_type, c.options->>'mode' as mode,
+           c.options->>'language' as language,
            case when a.deleted_at is null then a.display_name else 'Deleted player' end as actor_name
       from player_notices n
       join challenges c on c.id = n.challenge_id
       left join players a on a.id = n.actor_id
-     where n.player_id = ${player.id}
+     where n.player_id = ${player.id} and c.game_type = any(${types}::text[])
      order by n.created_at, n.id`;
   return {
     notices: rows.map((n) => ({
@@ -702,6 +743,7 @@ export async function listNotices(sql: Sql, player: Player) {
       challengeId: n.challenge_id as string,
       type: n.game_type as string,
       mode: (n.mode as string | null) ?? null,
+      ...(n.language ? { language: n.language as string } : {}),
       // Who declined or cancelled; null when the challenge ended without anyone doing so.
       actor: n.actor_name ? { displayName: n.actor_name as string } : null,
       reason: n.reason_preset || n.reason_text ? { preset: (n.reason_preset as string | null) ?? null, text: (n.reason_text as string | null) ?? null } : null,

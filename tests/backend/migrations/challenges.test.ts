@@ -128,10 +128,14 @@ describe('the challenge migration', () => {
         expect(await tx`select key, value from api_settings`).toEqual([{ key: 'legacy_starts', value: 'allowed' }]);
         expect((await tx`select (select count(*) from challenges)::int as c, (select count(*) from challenge_seats)::int as s,
                                 (select count(*) from challenge_links)::int as l, (select count(*) from player_notices)::int as n`)[0]).toEqual({ c: 0, s: 0, l: 0, n: 0 });
-        expect((await now('GET', '/contract')).body).toEqual({ contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, legacyStarts: 'allowed' } });
+        expect((await now('GET', '/contract')).body).toEqual({ contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, wordDuel: true, legacyStarts: 'allowed' } });
 
         // Old site on the new backend: every answer about the existing records is what it was.
-        expect(await now('GET', `/games?${OLD}`, { credential: arne.credential })).toEqual(gamesBefore);
+        // (Everything here happens at one instant. Games that last changed at the same instant had
+        // no defined order before #176 and are ordered by ID since: the same games, each exactly
+        // as answered, in any order.)
+        const anyOrder = (answer: typeof gamesBefore) => ({ ...answer, body: { ...answer.body, games: [...answer.body.games].sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id)) } });
+        expect(anyOrder(await now('GET', `/games?${OLD}`, { credential: arne.credential }))).toEqual(anyOrder(gamesBefore));
         expect(await now('GET', `/history?${OLD}`, { credential: arne.credential })).toEqual(historyBefore);
         expect(await now('GET', '/opponents?friends=1', { credential: arne.credential })).toEqual(opponentsBefore);
         // A rollback: the previous function on the migrated schema answers the same too.

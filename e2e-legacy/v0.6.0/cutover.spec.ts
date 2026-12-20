@@ -4,7 +4,7 @@
 // and is always put back.
 import { readFileSync } from 'node:fs';
 import postgres from 'postgres';
-import { API_URL, expect, openTable, test, uniqueName } from '../e2e/fixtures';
+import { API_URL, expect, openTable, test, uniqueName } from '../../e2e/fixtures';
 import { openLobby } from './old-site';
 
 const DB_URL = process.env.FG_DB_URL ?? 'postgresql://postgres:postgres@127.0.0.1:56322/postgres';
@@ -13,7 +13,7 @@ for (const address of [API_URL, DB_URL]) {
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(address).hostname)) throw new Error('The legacy cutover check only runs against a local backend.');
 }
 const sql = postgres(DB_URL, { max: 1, onnotice: () => {} });
-const statement = (name: string) => readFileSync(new URL(`../scripts/cutover-${name}.sql`, import.meta.url), 'utf8');
+const statement = (name: string) => readFileSync(new URL(`../../scripts/cutover-${name}.sql`, import.meta.url), 'utf8');
 test.afterEach(async () => {
   await sql.unsafe(statement('allow'));
 });

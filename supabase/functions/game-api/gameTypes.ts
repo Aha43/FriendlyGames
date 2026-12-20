@@ -4,7 +4,9 @@
 // A static registry picks the adapter; there is no plugin discovery. Chess and Fischer Random
 // are chess-family (White/Black seats, white/black/draw results, pairwise history, resignation,
 // rematch, email invitations). Yatzy (#85) is a table of two to four ordered seats with one
-// ranking per table; its adapter says which of the common flows apply.
+// ranking per table; its adapter says which of the common flows apply. Word duel (#176) is a
+// duel of two seats who act independently and may each see only their own side of it: its
+// adapter is given the caller's seat for everything it shows (docs/decisions/0004-word-duel.md).
 import {
   applyMove,
   gameStatus,
@@ -18,6 +20,7 @@ import {
 } from '../_shared/chess/game.ts';
 import * as fischer from '../_shared/chess960/rules.ts';
 import { randomStartIndex, startFen } from '../_shared/chess960/start.ts';
+import * as duelRules from '../_shared/wordduel/rules.ts';
 import * as yatzyRules from '../_shared/yatzy/rules.ts';
 
 export type ChessSeat = 'white' | 'black';
@@ -41,12 +44,31 @@ export interface StoredAction {
   move: string | null;
 }
 
-/** How a game ended: a chess result, or `scored` for a Yatzy table (its ranking is in the view). */
-export type Outcome = { result: GameResult | 'scored'; termination: Termination | 'scorecards-complete' };
+/** The two seats of a duel: `p1` is the challenger. */
+export type DuelSeat = 'p1' | 'p2';
+
+/**
+ * How a game ended: a chess result; `scored` for a Yatzy table (its ranking is in the view); or,
+ * for a duel, the winning seat, `draw`, or `none` when it ended before it began (`left-setup`).
+ */
+export type Outcome = {
+  result: GameResult | 'scored' | DuelSeat | 'none';
+  termination: Termination | 'scorecards-complete' | 'duel-complete' | 'left-setup';
+};
 
 export type ApplyResult =
-  | { payload: unknown; outcome: Outcome | null; stored: StoredAction }
-  | { error: { status: number; code: string; message: string } };
+  | {
+      payload: unknown;
+      outcome: Outcome | null;
+      stored: StoredAction;
+      /**
+       * Duel family: whether this step is something both players are told. Only then may the
+       * saved game's time of last change move. Absent means yes, as for every other type.
+       */
+      shared?: boolean;
+    }
+  // `withView`: the refusal is about where the game stands, so the answer carries the caller's view.
+  | { error: { status: number; code: string; message: string; withView?: boolean } };
 
 export interface GameTypeAdapter {
   type: string;
@@ -54,9 +76,11 @@ export interface GameTypeAdapter {
   /**
    * `chess`: two seats (White/Black), created for an email or one previous opponent, with
    * resignation, rematch and per-opponent history. `table`: ordered seats p1.., created for a
-   * roster of previous opponents, with none of those and one ranking per table.
+   * roster of previous opponents, with none of those and one ranking per table. `duel`: two
+   * seats p1/p2, started only by an accepted challenge, no turns: each player acts when they
+   * may, and is shown only what `view` makes for their seat.
    */
-  family: 'chess' | 'table';
+  family: 'chess' | 'table' | 'duel';
   /** The saved payload of a new game (`options` are the type's own, already validated). */
   create(options?: unknown): unknown;
   /**
@@ -68,16 +92,20 @@ export interface GameTypeAdapter {
   /** The seat to move in a saved payload; null when nobody is to move (a finished table). */
   turn(payload: unknown): Seat | null;
   moveCount(payload: unknown): number;
-  /** The type-specific part of a game view, merged into it (e.g. `{ chess: {…} }`). */
-  view(payload: unknown): Record<string, unknown>;
+  /**
+   * The type-specific part of a game view, merged into it (e.g. `{ chess: {…} }`). `seat` is the
+   * caller's. Chess and Yatzy show everyone the same and ignore it; a duel requires it.
+   */
+  view(payload: unknown, seat?: Seat): Record<string, unknown>;
   /** A request's action in this type's shape, or null if it is not one (the API answers 400). */
   parseAction(raw: Record<string, unknown> | undefined): TypedAction | null;
   /**
    * Whether the action stored earlier under the same request ID is this request's action. It is
    * decided from what the request asks for, never from the board now: a retry may arrive after
-   * the turn or the castling rights have changed.
+   * the turn or the castling rights have changed. A duel keeps no word in the action log, so it
+   * is also given the saved game and the caller's seat, to compare with the one stored copy.
    */
-  isRetryOf(earlier: StoredAction, action: TypedAction): boolean;
+  isRetryOf(earlier: StoredAction, action: TypedAction, payload?: unknown, seat?: Seat): boolean;
   /** Plays an action for `seat` (already known to be the side to move). Nothing is saved on error. */
   apply(payload: unknown, seat: Seat, action: TypedAction): ApplyResult;
   /**
@@ -93,6 +121,18 @@ export interface GameTypeAdapter {
    * may be saved under another schema version of the same type, which the result then names.
    */
   resign?(payload: unknown, seat: Seat): ApplyResult & { schemaVersion?: number };
+  /**
+   * Duel family only: what the caller is given in place of the saved row's own counters. The
+   * row's revision counts both players' steps and is never sent; `revision` here changes exactly
+   * when the caller's view does, `moveCount` is the caller's own guesses, and `canAct` says
+   * whether the game waits for something only the caller can do.
+   */
+  caller?(payload: unknown, seat: Seat): { revision: number; moveCount: number; canAct: boolean };
+  /**
+   * Duel family only: the action by which a player who is going away (a deleted profile) ends
+   * the game as it stands now; null when it is over. Asked of the rules, never guessed.
+   */
+  departure?(payload: unknown): TypedAction | null;
 }
 
 // ---------- standard chess (chess.js), schema 1: unchanged since the first release ----------
@@ -401,13 +441,159 @@ export function yatzyOptions(mode: unknown, players: number): { mode: yatzyRules
   return { mode, players };
 }
 
+// ---------- Word duel, schema 1: docs/decisions/0004-word-duel.md ----------
+
+// Saved whole as the rules' own record, { schemaVersion, language, log }: the log holds both
+// secret words and every guess, and is the ONLY place a word is kept. Nothing here returns the
+// payload, or anything made from it without a seat: `view` and `caller` are per caller, and the
+// action log gets a kind and, for a guess, its number.
+export const DUEL_SEATS: readonly DuelSeat[] = ['p1', 'p2'];
+const duelIndex = (seat: Seat | undefined): duelRules.SeatIndex => {
+  const index = DUEL_SEATS.indexOf(seat as DuelSeat);
+  // Never a default seat: a view made for the wrong player would show them the other's word.
+  if (index < 0) throw new Error('a Word duel is read for one of its two seats');
+  return index as duelRules.SeatIndex;
+};
+
+function duelState(payload: unknown): duelRules.WordDuelState {
+  const state = duelRules.replay(payload);
+  // Only this server writes these records, each one checked by the same rules before saving.
+  // The message names the fault and nothing of the record.
+  if ('error' in state) throw new Error('unreadable Word duel record');
+  return state;
+}
+
+// Requests the rules do not allow now. A word that is not one is the player's to correct (422);
+// the rest say where the game stands (409).
+const DUEL_REFUSALS: Record<string, number> = {
+  game_finished: 409,
+  word_locked: 409,
+  not_started: 409,
+  no_guesses_left: 409,
+  phase_changed: 409,
+  word_length: 422,
+  word_letters: 422,
+};
+/** The game moved from one phase to the next under the request: the caller is shown where it is now. */
+const DUEL_SHOWS_GAME = ['phase_changed'];
+
+const attemptNotation = (attempt: number) => `attempt:${attempt}`;
+
+function duelOutcome(state: duelRules.WordDuelState): Outcome | null {
+  const ended = state.outcome;
+  if (ended === null) return null;
+  if (ended.kind === 'none') return { result: 'none', termination: 'left-setup' };
+  if (ended.kind === 'forfeit') return { result: DUEL_SEATS[ended.winner], termination: 'resignation' };
+  return { result: ended.winner === null ? 'draw' : DUEL_SEATS[ended.winner], termination: 'duel-complete' };
+}
+
+/** A new duel's options from a challenge, or null if they are not valid. */
+export function duelOptions(language: unknown): { language: duelRules.Language } | null {
+  return duelRules.isLanguage(language) ? { language } : null;
+}
+
+const only = (raw: Record<string, unknown>, ...keys: string[]) => Object.keys(raw).every((key) => keys.includes(key));
+
+export const wordduel: GameTypeAdapter = {
+  type: 'wordduel',
+  schemaVersion: duelRules.SCHEMA_VERSION,
+  family: 'duel',
+  create: (options) => duelRules.newRecord((options as { language: duelRules.Language }).language),
+  // A record the rules can replay, seated exactly p1 and p2, the challenger (the creator) in p1.
+  // Both are seated when the challenge is accepted: a duel is never waiting for anyone.
+  seatsValid(payload, roster, createdBy, status) {
+    if (status === 'waiting' || 'error' in duelRules.replay(payload)) return false;
+    const sorted = [...roster].sort((a, b) => a.seat.localeCompare(b.seat));
+    return sorted.map(({ seat }) => seat).join() === DUEL_SEATS.join() && sorted[0].playerId === createdBy;
+  },
+  // Nobody is "to move", and there is no count that both players may be given: see `caller`.
+  turn: () => null,
+  moveCount: () => 0,
+  view: (payload, seat) => ({ wordduel: duelRules.viewFor(duelState(payload), duelIndex(seat)) }),
+  caller(payload, seat) {
+    const state = duelState(payload);
+    const index = duelIndex(seat);
+    return {
+      revision: duelRules.versionFor(state, index),
+      moveCount: state.seats[index].guesses.length,
+      canAct: duelRules.awaited(state, index),
+    };
+  },
+  departure(payload) {
+    const how = duelRules.departure(duelState(payload));
+    return how ? { type: how } : null;
+  },
+  // { type: 'word', word } · { type: 'guess', word, attempt } · { type: 'leave' } · { type: 'resign' }.
+  // Nothing else is read. Whether the word is one is for the rules (422), not the shape (400).
+  parseAction(raw) {
+    if (raw?.type === 'word') return only(raw, 'type', 'word') && typeof raw.word === 'string' ? { type: 'word', word: raw.word } : null;
+    if (raw?.type === 'guess') {
+      const attempt = raw.attempt;
+      const numbered = Number.isInteger(attempt) && (attempt as number) >= 1 && (attempt as number) <= duelRules.MAX_GUESSES;
+      return only(raw, 'type', 'word', 'attempt') && typeof raw.word === 'string' && numbered ? { type: 'guess', word: raw.word, attempt } : null;
+    }
+    if (raw?.type === 'leave' || raw?.type === 'resign') return only(raw, 'type') ? { type: raw.type } : null;
+    return null;
+  },
+  // The action log holds no word: a locked word is compared with the seat's secret in the saved
+  // game, a guess with the guess the stored attempt number names there.
+  isRetryOf(earlier, action, payload, seat) {
+    if (earlier.kind !== action.type) return false;
+    if (action.type === 'leave' || action.type === 'resign') return true;
+    const state = duelState(payload);
+    const mine = state.seats[duelIndex(seat)];
+    const asked = duelRules.normalizeWord(state.language, action.word);
+    if (action.type === 'word') {
+      // After an ending with no result the word is gone and cannot be compared: the retry is
+      // answered with the game as it is, and nothing can be learned or written by it.
+      if (mine.secret === null) return true;
+      return 'word' in asked && asked.word === mine.secret;
+    }
+    if (earlier.move !== attemptNotation(action.attempt as number)) return false;
+    return 'word' in asked && asked.word === mine.guesses[(action.attempt as number) - 1]?.word;
+  },
+  apply(payload, seat, action) {
+    const record = payload as duelRules.WordDuelRecord;
+    const index = duelIndex(seat);
+    const before = duelRules.replay(record);
+    const refused = (error: duelRules.RuleError) => ({
+      error: { status: DUEL_REFUSALS[error.code] ?? 422, code: error.code, message: error.message, ...(DUEL_SHOWS_GAME.includes(error.code) ? { withView: true } : {}) },
+    });
+    if ('error' in before) return refused(before.error);
+    if (action.type === 'guess') {
+      // The precondition is the caller's own progress, never the row's revision: the guess says
+      // which of the caller's six it is. Only a caller who may guess at all is asked; anyone
+      // else is told why not by the rules below.
+      const mine = before.seats[index];
+      if (before.phase === 'playing' && !mine.done && action.attempt !== mine.guesses.length + 1) {
+        return { error: { status: 409, code: 'stale_progress', message: 'Your board has changed. Look at it again before you guess.', withView: true } };
+      }
+    }
+    const applied =
+      action.type === 'word'
+        ? duelRules.applyWord(record, index, action.word)
+        : action.type === 'guess'
+          ? duelRules.applyGuess(record, index, action.word)
+          : action.type === 'leave'
+            ? duelRules.applyLeave(record, index)
+            : duelRules.applyResign(record, index);
+    if ('error' in applied) return refused(applied.error);
+    return {
+      payload: applied.record,
+      outcome: duelOutcome(applied.state),
+      stored: { kind: action.type, move: action.type === 'guess' ? attemptNotation(action.attempt as number) : null },
+      shared: duelRules.sharedEvent(before, applied.state),
+    };
+  },
+};
+
 // ---------- registry ----------
 
 // Order matters for `creatableAdapter`: the first adapter of a type is the one new games get.
-const ADAPTERS: GameTypeAdapter[] = [chess, chess960, yatzy, yatzyResigned];
+const ADAPTERS: GameTypeAdapter[] = [chess, chess960, yatzy, yatzyResigned, wordduel];
 
 /** Types new games can be created as (by a client that reads them). */
-export const ENABLED_TYPES: readonly string[] = ['chess', 'chess960', 'yatzy'];
+export const ENABLED_TYPES: readonly string[] = ['chess', 'chess960', 'yatzy', 'wordduel'];
 
 /** The adapter for a stored game, or null when this server cannot read it (kept untouched). */
 export function adapterFor(type: string, schemaVersion: number): GameTypeAdapter | null {

@@ -67,6 +67,13 @@ export interface GameView {
   moveCount: number;
   /** Standard chess only: the saved record and the side to move. */
   chess?: { initialFen: string; moves: string[]; turn: Seat };
+  /**
+   * A duel only (#176): whether the game waits for something only this player can do. There is
+   * no `turn` in a duel; this is what "needs you" means there. For such a game `revision` and
+   * `moveCount` are the caller's own too (their version of the game and their own guesses):
+   * the saved row's revision, which counts both players' steps, is never sent.
+   */
+  canAct?: boolean;
   /** The game started from this one with "Play again", if any. */
   rematchGameId: string | null;
   /** Whether this player may delete the game now (#93): any participant, once it is finished. */
@@ -111,6 +118,9 @@ function listable(row: { game_type: string; schema_version: number }, types: str
   const adapter = adapterFor(row.game_type, row.schema_version);
   return adapter && clientReads(adapter, types) ? adapter : null;
 }
+
+/** A duel begins when a challenge is accepted and in no other way (#176): there is nothing to join or cancel. */
+const BY_CHALLENGE_ONLY = () => new ApiError(422, 'unsupported_action', 'This game starts with a challenge that the other player accepts.');
 
 /** A flow the game's type does not have (e.g. resigning or rematching a Yatzy table). */
 const NOT_FOR_THIS_GAME = (what: string) => new ApiError(422, 'unsupported_action', `${what} is not available for this game.`);
@@ -273,7 +283,7 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
       // What this backend offers and whether the owner has cut over (#133). No sign-in: the site
       // reads it to choose how it starts games.
       return json(200, {
-        contract: { level: CONTRACT_LEVEL, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, legacyStarts: await legacyStarts(sql) },
+        contract: { level: CONTRACT_LEVEL, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, wordDuel: true, legacyStarts: await legacyStarts(sql) },
       });
     }
     if (route === 'POST /challenges/link/preview') {
@@ -292,7 +302,7 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
     if (route === 'POST /profile/deletion') {
       // Authenticates itself: a repeat of the request that deleted the profile is recognised
       // before its credential, which no longer works, is refused (#137).
-      return json(200, await deleteProfile(raw, request.headers.get('x-device-credential') ?? '', await readBody(request)));
+      return json(200, await deleteProfile(raw, request.headers.get('x-device-credential') ?? '', await readBody(request), types));
     }
 
     const player = await authenticate(sql, request);
@@ -300,7 +310,7 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
     sql = guarded(raw, player.id);
     // On the unguarded connection: it takes its own, stronger lock on the player first.
     if (route === 'POST /logout') return json(200, await revokeCredential(raw, player.id, request.headers.get('x-device-credential')!));
-    if (route === 'GET /profile/deletion') return json(200, { deletion: await previewProfileDeletion(raw, player) });
+    if (route === 'GET /profile/deletion') return json(200, { deletion: await previewProfileDeletion(raw, player, types) });
     if (route === 'GET /me') return json(200, { player: await loadMe(sql, player.id) });
     if (route === 'GET /games') {
       const games = await loadViews(sql, player.id, types);
@@ -337,7 +347,7 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
     }
     if (route === 'GET /notices') {
       challengesOnly();
-      return json(200, await listNotices(sql, player));
+      return json(200, await listNotices(sql, player, types));
     }
     if (noticeMatch && request.method === 'POST') {
       challengesOnly();
@@ -346,8 +356,13 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
     if (route === 'GET /history') {
       // `tables` only for clients that ask for a table type; older clients get exactly `history`.
       const history = await loadHistory(sql, player.id, types);
-      const asksForTables = types.some((type) => creatableAdapter(type)?.family === 'table');
-      return json(200, asksForTables ? { history, tables: await loadTables(sql, player.id, types) } : { history });
+      const asksFor = (family: GameTypeAdapter['family']) => types.some((type) => creatableAdapter(type)?.family === family);
+      return json(200, {
+        history,
+        ...(asksFor('table') ? { tables: await loadTables(sql, player.id, types) } : {}),
+        // Duels are their own record (#176): never part of a chess tally or a table's standings.
+        ...(asksFor('duel') ? { duels: await loadDuels(sql, player.id, types) } : {}),
+      });
     }
     if (route === 'GET /opponents') {
       // Friends connected by invitation who share no game are listed only for clients that ask
@@ -648,6 +663,11 @@ function toView(row: GameRow, adapter: GameTypeAdapter): GameView {
       ? { id: p.id, displayName: deletedAt(p.seat, adapter.family === 'table'), deleted: true }
       : { id: p.id, displayName: p.displayName };
   }
+  // A duel is shown to each player as their own side of it (#176): their version of the game in
+  // place of the row's revision, their own guesses in place of a shared count, and whether it
+  // waits for them. The row's time of last change is sent as it is: for a duel it moves only on
+  // what both players are told (see `submitDuelAction`).
+  const own = adapter.caller?.(row.payload, row.your_seat);
   return {
     id: row.id,
     type: row.game_type,
@@ -655,14 +675,15 @@ function toView(row: GameRow, adapter: GameTypeAdapter): GameView {
     status: row.status,
     result: row.result,
     termination: row.termination,
-    revision: row.revision,
+    revision: own ? own.revision : row.revision,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
     players,
     yourSeat: row.your_seat,
     turn: adapter.turn(row.payload),
-    moveCount: adapter.moveCount(row.payload),
-    ...adapter.view(row.payload),
+    moveCount: own ? own.moveCount : adapter.moveCount(row.payload),
+    ...(own ? { canAct: own.canAct } : {}),
+    ...adapter.view(row.payload, row.your_seat),
     rematchGameId: row.rematch_id,
     // Any participant may delete a finished game (#93). Sent only by a backend that can, which
     // is how a client knows to offer it.
@@ -690,7 +711,9 @@ async function loadRows(
      where (${gameId}::uuid is null or g.id = ${gameId}::uuid)
        and (${types}::text[] is null or g.game_type = any(${types}::text[]))
        and (${status}::text is null or g.status = ${status}::text)
-     order by g.updated_at desc
+     -- The same games in the same order on every read, also where several share a time and at
+     -- the 200th place (#176): nothing but these two columns decides who is inside the cap.
+     order by g.updated_at desc, g.id desc
      limit 200`;
 }
 
@@ -831,6 +854,8 @@ async function createGame(sql: Sql, player: Player, body: Record<string, unknown
   const adapter = typeof type === 'string' && types.includes(type) ? creatableAdapter(type) : null;
   if (!adapter) throw new ApiError(400, 'unsupported_game_type', 'This game type is not available.');
   if (adapter.family === 'table') return await createTable(sql, player, body, requestId, adapter, types);
+  // Never an immediate start, before or after the cutover: a duel has no game to wait in.
+  if (adapter.family === 'duel') throw BY_CHALLENGE_ONLY();
   if (body.friendPlayerIds !== undefined || body.mode !== undefined) {
     throw new ApiError(400, 'bad_request', '"friendPlayerIds" and "mode" are for tables, not this game type.');
   }
@@ -1352,6 +1377,77 @@ async function loadHistory(sql: Sql, playerId: string, asked: string[]): Promise
   return [...byOpponent.values()];
 }
 
+export interface DuelHistoryEntry {
+  gameType: string;
+  opponent: Player;
+  wins: number;
+  draws: number;
+  losses: number;
+  /** Games that ended before both words were locked: listed, and counted here only. */
+  noResult: number;
+  games: {
+    id: string;
+    finishedAt: string;
+    /** `none`: it ended before it began. Not a draw, and in no tally. */
+    outcome: 'win' | 'loss' | 'draw' | 'none';
+    termination: Outcome['termination'];
+    yourSeat: Seat;
+    /** The caller's own guesses. */
+    moveCount: number;
+  }[];
+}
+
+/**
+ * Finished duels per opponent, newest first (#176), from the result column and the caller's
+ * seat: a record of its own beside the chess tallies and the tables. No word is read or sent.
+ */
+async function loadDuels(sql: Sql, playerId: string, asked: string[]): Promise<DuelHistoryEntry[]> {
+  const types = asked.filter((type) => creatableAdapter(type)?.family === 'duel');
+  const rows = await sql`
+    select g.id, g.game_type, g.schema_version, g.payload, g.result, g.termination,
+           g.updated_at as finished_at, me.seat as your_seat, g.created_by, ${ROSTER(sql)} as roster,
+           opp.player_id as opponent_id, pl.display_name as opponent_name, pl.deleted_at is not null as opponent_deleted
+      from games g
+      join game_participants me on me.game_id = g.id and me.player_id = ${playerId}
+      join game_participants opp on opp.game_id = g.id and opp.player_id <> ${playerId}
+      join players pl on pl.id = opp.player_id
+     where g.status = 'finished' and g.game_type = any(${types}::text[])
+     order by g.updated_at desc, g.id desc`;
+  const byOpponent = new Map<string, DuelHistoryEntry>();
+  for (const row of rows) {
+    const adapter = listable(row as never, asked);
+    if (!adapter || adapter.family !== 'duel') continue;
+    if (!adapter.seatsValid(row.payload, row.roster as SeatedPlayer[], row.created_by, 'finished')) continue;
+    const key = `${row.game_type}:${row.opponent_id}`;
+    let entry = byOpponent.get(key);
+    if (!entry) {
+      entry = {
+        gameType: row.game_type,
+        opponent: row.opponent_deleted
+          ? { id: row.opponent_id, displayName: DELETED_PLAYER, deleted: true }
+          : { id: row.opponent_id, displayName: row.opponent_name },
+        wins: 0,
+        draws: 0,
+        losses: 0,
+        noResult: 0,
+        games: [],
+      };
+      byOpponent.set(key, entry);
+    }
+    const outcome = row.result === 'none' ? 'none' : row.result === 'draw' ? 'draw' : row.result === row.your_seat ? 'win' : 'loss';
+    entry[outcome === 'win' ? 'wins' : outcome === 'loss' ? 'losses' : outcome === 'draw' ? 'draws' : 'noResult']++;
+    entry.games.push({
+      id: row.id,
+      finishedAt: (row.finished_at as Date).toISOString(),
+      outcome,
+      termination: row.termination,
+      yourSeat: row.your_seat,
+      moveCount: adapter.caller!(row.payload, row.your_seat).moveCount,
+    });
+  }
+  return [...byOpponent.values()];
+}
+
 export interface TableResult {
   id: string;
   gameType: string;
@@ -1408,7 +1504,10 @@ async function startRematch(sql: Sql, player: Player, gameId: string, types: str
        where g.id = ${gameId}
          for share of g`;
     if (!source) throw new ApiError(404, 'game_not_found', 'Game not found.');
-    if (readable(source, types).family !== 'chess') throw NOT_FOR_THIS_GAME('Play again');
+    // A duel is played again through a new challenge (POST /challenges with `rematchOf`).
+    const family = readable(source, types).family;
+    if (family === 'duel') throw BY_CHALLENGE_ONLY();
+    if (family !== 'chess') throw NOT_FOR_THIS_GAME('Play again');
     // Never continue a game whose seats do not fit it: the rematch would copy them.
     playable(source, types);
     if (source.status !== 'finished') throw new ApiError(409, 'not_finished', 'This game is still going.');
@@ -1643,7 +1742,8 @@ async function deleteGame(sql: Sql, player: Player, gameId: string, types: strin
 /** The common parts of an action request; the action itself is read by the game's type. */
 function parseActionRequest(body: Record<string, unknown>): {
   requestId: string;
-  expectedRevision: number;
+  /** Null when the request names none: allowed for a duel only, which never reads it. */
+  expectedRevision: number | null;
   action: Record<string, unknown> | undefined;
 } {
   const { requestId, expectedRevision, action } = body as {
@@ -1654,11 +1754,73 @@ function parseActionRequest(body: Record<string, unknown>): {
   if (typeof requestId !== 'string' || !UUID.test(requestId)) {
     throw new ApiError(400, 'bad_request', '"requestId" must be a UUID.');
   }
-  if (!Number.isInteger(expectedRevision) || (expectedRevision as number) < 0) {
-    throw new ApiError(400, 'bad_request', '"expectedRevision" must be a non-negative integer.');
-  }
+  if (expectedRevision !== undefined && (!Number.isInteger(expectedRevision) || (expectedRevision as number) < 0)) throw BAD_REVISION();
   const raw = action && typeof action === 'object' && !Array.isArray(action) ? (action as Record<string, unknown>) : undefined;
-  return { requestId, expectedRevision: expectedRevision as number, action: raw };
+  return { requestId, expectedRevision: (expectedRevision as number | undefined) ?? null, action: raw };
+}
+
+const BAD_REVISION = () => new ApiError(400, 'bad_request', '"expectedRevision" must be a non-negative integer.');
+
+/**
+ * An action in a duel (#176; docs/decisions/0004-word-duel.md). Called with the game's row
+ * locked and read afresh, as every action is. The two players act independently:
+ *
+ * - No shared revision is asked for or checked. What must hold is the caller's own progress (a
+ *   guess names which of their six it is) and the phase, both decided by the rules. So the other
+ *   player's guess never refuses this one: the two take the row lock in turn, and the second is
+ *   applied to what the first saved.
+ * - Every answer that carries a game carries the caller's view of it, made now: success, a
+ *   repeat, and the refusals that show where the game stands. No reply is stored and the saved
+ *   payload is never sent.
+ * - The row's revision still goes up by one on every write (it orders the action log); the time
+ *   of last change moves only when the step is something both players are told.
+ */
+async function submitDuelAction(
+  tx: TransactionSql,
+  player: Player,
+  gameId: string,
+  game: Record<string, unknown>,
+  adapter: GameTypeAdapter,
+  requestId: string,
+  raw: Record<string, unknown> | undefined,
+  types: string[],
+) {
+  const action = adapter.parseAction(raw);
+  if (!action) throw new ApiError(400, 'bad_request', `"action" is not a valid ${adapter.type} action.`);
+  const seat = game.seat as Seat;
+  const view = () => loadView(tx, player.id, gameId, types);
+
+  // A request ID seen before: the same action again gets the game as the caller may see it now.
+  // The action log holds no word, so the adapter compares with the one copy in the saved game.
+  const [earlier] = await tx`
+    select kind, move from game_actions
+     where game_id = ${gameId} and player_id = ${player.id} and request_id = ${requestId}`;
+  if (earlier) {
+    if (adapter.isRetryOf({ kind: earlier.kind as string, move: earlier.move as string | null }, action, game.payload, seat)) {
+      return { game: await view(), duplicate: true };
+    }
+    throw new ApiError(409, 'request_id_reused', 'This request ID was already used for a different action.');
+  }
+
+  const applied = adapter.apply(game.payload, seat, action);
+  if ('error' in applied) {
+    const { status, code, message, withView } = applied.error;
+    throw new ApiError(status, code, message, withView ? { game: await view() } : {});
+  }
+  const revision = (game.revision as number) + 1;
+  await tx`
+    update games
+       set payload = ${tx.json(applied.payload as never)},
+           revision = ${revision},
+           status = ${applied.outcome ? 'finished' : 'active'},
+           result = ${applied.outcome?.result ?? null},
+           termination = ${applied.outcome?.termination ?? null},
+           updated_at = ${applied.shared === false ? tx`updated_at` : tx`now()`}
+     where id = ${gameId}`;
+  await tx`
+    insert into game_actions (game_id, player_id, request_id, kind, move, revision)
+    values (${gameId}, ${player.id}, ${requestId}, ${applied.stored.kind}, ${applied.stored.move}, ${revision})`;
+  return { game: await view(), duplicate: false };
 }
 
 async function submitAction(sql: Sql, player: Player, gameId: string, body: Record<string, unknown>, types: string[]) {
@@ -1685,6 +1847,9 @@ async function submitAction(sql: Sql, player: Player, gameId: string, body: Reco
        where g.id = ${gameId}`;
     if (!game) throw new ApiError(404, 'game_not_found', 'Game not found.');
     const adapter = playable(game, types);
+    if (adapter.family === 'duel') return await submitDuelAction(tx, player, gameId, game, adapter, requestId, raw, types);
+    // Every other type acts on the revision the client saw.
+    if (expectedRevision === null) throw BAD_REVISION();
 
     // Resigning is common to the chess family, and a table's own rule where its type has one
     // (#135); anything else is read by the game's type.

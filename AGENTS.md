@@ -9,8 +9,9 @@
 Read README.md, docs/product-brief.md, docs/roadmap.md, docs/development.md and
 the active issue/sprint before implementation. The active route is
 Sprint 12 in docs/sprint-12.md (v0.9.0): Word duel and Log out. Log out (#174)
-is deployed. Follow its ordered issues: next is the rules/private-record
-contract gate (#175), which Codex reviews before the backend (#176). Sprint 11
+is deployed and the rules/private-record contract (#175) is merged
+(docs/decisions/0004-word-duel.md). Follow its ordered issues: the backend
+(#176), then the Word duel screen (#177). Sprint 11
 records released v0.8.0. Sprint 10 records released v0.7.0 and its completed
 challenge cutover of 2026-12-14. Sprint 9 records the released v0.6.0. docs/game-types.md
 records the deployed chess-family boundary. Sprint 7 records the Yatzy rules and

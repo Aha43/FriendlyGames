@@ -118,6 +118,57 @@ Rollback: the function can return to `8d4e13c`; leave the migration in place. Fr
 connected only by invitation then leave *Play with* until rolled forward. Their connections,
 pending links and any games they started are kept.
 
+### Word duel backend (#176): order and rollback
+
+The PR holds a migration and the function. **The site is not changed and does not offer the
+game**: nothing a player can do on the site makes a duel until #177 is merged. Contract:
+[decision 0004](decisions/0004-word-duel.md); what the backend does:
+[backend.md](backend.md#word-duel-176).
+
+1. Merge the #176 PR. The site rebuilds and behaves as before.
+2. Run `make deploy-backend` from `main`. It backs up, applies the migration
+   (`20261220120000_wordduel_games.sql`), then deploys the function, in that order. The
+   migration widens six checks and adds nothing; no row is rewritten. In the moments between
+   the two steps the function that is live (`d28dac7`) runs on the wider checks, which is
+   rehearsed (with `4317032`, whose game and profile code it shares) and changes nothing for
+   it.
+3. Verify: `/health` reports the new commit; `GET /contract` says `wordDuel: true`, level 3,
+   and `legacyStarts` as it was (`refused`); your games look as before; make a move in a
+   chess game. The site still offers chess, Fischer Random and Yatzy only.
+
+No cutover statement is involved, and nothing in the tests writes to production.
+
+**Rollback.**
+
+- **While no duel exists**, the function can return to `d28dac7` freely. The migration stays:
+  the older function works on the wider checks.
+- **From the first duel on, the rollback floor is the function of this PR's merge commit**,
+  the first duel-aware backend. It is named in *Deployed versions* when it is deployed
+  (reviewed as the head of #176; a squash merge gives it a new ID).
+- **Below the floor with duels in the database** (`d28dac7`, `4317032`): rehearsed with the
+  real `4317032` function as a *limited* compatibility check, not a supported state. Data is
+  safe and every duel is hidden: lists and history leave them out, a duel named by its ID is
+  refused whole (`unsupported_game`), and its row is untouched. But **a player in an
+  unfinished duel cannot delete their profile**: the preview and the deletion are refused,
+  with a message that says to reload, which does not help while that function is live. The
+  remedy is to roll forward to a duel-aware function; then every duel is exactly as it was
+  left (rehearsed).
+- **The migration is not reversed.** With a duel row present the earlier checks cannot be put
+  back, and they need not be.
+
+**Limits to know.**
+
+- The secret words and guesses are in the saved game's record, so **a backup made while a
+  duel exists holds them**, for as long as that backup is kept. Ending a duel with no result,
+  or deleting a finished one, removes the words from the database and does not reach into a
+  backup already made.
+- A tab of the v0.8.0 site (or older) is sent nothing of a duel. If its player is in an
+  unfinished duel, or has an open challenge to one, *Delete profile* there says it could not
+  check and deletes nothing; after a reload the site that knows the game (#177) shows the
+  effect. Until #177 is live no such player can exist through the site.
+- Games that last changed at the same instant are now listed in one fixed order (by ID).
+  Their order was undefined before; nothing else about lists changes.
+
 ### Log out (#174): order and rollback
 
 The PR holds the backend route and the site. The site offers *Log out* only when

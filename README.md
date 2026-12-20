@@ -106,7 +106,7 @@ Requires Node.js 24 (see `.nvmrc`) and npm; the local backend needs Docker and t
 | `make check` | Lint, types, unit/component tests, build | `npm run check` |
 | `make test-backend` | Backend integration tests (needs `make up`) | `npm run test:backend` |
 | `make e2e` | Browser journeys, desktop and phone (needs `make up`) | `npm run e2e` |
-| `make e2e-legacy` | The v0.6.0 site, built from its commit, against this backend, before and after the challenge cutover (needs `make up`; flips the local switch) | `npm run e2e:legacy` |
+| `make e2e-legacy` | The released v0.6.0 and v0.8.0 sites, each built from its own commit, against this backend: v0.6.0 before and after the challenge cutover, v0.8.0 beside Word duels (needs `make up`; flips the local switch) | `npm run e2e:legacy` |
 | `make verify` | `check`, `test-backend`, `e2e` in order, stopping at the first failure | |
 | `make build` / `make preview` | Production build / serve it locally | `npm run build` / `preview` |
 | `make version` | The checked-out version and commit (local, **not** what is deployed) | |

@@ -1,44 +1,83 @@
-// The Word duel storage proposal (#175), against the real local backend. Nothing applies
-// supabase/proposals/wordduel_games.sql for real: here it is applied inside a transaction that is
-// rolled back. First chess, Fischer Random and Yatzy records are made through the API on today's
-// schema; the proposal is applied over them and no existing row changes; then rows shaped as #176
-// will write them are held by the widened checks, and wrong shapes are still refused.
+// The Word duel migration (#176; reviewed as a proposal in #175), rehearsed against the real
+// local backend inside a transaction that is rolled back.
 //
-// Last, today's function is run over those rows. It has no Word duel adapter, and in what
-// matters here it is the released function 4317032 (supabase/functions/game-api/profile.ts and
-// the list and read paths are unchanged since): this is what a rollback of the function would
-// meet once duels exist, and why the first duel-aware backend is the rollback floor.
+// The checks are first put back as they were, and chess, Fischer Random and Yatzy records are
+// made through the function that was live with v0.8.0 (`4317032`, from git). The migration is
+// applied over them: no existing row changes, and both that function and today's read what they
+// read before. Duels are then made and played through today's API, and the stored rows are
+// looked at.
+//
+// Last, the v0.8.0 function is run over those rows. It has no Word duel adapter: this is what a
+// rollback of the function would meet once duels exist. It is a LIMITED compatibility check, not
+// a supported rollback: data is safe and every duel is hidden, but a player in an unfinished
+// duel cannot delete their profile under it. The first duel-aware function is the rollback floor.
 import { readFileSync } from 'node:fs';
 import type { Sql, TransactionSql } from 'postgres';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { handleRequest } from '../../../supabase/functions/game-api/api';
-import { play, type Play } from '../../../supabase/functions/_shared/wordduel/fixtures';
-import { replay, viewFor, type WordDuelRecord } from '../../../supabase/functions/_shared/wordduel/rules';
+import { replay, viewFor } from '../../../supabase/functions/_shared/wordduel/rules';
+import { RELEASES, releaseFunction } from '../../previous-release';
 import { db, uniqueSuffix } from '../client';
 
 const sql = db();
 afterAll(() => sql.end());
 
-const proposal = readFileSync(new URL('../../../supabase/proposals/wordduel_games.sql', import.meta.url), 'utf8');
+const migration = readFileSync(new URL('../../../supabase/migrations/20261220120000_wordduel_games.sql', import.meta.url), 'utf8');
 const rollback = new Error('rollback test transaction');
+/** What the v0.8.0 site declares. */
 const TYPES = 'types=chess,chess960,yatzy&contract=3';
-/** What a site that knows Word duel would ask for. Today's function drops the unknown type. */
+/** What a site that knows Word duel declares. The v0.8.0 function drops the unknown type. */
 const WITH_DUEL = 'types=chess,chess960,yatzy,wordduel&contract=3';
+const OLD_BACKEND = RELEASES['v0.8.0'].backend.slice(0, 7);
 
-/** The API on this transaction: its own transactions become savepoints. */
-function apiOn(tx: TransactionSql) {
-  const db = new Proxy(tx, {
+/**
+ * The six checks as they were before the migration (20261111120000_yatzy_games.sql). Duels
+ * other tests left on this database cannot exist under them and are removed first, inside the
+ * transaction.
+ */
+const BEFORE = `
+  delete from public.games where game_type = 'wordduel';
+  alter table public.games drop constraint games_game_type_check;
+  alter table public.games add constraint games_game_type_check check (game_type in ('chess', 'chess960', 'yatzy'));
+  alter table public.games drop constraint games_result_check;
+  alter table public.games add constraint games_result_check check (result in ('white', 'black', 'draw', 'scored'));
+  alter table public.games drop constraint games_termination_check;
+  alter table public.games add constraint games_termination_check
+    check (termination in ('checkmate', 'resignation', 'stalemate', 'insufficient-material', 'threefold-repetition', 'fifty-move-rule', 'scorecards-complete'));
+  alter table public.game_actions drop constraint game_actions_kind_check;
+  alter table public.game_actions add constraint game_actions_kind_check check (kind in ('move', 'resign', 'castle', 'throw', 'score'));
+  alter table public.game_actions drop constraint game_actions_move_check;
+  alter table public.game_actions add constraint game_actions_move_check
+    check (
+      (kind in ('move', 'castle') and move ~ '^[a-h][1-8][a-h][1-8][qrbn]?$')
+      or (kind = 'throw' and move ~ '^keep:(0?1?2?3?4?)$' and char_length(move) <= 9)
+      or (kind = 'score' and move ~ '^row:[a-zA-Z]{3,13}$')
+      or (kind = 'resign' and move is null)
+    );
+  alter table public.game_actions drop constraint move_has_notation;
+  alter table public.game_actions add constraint move_has_notation check ((kind in ('move', 'castle', 'throw', 'score')) = (move is not null));
+`;
+
+type Handler = typeof handleRequest;
+let released: Handler;
+beforeAll(async () => {
+  released = await releaseFunction('v0.8.0');
+});
+
+/** An API version on this transaction: its own transactions become savepoints. */
+function apiOn(tx: TransactionSql, handler: Handler) {
+  const database = new Proxy(tx, {
     get: (target, prop) =>
       prop === 'begin' ? (fn: (t: TransactionSql) => unknown) => target.savepoint(fn) : Reflect.get(target, prop),
   }) as unknown as Sql;
   return async (method: string, path: string, options: { credential?: string; body?: unknown } = {}) => {
-    const response = await handleRequest(
+    const response = await handler(
       new Request(`http://api.test/functions/v1/game-api${path}`, {
         method,
         headers: { 'content-type': 'application/json', ...(options.credential ? { 'x-device-credential': options.credential } : {}) },
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
       }),
-      db,
+      database,
       { allowedOrigins: null, commit: null },
     );
     return { status: response.status, body: await response.json() };
@@ -57,13 +96,15 @@ async function snapshot(tx: TransactionSql) {
   return row;
 }
 
-const SEAT = ['p1', 'p2'] as const;
 
-describe('the Word duel storage proposal', () => {
-  it('applies over chess, Fischer Random and Yatzy records without changing them, holds the new shape, and shows what a function without the type does with it', async () => {
+describe('the Word duel migration', () => {
+  it(`applies over chess, Fischer Random and Yatzy records without changing them, holds what the API writes for a duel, and is safe under the v0.8.0 function ${OLD_BACKEND}`, async () => {
     await expect(
       sql.begin(async (tx) => {
-        const api = apiOn(tx);
+        await tx.unsafe(BEFORE);
+        // `api` is the function that was live with v0.8.0; `now` is today's.
+        const api = apiOn(tx, released);
+        const now = apiOn(tx, handleRequest);
         const run = uniqueSuffix();
         const enter = async (name: string) => {
           const email = `${name.toLowerCase()}-${run}@example.test`;
@@ -79,7 +120,7 @@ describe('the Word duel storage proposal', () => {
           expect((await api('POST', '/friend-invitations/accept', { credential: friend.credential, body: { token: made.body.invitation.token } })).status).toBe(200);
         }
 
-        // ---- Records on today's schema, through the API ----
+        // ---- Records on the schema as it was, through the v0.8.0 function ----
         const challenged = async (from: Player, body: object) => {
           const made = await api('POST', `/challenges?${TYPES}`, { credential: from.credential, body: { requestId: crypto.randomUUID(), ...body } });
           expect(made.status).toBe(201);
@@ -113,68 +154,94 @@ describe('the Word duel storage proposal', () => {
         await act(arne, tableId, { type: 'throw', keep: [] });
         await challenged(ingrid, { type: 'chess', friendPlayerId: arne.id });
 
-        // Today's schema has no Word duel, in any of the widened places.
+        // That schema has no Word duel, in any of the places the migration widens.
         const refused = async (statement: () => Promise<unknown>, pattern = /violates check constraint/) =>
           expect(tx.savepoint(statement as never)).rejects.toThrow(pattern);
-        const duelRow = (status: string, result: string | null, termination: string | null, record: WordDuelRecord, revision: number) => tx`
-          insert into games (game_type, schema_version, status, result, termination, revision, payload, created_by)
-          values ('wordduel', 1, ${status}, ${result}, ${termination}, ${revision}, ${tx.json(record as never)}, ${arne.id})
-          returning id`;
-        await refused(() => duelRow('active', null, null, play('en', []), 0));
+        await refused(() => tx`
+          insert into games (game_type, schema_version, status, payload, created_by)
+          values ('wordduel', 1, 'active', '{"schemaVersion":1,"language":"en","log":[]}'::jsonb, ${arne.id})`);
         await refused(() => tx`update games set result = 'none', termination = 'left-setup', status = 'finished' where id = ${runningId}`);
         await refused(() => tx`
           insert into game_actions (game_id, player_id, request_id, kind, move, revision)
           values (${runningId}, ${arne.id}, gen_random_uuid(), 'guess', 'attempt:1', 1000)`);
 
-        const reads = async () => ({
-          games: (await api('GET', `/games?${TYPES}`, { credential: arne.credential })).body,
-          history: (await api('GET', `/history?${TYPES}`, { credential: arne.credential })).body,
-          chess: (await api('GET', `/games/${chessId}?${TYPES}`, { credential: harald.credential })).body,
-          table: (await api('GET', `/games/${tableId}?${TYPES}`, { credential: ingrid.credential })).body,
-          challenges: (await api('GET', `/challenges?${TYPES}`, { credential: arne.credential })).body,
-          opponents: (await api('GET', '/opponents?friends=1', { credential: arne.credential })).body,
+        // Everything here happens at one instant. Games that last changed at the same instant had
+        // no defined order under the v0.8.0 function and are ordered by ID under today's (#176): the
+        // two lists are compared as the same games, each exactly as answered, in any order.
+        const sameInstant = (body: { games: { id: string }[] }) => ({ ...body, games: [...body.games].sort((a, b) => a.id.localeCompare(b.id)) });
+        const reads = async (as: typeof api) => ({
+          games: sameInstant((await as('GET', `/games?${TYPES}`, { credential: arne.credential })).body),
+          history: (await as('GET', `/history?${TYPES}`, { credential: arne.credential })).body,
+          chess: (await as('GET', `/games/${chessId}?${TYPES}`, { credential: harald.credential })).body,
+          table: (await as('GET', `/games/${tableId}?${TYPES}`, { credential: ingrid.credential })).body,
+          challenges: (await as('GET', `/challenges?${TYPES}`, { credential: arne.credential })).body,
+          notices: (await as('GET', `/notices?${TYPES}`, { credential: arne.credential })).body,
+          opponents: (await as('GET', '/opponents?friends=1', { credential: arne.credential })).body,
+          deletion: (await as('GET', `/profile/deletion?${TYPES}`, { credential: solo.credential })).body,
         });
-        const readsBefore = await reads();
+        const readsBefore = await reads(api);
         expect(readsBefore.games.games).toHaveLength(4);
         expect(readsBefore.chess.game).toMatchObject({ status: 'finished', result: 'white', termination: 'resignation' });
+        // Today's function, before its own migration: for a site that asks for no duel it answers
+        // what the v0.8.0 function answers, to the letter.
+        expect(await reads(now)).toEqual(readsBefore);
 
-        // ---- The proposal rewrites none of them, and every client reads what it read ----
+        // ---- The migration rewrites none of them, and every client reads what it read ----
         const before = await snapshot(tx);
-        await tx.unsafe(proposal);
+        await tx.unsafe(migration);
         expect(await snapshot(tx)).toEqual(before);
-        expect(await reads()).toEqual(readsBefore);
+        expect(await reads(api)).toEqual(readsBefore);
+        expect(await reads(now)).toEqual(readsBefore);
         // And the old types still play on the widened checks.
         await act(harald, runningId, { type: 'move', from: 'd7', to: 'd5' });
         await act(arne, tableId, { type: 'throw', keep: [] });
 
-        // ---- Rows as #176 will write them ----
+        // ---- Duels, made and played through today's API ----
         const WRONG = ['SLOTH', 'BRICK', 'JUMPY', 'VIXEN', 'WALTZ', 'FUDGY'];
-        const duel = async (script: Play[], seats: [Player, Player], status: string, result: string | null, termination: string | null, language: 'en' | 'no' = 'en') => {
-          const record = play(language, script);
-          const [{ id }] = await duelRow(status, result, termination, record, script.length);
-          for (const [i, player] of seats.entries()) await tx`insert into game_participants (game_id, player_id, seat) values (${id}, ${player.id}, ${SEAT[i]})`;
-          // One action row per accepted step, holding no word: a guess is its attempt number.
+        type Step = ['word' | 'guess', 0 | 1, string] | ['leave' | 'resign', 0 | 1];
+        const duel = async (script: Step[], seats: [Player, Player], language: 'en' | 'no' = 'en') => {
+          const made = await now('POST', `/challenges?${WITH_DUEL}`, { credential: seats[0].credential, body: { requestId: crypto.randomUUID(), type: 'wordduel', language, friendPlayerId: seats[1].id } });
+          expect(made.status).toBe(201);
+          const accepted = await now('POST', `/challenges/${made.body.challenge.id}/accept?${WITH_DUEL}`, { credential: seats[1].credential });
+          expect(accepted.status).toBe(200);
+          const id = accepted.body.game.id as string;
           const attempts = [0, 0];
-          for (const [i, [type, seat]] of script.entries()) {
-            const move = type === 'guess' ? `attempt:${++attempts[seat]}` : null;
-            await tx`
-              insert into game_actions (game_id, player_id, request_id, kind, move, revision)
-              values (${id}, ${seats[seat].id}, gen_random_uuid(), ${type}, ${move}, ${i + 1})`;
+          for (const [type, seat, word] of script) {
+            const action = type === 'guess' ? { type, word, attempt: ++attempts[seat] } : type === 'word' ? { type, word } : { type };
+            const done = await now('POST', `/games/${id}/actions?${WITH_DUEL}`, { credential: seats[seat].credential, body: { requestId: crypto.randomUUID(), action } });
+            expect(done.status).toBe(200);
           }
-          return { id: id as string, record };
+          const [{ payload }] = await tx`select payload from games where id = ${id}`;
+          return { id, record: payload as { log: unknown[] } };
         };
-        const open: Play[] = [['word', 0, 'gra\u030ate'], ['word', 1, 'ørret']];
-        const running = await duel([...open, ['guess', 0, 'blåbæ'], ['guess', 1, 'SLOTH'], ['guess', 0, 'ærlig']], [arne, harald], 'active', null, null, 'no');
-        const setup = await duel([['word', 1, 'crane']], [ingrid, harald], 'active', null, null);
-        const complete = await duel([['word', 0, 'plant'], ['word', 1, 'crane'], ['guess', 0, 'crane'], ...WRONG.map((word): Play => ['guess', 1, word])], [arne, ingrid], 'finished', 'p1', 'duel-complete');
-        const drawn = await duel([['word', 0, 'plant'], ['word', 1, 'crane'], ['guess', 0, 'crane'], ['guess', 1, 'plant']], [solo, arne], 'finished', 'draw', 'duel-complete');
-        const forfeit = await duel([['word', 0, 'plant'], ['word', 1, 'crane'], ['guess', 1, 'sloth'], ['resign', 1]], [solo, arne], 'finished', 'p1', 'resignation');
-        const noResult = await duel([['word', 0, 'plant'], ['leave', 1]], [solo, arne], 'finished', 'none', 'left-setup');
+        const open: Step[] = [['word', 0, 'gra\u030ate'], ['word', 1, 'ørret']];
+        const running = await duel([...open, ['guess', 0, 'blåbæ'], ['guess', 1, 'SLOTH'], ['guess', 0, 'ærlig']], [arne, harald], 'no');
+        const setup = await duel([['word', 1, 'crane']], [ingrid, harald]);
+        const complete = await duel([['word', 0, 'plant'], ['word', 1, 'crane'], ['guess', 0, 'crane'], ...WRONG.map((word): Step => ['guess', 1, word])], [arne, ingrid]);
+        const drawn = await duel([['word', 0, 'plant'], ['word', 1, 'crane'], ['guess', 0, 'crane'], ['guess', 1, 'plant']], [solo, arne]);
+        const forfeit = await duel([['word', 0, 'plant'], ['word', 1, 'crane'], ['guess', 1, 'sloth'], ['resign', 1]], [solo, arne]);
+        const noResult = await duel([['word', 0, 'plant'], ['leave', 1]], [solo, arne]);
+        const columns = async (id: string) => (await tx`select status, result, termination, revision, schema_version from games where id = ${id}`)[0];
+        expect(await columns(running.id)).toEqual({ status: 'active', result: null, termination: null, revision: 5, schema_version: 1 });
+        expect(await columns(complete.id)).toMatchObject({ status: 'finished', result: 'p1', termination: 'duel-complete' });
+        expect(await columns(drawn.id)).toMatchObject({ status: 'finished', result: 'draw', termination: 'duel-complete' });
+        expect(await columns(forfeit.id)).toMatchObject({ status: 'finished', result: 'p1', termination: 'resignation' });
+        expect(await columns(noResult.id)).toMatchObject({ status: 'finished', result: 'none', termination: 'left-setup' });
 
         // What was stored is the record, letter for letter: the Norwegian word typed decomposed
         // is there composed, once, and replays.
         const [saved] = await tx`select payload, payload::text as text from games where id = ${running.id}`;
-        expect(saved.payload).toEqual(running.record);
+        expect(saved.payload).toEqual({
+          schemaVersion: 1,
+          language: 'no',
+          log: [
+            { type: 'word', seat: 0, word: 'GR\u00c5TE' },
+            { type: 'word', seat: 1, word: 'ØRRET' },
+            { type: 'guess', seat: 0, word: 'BLÅBÆ' },
+            { type: 'guess', seat: 1, word: 'SLOTH' },
+            { type: 'guess', seat: 0, word: 'ÆRLIG' },
+          ],
+        });
         const state = replay(saved.payload);
         expect('error' in state).toBe(false);
         expect('error' in state ? null : state.seats[0].secret).toBe('GR\u00c5TE');
@@ -242,6 +309,15 @@ describe('the Word duel storage proposal', () => {
         expect(JSON.stringify(lists.body)).not.toMatch(/wordduel|GRÅTE|ØRRET|PLANT/);
         const history = await api('GET', `/history?${WITH_DUEL}`, { credential: arne.credential });
         expect(history.body).toEqual(readsBefore.history);
+        // What each player of the running duel is shown by today's function, to compare with
+        // after the older one has been at these rows.
+        const shown = async () => [
+          (await now('GET', `/games/${running.id}?${WITH_DUEL}`, { credential: arne.credential })).body,
+          (await now('GET', `/games/${running.id}?${WITH_DUEL}`, { credential: harald.credential })).body,
+          (await now('GET', `/history?${WITH_DUEL}`, { credential: arne.credential })).body,
+        ];
+        const shownBefore = await shown();
+        expect(shownBefore[0].game).toMatchObject({ type: 'wordduel', moveCount: 2, wordduel: { you: { word: 'GR\u00c5TE' }, opponent: { status: 'playing' } } });
         // A duel asked for by its ID is refused whole: no payload, no word.
         for (const id of [running.id, complete.id, noResult.id]) {
           const read = await api('GET', `/games/${id}?${WITH_DUEL}`, { credential: arne.credential });
@@ -264,13 +340,17 @@ describe('the Word duel storage proposal', () => {
         const [untouched] = await tx`select payload, revision, status from games where id = ${running.id}`;
         expect(untouched).toMatchObject({ payload: running.record, revision: 5, status: 'active' });
 
+        // Rolled forward again, the duel is exactly as it was left.
+        expect(await shown()).toEqual(shownBefore);
+
         // THE LIMIT: a player in an unfinished duel cannot delete their profile on such a function.
-        // It refuses, safely and whole: nothing is resigned, deleted or signed out.
+        // It refuses, safely and whole: nothing is resigned, deleted or signed out. Reloading does
+        // not help them: only the duel-aware function does.
         for (const stuck of [harald, ingrid]) {
-          const preview = await api('GET', '/profile/deletion', { credential: stuck.credential });
+          const preview = await api('GET', `/profile/deletion?${WITH_DUEL}`, { credential: stuck.credential });
           expect(preview.status).toBe(422);
           expect(preview.body.error.code).toBe('unsupported_game');
-          const attempt = await api('POST', '/profile/deletion', {
+          const attempt = await api('POST', `/profile/deletion?${WITH_DUEL}`, {
             credential: stuck.credential,
             body: { requestId: crypto.randomUUID(), email: stuck.email, impactToken: 'x'.repeat(43) },
           });
@@ -294,13 +374,18 @@ describe('the Word duel storage proposal', () => {
       }),
     ).rejects.toBe(rollback);
 
-    // Nothing of the rehearsal is left: the checks are today's, and no duel row exists.
+    // Nothing of the rehearsal is left: the checks are the migrated ones again, as the stack
+    // was started with them, and none of the rehearsal's rows exists.
     const checks = await sql`
       select conname, pg_get_constraintdef(oid) as definition from pg_constraint
        where conname in ('games_game_type_check', 'games_result_check', 'games_termination_check', 'game_actions_kind_check', 'game_actions_move_check', 'move_has_notation')`;
     expect(checks).toHaveLength(6);
-    for (const { definition } of checks) expect(definition).not.toMatch(/wordduel|left-setup|duel-complete|'none'|'guess'|attempt/);
-    const [{ duels }] = await sql`select count(*)::int as duels from games where game_type = 'wordduel'`;
-    expect(duels).toBe(0);
+    const definition = (name: string) => checks.find((check) => check.conname === name)!.definition as string;
+    expect(definition('games_game_type_check')).toContain('wordduel');
+    expect(definition('games_result_check')).toMatch(/'p1'.*'p2'.*'none'/);
+    expect(definition('games_termination_check')).toMatch(/duel-complete.*left-setup/);
+    expect(definition('game_actions_kind_check')).toMatch(/'word'.*'guess'.*'leave'/);
+    expect(definition('game_actions_move_check')).toContain('attempt:[1-6]');
+    expect(definition('move_has_notation')).toContain('guess');
   });
 });

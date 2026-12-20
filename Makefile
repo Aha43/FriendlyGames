@@ -28,7 +28,7 @@ help:
 	@echo "  test-backend    Backend integration tests (needs 'make up')"
 	@echo "  backend-errors  After test-backend: failures the local backend logged during the whole run"
 	@echo "  e2e             Browser journeys, desktop and phone (needs 'make up')"
-	@echo "  e2e-legacy      The v0.6.0 site against this backend, before and after the cutover (needs 'make up')"
+	@echo "  e2e-legacy      The released v0.6.0 and v0.8.0 sites against this backend (needs 'make up')"
 	@echo "  verify          check, test-backend and e2e in order; stops at the first failure"
 	@echo "  build / preview Production build / serve it locally"
 	@echo "  version         The checked-out version and commit (local, not what is deployed)"
@@ -97,7 +97,7 @@ backend-errors:
 e2e:
 	npm run e2e
 
-# The previous release's site against the local backend (#133). It flips the local cutover switch.
+# Earlier releases' sites (v0.6.0, v0.8.0) against the local backend (#133, #176). It flips the local cutover switch.
 e2e-legacy:
 	npm run e2e:legacy
 

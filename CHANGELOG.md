@@ -21,6 +21,12 @@ versions live in `package.json`; actual deployments are recorded separately in
   enters in one tab, the others follow instead of going on as the previous player, and a
   late answer for the previous player can no longer touch the next one's saved links (#174).
 - Delete profile now speaks of the browsers you are signed in in, not of devices (#174).
+- The game server knows **Word duel** (two players each set a secret five-letter word for the
+  other, in English or Norwegian, and guess independently), ready for the screen that will
+  offer it. **The site does not offer it yet**, and nothing changes for the games it has. A
+  browser tab that was never reloaded is sent nothing of a duel (#176).
+- Games that last changed at the same moment now always come in the same order in *Your
+  games*; their order could differ between two looks before (#176).
 
 ## v0.8.0 — Less scrolling, easier play (2026-12-19)
 
