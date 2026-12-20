@@ -236,6 +236,26 @@ player identities, not verified ownership of their email. Words must not be used
 store personal secrets. Profile deletion must not add a new retained name/email in
 records; game words/guesses are game history, like chess moves.
 
+### Delivered for review (#175)
+
+The rules module (`supabase/functions/_shared/wordduel/`), its tests and fixtures, a
+runtime proof for CI (`supabase/functions/wordduel-proof`, never deployed), the proposed
+schema change (`supabase/proposals/wordduel_games.sql`, applied by nothing), its rehearsal
+(`tests/backend/migrations/wordduel-format.test.ts`) and a layout sketch
+(`docs/design/sprint-12/`). The contract proposal, with every path, every stored copy of a
+word, every adapter and family change and the questions for review, is
+[decision 0004](decisions/0004-word-duel.md). Nothing can be selected or played, and no
+endpoint or migration exists. #176 starts only after Codex's contract review.
+
+Review of `63baf3e` (2026-12-20): Codex accepted the six technical choices and the owner
+confirmed the five product ones; both are recorded in the decision. One finding was fixed:
+a saved record with any field beyond its three is refused, and no step carries such a field
+forward. The contract now fixes list order (`updated_at desc, id desc`, also at the cap) and
+the old-client policy (notices filtered by declared types; a profile deletion that would act
+on an unfinished duel refused for a client that did not declare the type), and the sketch
+shows the confirmed wording, who left a no-result game, stacked finished boards on phones
+and a four-row keyboard.
+
 ## Frontend and shared lifecycle
 
 Word duel is one card in the existing family catalogue; language is its choice.
