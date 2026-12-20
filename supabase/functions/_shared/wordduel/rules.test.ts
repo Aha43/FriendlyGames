@@ -51,8 +51,8 @@ describe('the fixtures as one check', () => {
 });
 
 describe('a word or a guess', () => {
-  it.each(WORD_CASES)('%s %j → %s %s', (language, input, word, code) => {
-    const result = normalizeWord(language, input);
+  it.each(WORD_CASES.map((c): [string, string, string | null, string | undefined] => [c[0], c[1], c[2], c[3]]))('%s %j → %s %s', (language, input, word, code) => {
+    const result = normalizeWord(language as 'en' | 'no', input);
     if (word !== null) expect(result).toEqual({ word });
     else expect(errorOf(result)).toBe(code);
   });

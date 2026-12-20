@@ -419,3 +419,7 @@ verify_jwt = false
 # Chess960 engine proof (#52): local/CI only, never deployed (see the function's header).
 [functions.chess960-proof]
 verify_jwt = false
+
+# Word duel rules proof (#175): local/CI only, never deployed (see the function's header).
+[functions.wordduel-proof]
+verify_jwt = false
