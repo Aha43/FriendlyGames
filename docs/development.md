@@ -1,9 +1,9 @@
 # Development workflow
 
-The [roadmap](roadmap.md) names version destinations. The proposed next route is
-[Sprint 12](sprint-12.md), v0.9.0 — Word duel with friends and Log out. Claude
-reviews the plan and the owner approves its merge before implementation; the
-rules/private-record proof is a further gate before backend work.
+The [roadmap](roadmap.md) names version destinations. The active route is
+[Sprint 12](sprint-12.md), v0.9.0 — Word duel with friends and Log out. Log out
+(#174) is deployed; the rules/private-record proof (#175) is the gate before
+backend work.
 [Sprint 11](sprint-11.md) records released v0.8.0 — Less scrolling, easier play.
 Sprint 10 records released v0.7.0
 and its completed challenge cutover of 2026-12-14. Sprint 9
