@@ -886,9 +886,9 @@ Rules and format: [decision 0001](decisions/0001-chess960-engine.md) and
 
 A fourth game type, `wordduel`, for two players. The contract, with every decision and its
 reason, is [decision 0004](decisions/0004-word-duel.md); the rules are
-`supabase/functions/_shared/wordduel/rules.ts`. **The backend knows the type; the site does
-not offer it yet** (#177). `GET /contract` says `wordDuel: true`, and a client gets a duel
-only by naming `wordduel` in `types`.
+`supabase/functions/_shared/wordduel/rules.ts`. The site offers it from #177 on, and only
+while `GET /contract` says `wordDuel: true`; a client gets a duel only by naming `wordduel`
+in `types`.
 
 **Starting.** Only by a challenge: `POST /challenges { requestId, type: "wordduel",
 language: "en" | "no", friendPlayerId | friendEmail }`. The language is fixed then, is part of

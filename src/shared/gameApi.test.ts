@@ -102,7 +102,7 @@ describe('momentary server failures', () => {
 });
 
 describe('game types this client reads (#53)', () => {
-  it('names them on every game request, but not on email entry (chess types since #55, Yatzy since #86)', async () => {
+  it('names them on every game request, but not on email entry (chess types since #55, Yatzy since #86, Word duel since #177)', async () => {
     fetchMock.mockImplementation(async () => reply(200, { games: [], history: [], game: { id: 'g1' }, player: {} }));
     await settle(gameApi.listGames(CRED));
     await settle(gameApi.history(CRED));
@@ -111,7 +111,7 @@ describe('game types this client reads (#53)', () => {
     await settle(gameApi.redeemInvitation(CRED, 'T'));
     await settle(gameApi.enterPlayer('a@example.test'));
     const urls = fetchMock.mock.calls.map((call) => new URL(call[0] as string));
-    expect(urls.slice(0, 5).map((url) => url.searchParams.get('types'))).toEqual(Array(5).fill('chess,chess960,yatzy'));
+    expect(urls.slice(0, 5).map((url) => url.searchParams.get('types'))).toEqual(Array(5).fill('chess,chess960,yatzy,wordduel'));
     expect(urls[3].pathname).toMatch(/\/games\/g1\/actions$/);
     expect(urls[5].search).toBe('');
   });
@@ -154,7 +154,7 @@ describe('deleting a finished game (#93)', () => {
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(new URL(url).pathname).toMatch(/\/games\/g1$/);
     expect(new URL(url).searchParams.get('warned')).toBe('p1,p2');
-    expect(new URL(url).searchParams.get('types')).toBe('chess,chess960,yatzy');
+    expect(new URL(url).searchParams.get('types')).toBe('chess,chess960,yatzy,wordduel');
     expect(init.method).toBe('DELETE');
     expect(init.body).toBeUndefined();
   });
@@ -180,7 +180,7 @@ describe('friend invitations (#111)', () => {
     await settle(gameApi.listOpponents(CRED));
     expect(sent().url.pathname).toMatch(/\/opponents$/);
     expect(sent().url.searchParams.get('friends')).toBe('1');
-    expect(sent().url.searchParams.get('types')).toBe('chess,chess960,yatzy');
+    expect(sent().url.searchParams.get('types')).toBe('chess,chess960,yatzy,wordduel');
   });
 
   it('never puts a friend link’s token in an address: preview and accept send it in the body', async () => {

@@ -1,5 +1,6 @@
 // Words for challenges (#134): what a challenge is to, who it waits for, what a notice says.
 import { typeLabel } from '../games/registry';
+import { LANGUAGE_LABELS } from '../games/wordduel';
 import { listNames, MODE_LABELS } from '../games/yatzy';
 import type { Challenge, DeclinePreset, Notice } from './gameApi';
 
@@ -9,10 +10,14 @@ export const PRESET_LABELS: Record<DeclinePreset, string> = {
 };
 export const REASON_MAX = 200;
 
-/** "Chess", "Fischer Random", "Yatzy (Forced)". */
-export function challengeGame(challenge: Pick<Challenge, 'type' | 'mode'>): string {
+/** "Chess", "Fischer Random", "Yatzy (Forced)", "Word duel (Norwegian)". */
+export function challengeGame(challenge: Pick<Challenge, 'type' | 'mode' | 'language'>): string {
+  if (challenge.language && LANGUAGE_LABELS[challenge.language]) return `${typeLabel(challenge.type)} (${LANGUAGE_LABELS[challenge.language]})`;
   return challenge.mode ? `${typeLabel(challenge.type)} (${MODE_LABELS[challenge.mode]})` : typeLabel(challenge.type);
 }
+
+/** What a Word duel is, where someone is asked to accept one. */
+export const DUEL_SETUP = 'You each choose a secret five-letter word for the other to find, then guess in your own time.';
 
 /** The invited players other than the viewer and the host, by name; a link seat nobody has taken is "the friend you send the link to". */
 const nameOf = (challenge: Challenge, position: number, me: string): string => {
@@ -29,8 +34,9 @@ export function readiness(challenge: Challenge, me: string): string {
   return [accepted.length ? `Accepted: ${listNames(accepted)}.` : '', waiting.length ? `Waiting for: ${listNames(waiting)}.` : ''].filter(Boolean).join(' ');
 }
 
-/** What the game will be: colours for chess, the mode and turn order for a table. */
+/** What the game will be: colours for chess, the mode and turn order for a table, the words for a duel. */
 export function setup(challenge: Challenge, me: string): string {
+  if (challenge.type === 'wordduel') return `Two players. ${DUEL_SETUP}`;
   if (challenge.seats.some((s) => s.seat === 'white')) {
     const white = challenge.seats.find((s) => s.seat === 'white')!;
     const mine = challenge.seats.find((s) => s.player?.id === me);

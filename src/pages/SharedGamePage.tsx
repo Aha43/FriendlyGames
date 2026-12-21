@@ -14,10 +14,10 @@ import Rematch from '../components/Rematch';
 import PlayerPlate, { type PlateBadge } from '../components/PlayerPlate';
 import { badgeFor } from '../shared/badges';
 import { describeGame, opponentName, other } from '../shared/describe';
-import { ApiError, gameApi, isTable, NetworkError, type AnyGame, type GameAction, type Seat, type SharedGame, type TableGame } from '../shared/gameApi';
+import { ApiError, gameApi, isDuel, isTable, NetworkError, type AnyGame, type DuelGame, type GameAction, type Seat, type SharedGame, type TableGame } from '../shared/gameApi';
 import { upTo, type BoardAction } from '../games/chessFamily';
 import DeleteGame from '../components/DeleteGame';
-import { chessFamilyView, GAME_TYPES, tableView, UNSUPPORTED_GAME_TEXT, type ChessFamilyView } from '../games/registry';
+import { chessFamilyView, duelView, GAME_TYPES, tableView, UNSUPPORTED_GAME_TEXT, type ChessFamilyView } from '../games/registry';
 import { forgetInvitation, invitationFor, rememberInvitation, type Identity } from '../shared/identity';
 import { newRequestId } from '../shared/requestId';
 import { setFlash } from '../shared/flash';
@@ -64,9 +64,11 @@ interface SharedGamePageProps {
   onIdentityRejected: () => void;
   /** The game turned out to be a table (Yatzy), which has its own page (#86). */
   onTable?: (game: TableGame) => void;
+  /** Or a Word duel, which has its own page too (#177). */
+  onDuel?: (game: DuelGame) => void;
 }
 
-export default function SharedGamePage({ identity, gameId, onIdentityRejected, onTable }: SharedGamePageProps) {
+export default function SharedGamePage({ identity, gameId, onIdentityRejected, onTable, onDuel }: SharedGamePageProps) {
   const [game, setGame] = useState<SharedGame | null>(null);
   const [missing, setMissing] = useState(false);
   // A game this client cannot show (a type it does not know, #53): explained, never guessed at.
@@ -96,6 +98,11 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
         else setUnsupported(true);
         return;
       }
+      if (isDuel(next)) {
+        if (duelView(next) && onDuel) onDuel(next);
+        else setUnsupported(true);
+        return;
+      }
       if (!chessFamilyView(next)) {
         setUnsupported(true);
         return;
@@ -103,7 +110,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
       setGame((current) => (current && current.id === next.id && current.revision > next.revision ? current : next));
       if (next.status !== 'waiting') forgetInvitation(identity.credential, next.id);
     },
-    [onTable, identity.credential],
+    [onTable, onDuel, identity.credential],
   );
 
   const refresh = useCallback(async () => {
@@ -417,7 +424,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
                 onJoined={(joined) => {
                   // The join came first: the game is on and stays.
                   accept(joined);
-                  setNotice(`${!isTable(joined) ? (joined.players.black?.displayName ?? 'Your friend') : 'Your friend'} joined just before you cancelled, so the game is on.`);
+                  setNotice(`${!isTable(joined) && !isDuel(joined) ? (joined.players.black?.displayName ?? 'Your friend') : 'Your friend'} joined just before you cancelled, so the game is on.`);
                 }}
                 onIdentityRejected={onIdentityRejected}
               />

@@ -175,6 +175,13 @@ The common service keeps the row lock and the row's revision for every type. For
 does not ask for or send that revision (`submitDuelAction`); for chess and Yatzy nothing
 changes. The contract is [decision 0004](decisions/0004-word-duel.md).
 
+In the site (#177) a duel is a third kind beside chess-family games and tables: the registry
+lists it under `DUEL_TYPES`, `duelView(game)` is the only way a page gets at its view, and
+it has its own page (`WordDuelPage`), history section and catalogue card. The chess and
+Yatzy pages, and "Play on one device", do not handle it. A further duel type would add its
+entry to the registry and the catalogue and its own page; the challenge, request, lobby and
+deletion code go by the family.
+
 ### A second schema version of one type (#135)
 
 Resigning from a Yatzy table is the first change to how an existing type is saved. It uses

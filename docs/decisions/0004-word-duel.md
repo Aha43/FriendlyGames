@@ -372,6 +372,24 @@ So:
   Both are tested against the real v0.8.0 site in #176, as its issue says. No answer to any
   client carries a duel's payload.
 
+## As built in #177
+
+The screen uses the contract as built in #176 and asks for nothing new from the backend.
+What it relies on, so that a later change to the contract knows what would break:
+
+- `wordDuel` in `GET /contract` is the only thing that makes the site offer the game. The
+  site always declares the type, so a duel that exists is shown whatever that flag says.
+- `canAct` alone decides *Needs you* or *Waiting*; the page derives nothing from phases.
+- The page never computes a clue. It shows `you.guesses[].clues`, and at the end the
+  opponent's as sent; the shared rules it imports are the alphabet, the lengths and the
+  spelling normaliser used to show a word before it is locked.
+- Whether an unconfirmed step arrived is read from the caller's own view: `you.word` for a
+  lock, `you.guesses[attempt - 1].word` for a guess, the game being finished for leave and
+  resign. A repeat carries the same request ID; `stale_progress` and `phase_changed` are
+  taken as news of the game, never as a reason to send something else.
+- A word is sent only in the body of the lock or the guess. It is not put in an address, a
+  request ID, storage, an error message or the console.
+
 ## As built in #176
 
 The backend follows the contract above. What it adds, and the one place it goes further:

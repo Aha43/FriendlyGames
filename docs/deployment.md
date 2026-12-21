@@ -143,8 +143,8 @@ No cutover statement is involved, and nothing in the tests writes to production.
 - **While no duel exists**, the function can return to `d28dac7` freely. The migration stays:
   the older function works on the wider checks.
 - **From the first duel on, the rollback floor is the function of this PR's merge commit**,
-  the first duel-aware backend. It is named in *Deployed versions* when it is deployed
-  (reviewed as the head of #176; a squash merge gives it a new ID).
+  the first duel-aware backend: **`a5faad9`**, deployed on 2026-12-20 (see *Deployed
+  versions*).
 - **Below the floor with duels in the database** (`d28dac7`, `4317032`): rehearsed with the
   real `4317032` function as a *limited* compatibility check, not a supported state. Data is
   safe and every duel is hidden: lists and history leave them out, a duel named by its ID is
@@ -168,6 +168,37 @@ No cutover statement is involved, and nothing in the tests writes to production.
   effect. Until #177 is live no such player can exist through the site.
 - Games that last changed at the same instant are now listed in one fixed order (by ID).
   Their order was undefined before; nothing else about lists changes.
+
+### Word duel screen (#177): order and rollback
+
+Site only: no migration, no function change, no stored value. The backend it needs
+(`a5faad9`) is already deployed and verified.
+
+1. Merge the #177 PR. Workers Builds publishes the site; nothing else is run.
+2. Verify: the footer shows the new build; *Start a game* shows a third card, **Word duel**,
+   with Norwegian chosen; an existing chess or Yatzy game opens as before. A whole duel is
+   tried with disposable players in #178, not as part of this step.
+
+The site offers the game only while `GET /contract` says `wordDuel: true`, which it reads on
+loading. On a backend that does not say so the card is absent, a duel that already exists is
+still shown if the backend sends it, and a start sent anyway is refused with a message that
+nothing was started (the v0.8.0 function refuses it by name; rehearsed).
+
+**Rollback.** Publish the previous site commit (`a5faad9`). The site that does not know the
+game is sent nothing of a duel: duels disappear from its lists and reappear, exactly as they
+were left, when a site that knows them is published again; the limits for such a site are
+those listed for the v0.8.0 site under #176 above (among them: *Delete profile* is refused
+for a player in an unfinished duel or with an open challenge to one). The backend stays at
+or above its floor, `a5faad9`. Nothing a player typed and had not sent is kept anywhere, so
+no site rollback loses saved play.
+
+**Limits to know.**
+
+- A word or guess that is typed and not yet sent exists only in the open page. Reloading,
+  closing the tab, logging out or another player entering in the same browser discards it;
+  the page says so where the word is chosen.
+- The browser never holds the other player's word before the end: clues are the server's,
+  and the page has no code path that computes one from a target.
 
 ### Log out (#174): order and rollback
 
@@ -412,6 +443,7 @@ until rolling forward; it loses nothing (docs/backend.md, "Rollout and the owner
 | 2026-12-19 | `905ca2e` | `4317032` | **The state v0.8.0 is prepared from** (Sprint 11, site only: #156 PR #165 `9b9045e`, #157 PR #166 `d35fd58`, #163 PR #167 `0c1af48`, #158 PR #168 `e9b3f20`, #159 PR #169 `a9b7ff9`, #160 PR #170 `905ca2e`; each merge published by Workers Builds). Read on 2026-12-19 at about 01:34 UTC, changing nothing: footer "v0.7.0 · Build 905ca2e"; `/health` backend `4317032`, ok, pooled; `/contract` level 3, `legacyStarts: "refused"`. **No backend deploy, migration or cutover in this sprint**: nothing under `supabase/` changed after `4317032`. The publication time of each site build was not read; the footer shows the last one. Rollback is the previous site build; it loses nothing stored, since the site keeps only what earlier versions kept. |
 | 2026-12-19 | `efe16b7` | `4317032` | **v0.8.0** (annotated tag `v0.8.0` → `efe16b7`, tagged by the owner at 12:45 UTC; [GitHub release](https://github.com/Aha43/FriendlyGames/releases/tag/v0.8.0) "v0.8.0 — Less scrolling, easier play" published 2026-12-19 12:45 UTC from the owner's account with `make release`, not a draft or prerelease, its notes equal to the v0.8.0 changelog section). Codex reviewed the release PR #171; the owner reported his phone trial ("Phone trial is done, did not see bugs.") and merged #171 from his GitHub account as `efe16b7` at 12:44 UTC, its content identical to the reviewed head `89104ef`, whose CI had passed ([run 50476046988](https://github.com/Aha43/FriendlyGames/actions/runs/50476046988)). Workers Builds published `efe16b7` (success 12:46 UTC); the site differs from `905ca2e` in the version only. CI on `main@efe16b7` passed on real Supabase at the first attempt ([run 50488933559](https://github.com/Aha43/FriendlyGames/actions/runs/50488933559): 763 unit, 292 backend + 22 migration, 148 browser + 4 with the v0.6.0 site, 0 unexpected backend errors); it finished at 12:54 UTC, after the tag and the release. Read at 12:49 UTC, changing nothing: footer "v0.8.0 · Build efe16b7"; `/health` backend `4317032`, ok, pooled; `/contract` level 3, `legacyStarts: "refused"`. **No backend deploy, migration or cutover**: nothing under `supabase/` differs between `4317032` and `efe16b7`. Rollback is the previous site build (`905ca2e`), which loses nothing stored. |
 | 2026-12-19/20 | `d28dac7` | `d28dac7` | **Log out** (#174, PR #180; backend deploy, **no migration**). Codex reviewed #180 at `d38a630` and found two session-isolation gaps, fixed in `7ce7bac` with further regressions in `05f5408`; the owner merged it from his GitHub account on 2026-12-19 at 23:57 UTC as `d28dac7`, identical in content to the last reviewed head `05f5408`, whose CI had passed ([run 50544813611](https://github.com/Aha43/FriendlyGames/actions/runs/50544813611)). Workers Builds published the site (success 23:58 UTC). The owner then ran the backend deploy; its backup is `20261219T235910Z-schema.sql` (36,324 bytes) and `20261219T235910Z-data.sql` (305,133 bytes), names and sizes as he reported them, contents not opened. The time the function went live was not recorded; the backup's name puts the deploy's start at 23:59:10 UTC. **Owner's verification, as reported:** existing games, logout, reload staying signed out, and re-entry restoring games all worked; backend `d28dac7` with `logout: true`, contract level 3 and legacy starts refused. Not stated: which browser or account he used. CI on `main@d28dac7` passed on real Supabase at the first attempt ([run 50556541878](https://github.com/Aha43/FriendlyGames/actions/runs/50556541878): 819 unit, 303 backend + 22 migration, 154 browser + 4 with the v0.6.0 site, 0 unexpected backend errors); it finished on 2026-12-20 at 00:06 UTC, after the deploy had started. Read on 2026-12-20 at 07:28 UTC in a browser on the owner's computer, changing nothing: footer "v0.8.0 · Build d28dac7"; `GET /health` reads `{"ok":true,"commit":"d28dac7…","pooled":true}`; `GET /contract` reads level 3, `challenges`, `yatzyResignation`, `profileDeletion` and `logout` true, `legacyStarts: "refused"`. Site and backend are the same commit. Rollback: the function may return to `4317032`; *Log out* then disappears from the site and credentials already ended stay ended (see "Log out (#174): order and rollback"). The version stays 0.8.0 until the v0.9.0 release. |
+| 2026-12-20 | `a5faad9` | `a5faad9` | **Word duel backend** (#176, PR #183; migration `20261220120000_wordduel_games.sql` and function; **the site does not offer the game**). Codex reviewed #183 at `84c8d18`, found that rematches bypassed saved-game validation, and approved the fix at `23a132c`, whose CI had passed ([run 50648036693](https://github.com/Aha43/FriendlyGames/actions/runs/50648036693)). Merged on the owner's instruction on 2026-12-20 at 18:41 UTC as `a5faad9`, a squash of that head. Workers Builds published the site (success 18:42 UTC); it is unchanged for players. CI on `main@a5faad9` passed on real Supabase at the first attempt ([run 50664627239](https://github.com/Aha43/FriendlyGames/actions/runs/50664627239), finished 18:50 UTC: 1083 unit, 345 backend + 23 migration, 154 browser + 7 with the v0.6.0 and v0.8.0 sites, 0 unexpected backend errors). The owner then deployed the backend. **Owner's verification, as reported:** backend `a5faad9` is healthy, Word duel is enabled, and his existing game opens correctly. Not reported, and so not recorded here: the time of the deploy, the backup's file names and sizes, and which browser or account he used. Read on 2026-12-20 at 22:56 UTC in a browser on the owner's computer, changing nothing: footer "v0.8.0 · Build a5faad9"; `GET /health` reads `{"ok":true,"commit":"a5faad9…","pooled":true}`; `GET /contract` reads level 3, `challenges`, `yatzyResignation`, `profileDeletion`, `logout` and `wordDuel` true, `legacyStarts: "refused"`. Site and backend are the same commit. **Rollback floor: the function of `a5faad9`**, the first that knows duels, from the first duel on (see "Word duel backend (#176): order and rollback"); no duel can be made through the site until #177 is published. The version stays 0.8.0 until the v0.9.0 release. |
 
 ### First deployment: verification and limits (2026-10-18)
 
