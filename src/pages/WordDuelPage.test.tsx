@@ -276,6 +276,63 @@ describe('guessing', () => {
     expect(row(1)).toHaveAccessibleName('Guess 1: SLOTH');
   });
 
+  it('takes no keys for the board while resignation is being asked: Enter on the question sends no guess', async () => {
+    const user = userEvent.setup();
+    const submit = vi.spyOn(gameApi, 'submitDuelAction').mockResolvedValue({ game: duel([...LOCKED, ...guesses(0, ['SLOTH'])]), duplicate: false });
+    show(duel(LOCKED));
+    await user.keyboard('slot');
+    await user.click(screen.getByText('Game', { exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Resign…' }));
+    const confirm = screen.getByRole('group', { name: 'Confirm resignation' });
+    expect(within(confirm).getByText(/Resign this game\?/)).toHaveFocus();
+    // A fifth letter, Enter, Backspace: none of them is the board's while the question is open.
+    await user.keyboard('h{Enter}{Backspace}');
+    expect(submit).not.toHaveBeenCalled();
+    expect(row(1)).toHaveAccessibleName('Guess 1, not sent yet: SLOT');
+    expect(confirm).toBeInTheDocument();
+    // With the full guess typed first, the same: Enter on the question uses no attempt.
+    await user.click(within(confirm).getByRole('button', { name: 'Keep playing' }));
+    await user.keyboard('h');
+    expect(row(1)).toHaveAccessibleName('Guess 1, not sent yet: SLOTH');
+    await user.click(screen.getByRole('button', { name: 'Resign…' }));
+    expect(screen.getByText(/Resign this game\?/)).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(submit).not.toHaveBeenCalled();
+    expect(status()).toHaveTextContent('Your guess · 6 left');
+    // Answered no, the board has its keys back.
+    await user.click(screen.getByRole('button', { name: 'Keep playing' }));
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })));
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(submit).toHaveBeenCalledWith(identity.credential, DUEL_ID, UUID, { type: 'guess', word: 'SLOTH', attempt: 1 });
+  });
+
+  it('does not claim a word was never saved when setup ended after its answer was lost', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const submit = vi.spyOn(gameApi, 'submitDuelAction').mockRejectedValue(new NetworkError('Could not reach the game server.'));
+    // The lock did arrive; then Harald left, which removes every locked word.
+    vi.spyOn(gameApi, 'getGame').mockResolvedValue({ game: duel([['word', 0, 'PLANT'], ['leave', 1]]) });
+    show(duel([]));
+    await user.type(screen.getByLabelText('Your word for Harald'), 'plant');
+    await user.click(screen.getByRole('button', { name: 'Check spelling' }));
+    await user.click(screen.getByRole('button', { name: 'Lock PLANT' }));
+    await screen.findByText(/Couldn’t confirm whether your word was locked/);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(4_100)));
+    await waitFor(() => expect(status()).toHaveTextContent('No result'));
+    expect(screen.getByText('Harald left before both words were locked.')).toBeInTheDocument();
+    expect(screen.queryByText(/Couldn’t confirm/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/was not saved/)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Setup ended before your lock was confirmed\. Words locked during setup are removed when it ends, so it can’t be told now whether yours arrived\. Either way it is gone, and it was shown to nobody\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(submit).toHaveBeenCalledTimes(1);
+    // The word itself is not on the page.
+    expect(document.body).not.toHaveTextContent('PLANT');
+    await user.click(screen.getByRole('button', { name: 'OK' }));
+    expect(screen.queryByText(/Setup ended before/)).not.toBeInTheDocument();
+  });
+
   it('sends one guess for two key presses that arrive before the page has drawn the first', async () => {
     const user = userEvent.setup();
     const answer = deferred<{ game: DuelGame; duplicate: boolean }>();

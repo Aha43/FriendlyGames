@@ -1,7 +1,7 @@
 {
   "name": "FriendlyGames",
   "short_name": "FriendlyGames",
-  "description": "Chess, Fischer Random and Yatzy with friends.",
+  "description": "Games with friends.",
   "start_url": "/",
   "scope": "/",
   "display": "browser",

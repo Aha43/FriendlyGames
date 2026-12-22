@@ -317,8 +317,16 @@ test('at 320 px with long names: six guesses used up, a resignation, both boards
   await openDuel(b, gameId);
   await expect(b.getByText(`${arne.name}: has finished`, { exact: false })).toBeVisible();
   await b.getByText('Game', { exact: true }).click();
+  // A whole guess is typed and not sent. Enter on the question about resigning must not send it.
+  await typeLetters(b, 'sloth');
+  await expect(row(b, 1)).toHaveAccessibleName('Guess 1, not sent yet: SLOTH');
   await b.getByRole('button', { name: 'Resign…' }).click();
   await expect(b.getByRole('group', { name: 'Confirm resignation' })).toContainText(`${arne.name} wins.`);
+  await expect(b.getByText(/^Resign this game\?/)).toBeFocused();
+  await b.keyboard.press('Enter');
+  await expect(b.getByRole('group', { name: 'Confirm resignation' })).toBeVisible();
+  await expect(status(b)).toHaveText('Your guess · 6 left');
+  expect((await seen(api, harald, gameId)).moveCount).toBe(0);
   await b.getByRole('button', { name: 'Resign', exact: true }).click();
   await expect(status(b)).toHaveText(`${arne.name} won`);
   await expect(b.getByText(`You resigned, so ${arne.name} wins.`)).toBeVisible();

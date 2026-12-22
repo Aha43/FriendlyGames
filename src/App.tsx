@@ -410,7 +410,7 @@ export default function App() {
         <h1>
           <a href="#/">FriendlyGames</a>
         </h1>
-        <span className="topbar-game">Chess &amp; Yatzy</span>
+        <span className="topbar-game">Games with friends</span>
         <nav className="topbar-nav" aria-label="Main">
           {route.page === 'local' ? <a href="#/">Your games</a> : <a href="#/local">Play on one device</a>}
           {identity && route.page !== 'local' && (

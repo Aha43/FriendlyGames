@@ -348,8 +348,14 @@ Decisions made while building, for review:
   and Ø are typed on many keyboards; Ctrl and ⌘ shortcuts are left to the browser.
 - Enter sends the guess also while a letter button has focus (Space presses the button), so
   a keyboard player who has tabbed into the letters does not type a letter by pressing Enter.
-- The invitation texts and the page header still name "Chess, Fischer Random or Yatzy" /
-  "Chess & Yatzy". They are true as far as they go; changing them is left to the owner.
+- The page header and the web manifest say "Games with friends", and the invitation texts
+  say "start a game together", instead of listing the games, so they stay true as games are
+  added (the owner's wording, from the review of #184).
+- While *Leave game…* or *Resign…* is being asked, the board takes no keys: Enter on the
+  question never sends a guess (review of #184).
+- When a lock's answer was lost and setup then ended, the page says that locked words are
+  removed when setup ends and that it cannot be told whether the word arrived; it does not
+  claim it was not saved (review of #184).
 
 Known limits, recorded rather than hidden:
 

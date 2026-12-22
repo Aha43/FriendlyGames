@@ -143,7 +143,7 @@ export default function FriendInvitePage({ identity, token, onIdentity, onIdenti
           <p role="status">
             {accepted === null && 'You’ve already accepted this invitation. '}
             You’ll find {friend} under <strong>Play with</strong> when you start a game, and {friend} finds you there too. No
-            game has been started: choose Chess, Fischer Random or Yatzy whenever you like.
+            game has been started: choose one whenever you like.
           </p>
           <div className="button-row">
             <button type="button" className="button button-primary" onClick={() => toGames(friend)}>
@@ -166,7 +166,7 @@ export default function FriendInvitePage({ identity, token, onIdentity, onIdenti
           <h2 id="friend-title">{name} invites you to play</h2>
           <p>
             Accept to connect with {name} on FriendlyGames. You’ll then find each other under <strong>Play with</strong> and can
-            start Chess, Fischer Random or Yatzy. Accepting doesn’t start a game.
+            start a game together. Accepting doesn’t start a game.
           </p>
           {identity ? (
             <>

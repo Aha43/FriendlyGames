@@ -93,7 +93,7 @@ export default function InviteFriend({ identity, paste, onClose, onIdentityRejec
     <FocusView title="Invite a friend" className="invite-friend" held={busy} focusTitle={!paste} onClose={onClose}>
       <p>
         Get a link to send to a friend, without choosing a game first. When they accept, you find each other under{' '}
-        <strong>Play with</strong> and can start Chess, Fischer Random or Yatzy. One link is for one friend and works for{' '}
+        <strong>Play with</strong> and can start a game together. One link is for one friend and works for{' '}
         {validDays} days.
       </p>
 

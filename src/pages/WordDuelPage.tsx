@@ -55,11 +55,12 @@ interface Pending {
  * player makes this player's steps, so their own side says whether it arrived: `saved`, or
  * `other` when something else of theirs took its place first (another tab). `null`: not known yet.
  */
-function settledBy(action: DuelAction, game: DuelGame): 'saved' | 'other' | null {
+function settledBy(action: DuelAction, game: DuelGame): 'saved' | 'other' | 'ended' | null {
   const view = game.wordduel;
   if (action.type === 'word') {
     if (view.you.word !== null) return view.you.word === action.word ? 'saved' : 'other';
-    return game.status === 'finished' ? 'other' : null;
+    // Setup that ended removed every locked word: whether this one had arrived cannot be told.
+    return game.status === 'finished' ? 'ended' : null;
   }
   if (action.type === 'guess') {
     const made = view.you.guesses[action.attempt - 1];
@@ -68,8 +69,9 @@ function settledBy(action: DuelAction, game: DuelGame): 'saved' | 'other' | null
   }
   if (game.status !== 'finished' || !view.outcome) return null;
   // Leaving or resigning: saved if the game ended that way by this player's doing.
-  if (action.type === 'leave') return view.outcome.kind === 'none' && view.outcome.leftBy === 'you' ? 'saved' : 'other';
-  return view.outcome.kind === 'forfeit' && view.outcome.winner === 'opponent' ? 'saved' : 'other';
+  // Ended another way: whether this player's own step arrived first or too late is not known either.
+  if (action.type === 'leave') return view.outcome.kind === 'none' && view.outcome.leftBy === 'you' ? 'saved' : 'ended';
+  return view.outcome.kind === 'forfeit' && view.outcome.winner === 'opponent' ? 'saved' : 'ended';
 }
 
 interface WordDuelPageProps {
@@ -254,8 +256,10 @@ export default function WordDuelPage({ identity, gameId, initial, onIdentityReje
   // here: on many keyboards they are how Å, Æ and Ø are typed. Enter sends the guess, also when one of the letter
   // buttons has focus (after a tap or a click on it): there Space presses the button and Enter
   // means what it means on the board. On any other control Enter is that control's own.
+  // While the player is being asked whether to leave or resign, the board takes no keys at all:
+  // Enter on that question must never send a guess.
   useEffect(() => {
-    if (!canGuess || busy) return;
+    if (!canGuess || busy || confirming !== null) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || (event.ctrlKey && !event.altKey) || event.defaultPrevented) return;
       const target = event.target instanceof Element ? event.target : null;
@@ -274,7 +278,7 @@ export default function WordDuelPage({ identity, gameId, initial, onIdentityReje
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [canGuess, busy, letters, type, erase, submitGuess]);
+  }, [canGuess, busy, confirming, letters, type, erase, submitGuess]);
 
   // Move focus to a question when it opens, so keyboard and screen-reader users land on it.
   useEffect(() => {
@@ -393,6 +397,16 @@ export default function WordDuelPage({ identity, gameId, initial, onIdentityReje
           <p className="banner banner-warning" role="status">
             Something else was saved for you before that arrived, perhaps from another tab or device. This is your game now; what you
             sent from here was not saved.{' '}
+            <button type="button" className="text-button" onClick={() => setPending(null)}>
+              OK
+            </button>
+          </p>
+        )}
+        {settled === 'ended' && pending && (
+          <p className="banner banner-warning" role="status">
+            {pending.action.type === 'word'
+              ? 'Setup ended before your lock was confirmed. Words locked during setup are removed when it ends, so it can’t be told now whether yours arrived. Either way it is gone, and it was shown to nobody.'
+              : 'The game ended before that was confirmed. This is how it ended.'}{' '}
             <button type="button" className="text-button" onClick={() => setPending(null)}>
               OK
             </button>

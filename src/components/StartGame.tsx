@@ -222,7 +222,7 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
               </p>
               {!duelOffered && (
                 <p className="banner banner-warning" role="status">
-                  Word duel isn’t available on the game server right now, so it can’t be started. Chess and Yatzy can.
+                  Word duel isn’t available on the game server right now, so it can’t be started. The other games can.
                 </p>
               )}
             </div>

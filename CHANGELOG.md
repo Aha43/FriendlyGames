@@ -30,6 +30,8 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ### Changed
 
+- The page header and the invitation texts say "Games with friends" and "start a game
+  together" instead of listing the games (#177).
 - Tabs of one browser now agree on who is signed in: when you log out or someone else
   enters in one tab, the others follow instead of going on as the previous player, and a
   late answer for the previous player can no longer touch the next one's saved links (#174).
