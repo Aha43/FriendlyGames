@@ -2,9 +2,8 @@
 
 The [roadmap](roadmap.md) names version destinations. The active route is
 [Sprint 12](sprint-12.md), v0.9.0 — Word duel with friends and Log out. Log out
-(#174) is deployed, the rules/private-record contract (#175) is reviewed and merged and
-the Word duel backend (#176) is deployed; the screen (#177) follows, then release
-qualification (#178).
+(#174), the Word duel backend (#176) and the Word duel screen (#177) are live, and
+version 0.9.0 is prepared (#178); tagging and publishing it are the owner's.
 [Sprint 11](sprint-11.md) records released v0.8.0 — Less scrolling, easier play.
 Sprint 10 records released v0.7.0
 and its completed challenge cutover of 2026-12-14. Sprint 9
