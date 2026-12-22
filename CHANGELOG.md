@@ -75,15 +75,19 @@ The release itself deploys nothing and changes only the version in the footer.
   does not lock anyone out.
 - If the game server cannot be reached when you log out, the browser still forgets you, but
   the sign-in may still be valid on the server, and the page says that it could not be
-  confirmed as ended. Logging out also gives up the page's memory of a request whose answer
-  was late; the page says so first when there is one.
+  confirmed as ended. If you log out while a request to delete a profile is still
+  unanswered, the browser forgets the account and then says that the request may still go
+  through and that it can no longer find out. That warning is only about an unanswered
+  profile deletion.
 - Accessibility of Word duel was checked by keyboard and by reading roles and names in
   Chromium. It was not tried with a screen reader, switch, voice control or magnifier, and
   contrast was not measured. On a 320 px phone the letter buttons are 44 px high and about
   26 px wide. This release claims no accessibility certification.
 - Browser tests run in Chromium only, and they send Æ, Ø and Å from "the keyboard" as the
   key event a Norwegian keyboard gives. Real-browser use is the owner's own trials, recorded
-  in [Sprint 12](docs/sprint-12.md) exactly as reported.
+  in [Sprint 12](docs/sprint-12.md) exactly as reported: both languages worked well on the
+  live site on 2026-12-22, with friction at an initial refresh and with focus noted, cause
+  not confirmed.
 - The backend cannot go back behind `a5faad9`, the first that knows Word duels, once a duel
   exists; an earlier function would leave them unreadable and could not delete the profile
   of a player in one. See [deployment.md](docs/deployment.md).

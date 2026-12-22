@@ -513,11 +513,19 @@ resignation question sending a guess, and recovery claiming a word was never sav
 - **2026-12-20, after the #176 backend deploy:** reported as "backend `a5faad9` is healthy,
   Word duel is enabled, and your existing game opens correctly". The game could not yet be
   started from the site then.
-- **The finished result (asked for on 2026-12-22, not yet reported):** with disposable
-  players and two browsers, (1) switch from the test player to himself with *Log out*;
-  (2) a Word duel in Norwegian and (3) one in English, each to its final page; (4) open an
-  existing game that is under way. For each: date, device and browser, the footer's build,
-  and what he saw. This entry is completed only with what he reports.
+- **2026-12-22, the finished result on the live site.** Asked for: with disposable players
+  and two browsers, switching from the test player to himself with *Log out*, a Word duel
+  in Norwegian and one in English to their final pages, and opening an existing game under
+  way; for each the device, browser, footer build and what he saw. Reported by the owner:
+  "Norwegian and English Word duels both worked well, including the Norwegian final result
+  screen." Relayed with it, as observations with **no confirmed cause**: friction at an
+  initial refresh, and friction with focus. What happened in either case, on which screen
+  and in which browser, was not stated to the implementer and is not described here;
+  neither has been reproduced, and no change was made for them in this release.
+  **Not reported,** and so not recorded as done: the device and browser, the build shown in
+  the footer (the live site was build `2e2aa74` from 19:42 UTC that day), the switch with
+  *Log out*, and the opening of an existing game. The earlier reports of Log out
+  (2026-12-19/20) and of an existing game opening (2026-12-20) are the ones above.
 
 ### Limits
 
