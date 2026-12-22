@@ -63,8 +63,9 @@ test('every choice there is, by keyboard at 320px: the game first, then its vari
   await openLobby(page);
   await startGame(page);
 
-  // Two games and nothing that cannot be played; Chess and Standard are where it starts, as before.
-  expect(await names(page, 'Game')).toEqual(['Chess', 'Yatzy']);
+  // Three games and nothing that cannot be played; Chess and Standard are where it starts, as before.
+  // (Word duel's own choice, its language, is followed through in word-duel.spec.ts.)
+  expect(await names(page, 'Game')).toEqual(['Chess', 'Yatzy', 'Word duel']);
   expect(await names(page, 'Variant')).toEqual(['Standard', 'Fischer Random (Chess960)']);
   await expect(radio(page, 'Chess')).toBeChecked();
   await expect(radio(page, 'Standard')).toBeChecked();

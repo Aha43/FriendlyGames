@@ -111,10 +111,99 @@ export interface TableGame {
   canDelete?: boolean;
 }
 
+/** The two seats of a Word duel: `p1` is the challenger. */
+export type DuelSeat = 'p1' | 'p2';
+export type DuelLanguage = 'en' | 'no';
+export type DuelClue = 'correct' | 'present' | 'absent';
+/** A guess and what the server says about each of its letters. The clues are never worked out here. */
+export interface DuelGuess {
+  word: string;
+  clues: DuelClue[];
+}
+
+/**
+ * One player's own side of a Word duel (#176), as the server makes it for them. Nothing about
+ * the other player's word, guesses or number of guesses is in it until the game has ended with
+ * a result: then, and only then, `opponent` carries their word and guesses.
+ */
+export interface DuelView {
+  language: DuelLanguage;
+  phase: 'setup' | 'playing' | 'finished';
+  you: {
+    status: 'choosing' | 'playing' | 'finished';
+    /** The word this player locked for the other to find; null until locked, and after a game with no result. */
+    word: string | null;
+    guesses: DuelGuess[];
+    guessesLeft: number;
+  };
+  opponent: { status: 'choosing' | 'playing' | 'finished'; word?: string; guesses?: DuelGuess[] };
+  /** What this player may do now. */
+  moves: ('word' | 'guess' | 'leave' | 'resign')[];
+  /** The number the next guess is sent with; null when no guess can be made. */
+  nextGuess: number | null;
+  outcome:
+    | null
+    /** Both finished: who needed fewer guesses, or null for a draw. */
+    | { kind: 'complete'; winner: 'you' | 'opponent' | null }
+    /** Someone resigned after both words were locked. */
+    | { kind: 'forfeit'; winner: 'you' | 'opponent' }
+    /** Someone left before both words were locked: no result, and no word is kept or shown. */
+    | { kind: 'none'; leftBy: 'you' | 'opponent' };
+}
+
+/** A Word duel (#176, #177): two players, each guessing the other's five-letter word on their own. */
+export interface DuelGame {
+  id: string;
+  type: 'wordduel';
+  schemaVersion: number;
+  status: 'active' | 'finished';
+  result: DuelSeat | 'draw' | 'none' | null;
+  termination: 'duel-complete' | 'resignation' | 'left-setup' | null;
+  /** This player's own version of the game: it changes exactly when what they are shown does. */
+  revision: number;
+  createdAt: string;
+  /** Moves only on what both players are told: a word locked, a player finishing, the end. */
+  updatedAt: string;
+  players: Partial<Record<DuelSeat, PlayerSummary & { deleted?: boolean }>>;
+  yourSeat: DuelSeat;
+  /** Nobody is "to move" in a duel. */
+  turn: null;
+  /** This player's own guesses. */
+  moveCount: number;
+  /** Whether the game waits for something only this player can do: lock a word, or guess. */
+  canAct: boolean;
+  wordduel: DuelView;
+  rematchGameId: string | null;
+  canDelete?: boolean;
+}
+
 /** Any game the server sends this client. */
-export type AnyGame = SharedGame | TableGame;
+export type AnyGame = SharedGame | TableGame | DuelGame;
 
 export const isTable = (game: AnyGame): game is TableGame => game.type === 'yatzy';
+export const isDuel = (game: AnyGame): game is DuelGame => game.type === 'wordduel';
+
+/** Finished duels with one opponent: a record of its own, never part of a chess tally (#176). */
+export interface DuelHistoryEntry {
+  gameType: string;
+  opponent: PlayerSummary & { deleted?: boolean };
+  wins: number;
+  draws: number;
+  losses: number;
+  /** Games that ended before both words were locked. Not draws, and in no tally. */
+  noResult: number;
+  games: {
+    id: string;
+    finishedAt: string;
+    outcome: 'win' | 'loss' | 'draw' | 'none';
+    termination: NonNullable<DuelGame['termination']>;
+    yourSeat: DuelSeat;
+    /** This player's own guesses. */
+    moveCount: number;
+  }[];
+}
+
+export type DuelAction = { type: 'word'; word: string } | { type: 'guess'; word: string; attempt: number } | { type: 'leave' } | { type: 'resign' };
 
 /** A finished table in the history: its own ranking, never part of a chess tally. */
 export interface TableResult {
@@ -173,6 +262,7 @@ export interface FriendInvitationPreview {
 /** One seat of a challenge (#133): the seat in the game to be, who sits there, and whether they are ready. */
 export interface ChallengeSeat {
   position: number;
+  /** White/Black for chess; p1–p4 at a table; p1/p2 in a duel. */
   seat: Seat | TableSeat;
   /** Null for a link seat nobody has taken yet. */
   player: PlayerSummary | null;
@@ -188,6 +278,8 @@ export interface Challenge {
   type: string;
   /** Yatzy: "forced" or "free"; otherwise null. */
   mode: 'forced' | 'free' | null;
+  /** Word duel only: the language both words and all guesses are in. */
+  language?: DuelLanguage;
   state: 'pending' | 'started' | 'declined' | 'cancelled';
   revision: number;
   createdAt: string;
@@ -210,6 +302,8 @@ export interface Challenge {
 export interface ChallengeLinkPreview {
   host: { displayName: string };
   type: string;
+  /** Word duel only. */
+  language?: DuelLanguage;
   /** `open`: can be answered. `own`: the viewer sent it. Otherwise where the viewer's own answer stands. */
   state: 'open' | 'own' | 'accepted' | 'started' | 'declined' | 'cancelled';
   challengeId?: string;
@@ -228,6 +322,8 @@ export interface Notice {
   challengeId: string;
   type: string;
   mode: 'forced' | 'free' | null;
+  /** Word duel only. */
+  language?: DuelLanguage;
   /** Who declined or cancelled; null when it ended without anyone doing so. */
   actor: { displayName: string } | null;
   reason: { preset: DeclinePreset | null; text: string | null } | null;
@@ -243,6 +339,8 @@ export interface Contract {
   profileDeletion?: boolean;
   /** A backend that can end this browser's credential when the player logs out (#174). */
   logout?: boolean;
+  /** A backend that knows Word duel (#176). Without it the site does not offer the game. */
+  wordDuel?: boolean;
   /** `refused` once the owner has cut over: games then start through challenges only. */
   legacyStarts: 'allowed' | 'refused';
 }
@@ -252,6 +350,8 @@ export type ChallengeTarget =
   | { type: string; friendPlayerId: string }
   | { type: string; friendEmail: string }
   | { type: 'yatzy'; mode: 'forced' | 'free'; friendPlayerIds: string[] }
+  | { type: 'wordduel'; language: DuelLanguage; friendPlayerId: string }
+  | { type: 'wordduel'; language: DuelLanguage; friendEmail: string }
   | { rematchOf: string };
 
 export type GameAction =
@@ -283,6 +383,11 @@ export interface ProfileDeletion {
     cancelsWaitingGames: { gameId: string; type: string }[];
     /** Pending challenges: cancelled as host, declined as guest; `told` get a notice. */
     cancelsChallenges: { challengeId: string; type: string; role: 'host' | 'guest'; told: Named[] }[];
+    /**
+     * Word duels under way (#176), from a backend that knows them. `no_result`: a word is still to
+     * be locked, so nobody wins and no word is shown. `forfeit`: both are locked, the opponent wins.
+     */
+    endsDuels?: { gameId: string; type: string; language: DuelLanguage | null; opponent: Named | null; effect: 'no_result' | 'forfeit' }[];
     keeps: { finishedGames: number };
     removes: { connections: number; friendInvitations: number; devices: number };
   };
@@ -446,7 +551,7 @@ async function attemptRequest<T>(method: 'GET' | 'POST' | 'DELETE', path: string
  * from the chess view rather than show "undefined moves" in the meantime.
  */
 function withCommonFields(game: AnyGame): AnyGame {
-  if (isTable(game)) return game;
+  if (isTable(game) || isDuel(game)) return game;
   const chess: SharedGame = game;
   if ((chess.turn !== undefined && chess.moveCount !== undefined) || !chess.chess) return chess;
   return { ...chess, turn: chess.turn ?? chess.chess.turn, moveCount: chess.moveCount ?? chess.chess.moves.length };
@@ -477,7 +582,7 @@ export const gameApi = {
    * Finished chess-family games per opponent with an exact tally, and finished tables on their
    * own list (absent from a backend before #85).
    */
-  history: (credential: string) => request<{ history: HistoryEntry[]; tables?: TableResult[] }>('GET', '/history', credential),
+  history: (credential: string) => request<{ history: HistoryEntry[]; tables?: TableResult[]; duels?: DuelHistoryEntry[] }>('GET', '/history', credential),
   /** A new game with the same two players, colours swapped. Both players asking get the same game. */
   rematch: (credential: string, id: string) =>
     request<{ game: SharedGame; duplicate: boolean }>('POST', `/games/${encodeURIComponent(id)}/rematch`, credential),
@@ -550,6 +655,14 @@ export const gameApi = {
       expectedRevision,
       action,
     }),
+  /**
+   * A step in a Word duel (#176): lock a word, guess, leave or resign. No revision is sent: a
+   * guess names which of the player's own six it is, and the other player's guesses never refuse
+   * it. Repeating the same request ID with the same action is answered once, with the game as
+   * it is now. The word travels in the body only.
+   */
+  submitDuelAction: (credential: string, id: string, requestId: string, action: DuelAction) =>
+    request<{ game: DuelGame; duplicate: boolean }>('POST', `/games/${encodeURIComponent(id)}/actions`, credential, { requestId, action }),
   /**
    * What deleting a finished game would do, for the confirmation (#93): the co-players who would
    * leave this player's "Play with" list because it is the last game they share.

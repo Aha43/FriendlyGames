@@ -19,6 +19,8 @@ let resignation = false;
 let profileDeletion = false;
 // Whether the backend can end this browser's credential at Log out (#174). False until it says so.
 let logout = false;
+// Whether the backend knows Word duel (#176). False until it says so.
+let wordDuel = false;
 
 export async function askStarts(): Promise<Starts> {
   try {
@@ -27,6 +29,7 @@ export async function askStarts(): Promise<Starts> {
     resignation = contract?.yatzyResignation === true;
     profileDeletion = contract?.profileDeletion === true;
     logout = contract?.logout === true;
+    wordDuel = contract?.wordDuel === true;
   } catch (e) {
     // "No such route" is an answer: a backend from before challenges. Anything else is no answer.
     if (e instanceof ApiError && e.status === 404) {
@@ -34,6 +37,7 @@ export async function askStarts(): Promise<Starts> {
       resignation = false;
       profileDeletion = false;
       logout = false;
+      wordDuel = false;
     } else return lastKnown;
   }
   return lastKnown;
@@ -45,6 +49,16 @@ export function forgetStarts(): void {
   resignation = false;
   profileDeletion = false;
   logout = false;
+  wordDuel = false;
+}
+
+/**
+ * Whether the deployed backend knows Word duel (#176), asked the same way as the others. Until
+ * it has said yes, Start a game does not list the game: a family that cannot be played is not
+ * advertised. Duels that already exist are shown whatever this says; the backend sent them.
+ */
+export function useWordDuel(): boolean {
+  return useOffered(() => wordDuel);
 }
 
 /**

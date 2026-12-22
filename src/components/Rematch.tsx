@@ -3,7 +3,7 @@
 // challenge. On a backend from before challenges it starts at once, as it always did.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStarts } from '../shared/contract';
-import { ApiError, gameApi, NetworkError, type Challenge, type SharedGame } from '../shared/gameApi';
+import { ApiError, gameApi, NetworkError, type Challenge } from '../shared/gameApi';
 import type { Identity } from '../shared/identity';
 import { newRequestId } from '../shared/requestId';
 import { navigate } from '../shared/route';
@@ -14,7 +14,8 @@ const POLL_MS = 15_000;
 
 interface RematchProps {
   identity: Identity;
-  game: SharedGame;
+  /** The finished game: a chess-family game, or a Word duel (always by a challenge). */
+  game: { id: string };
   /** The other player's name. */
   opponent: string;
   /** "Play again (you take Black)": what a rematch would be. */

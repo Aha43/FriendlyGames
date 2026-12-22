@@ -14,17 +14,30 @@ versions live in `package.json`; actual deployments are recorded separately in
   anyone who enters your email can still open your games. The button appears once the
   backend that can end a sign-in is deployed. If the server cannot be reached, the browser
   still forgets you and says that ending the sign-in could not be confirmed (#174).
+- **Word duel**, a third game in *Start a game*. You and a friend each choose a secret
+  five-letter word for the other, in Norwegian (with Æ, Ø, Å) or English, then guess on your
+  own boards in your own time, six guesses each. Whoever needs fewer guesses wins; the same
+  number, or neither finding it, is a draw. No list of words is checked, so agree between
+  you to use ordinary words. You challenge a friend by name, or by email or link, as for the
+  other games, and nothing starts until they accept. Clues are shown by colour, by a mark
+  and in words; letters can be typed or tapped. The game is under *Needs you* whenever it
+  waits for you, which can be for both of you at once. At the end both words and both
+  boards are shown, and you can play again in the same language. Before both words are
+  locked either of you can leave with no result, which is listed apart from wins, draws and
+  losses and shows no word; after that, leaving is resigning. A word or guess you have typed
+  but not sent is kept only in the open page: a reload loses it. Each plays on their own
+  device; there is no *Play on one device* for Word duel (#177).
 
 ### Changed
 
+- The page header and the invitation texts say "Games with friends" and "start a game
+  together" instead of listing the games (#177).
 - Tabs of one browser now agree on who is signed in: when you log out or someone else
   enters in one tab, the others follow instead of going on as the previous player, and a
   late answer for the previous player can no longer touch the next one's saved links (#174).
 - Delete profile now speaks of the browsers you are signed in in, not of devices (#174).
-- The game server knows **Word duel** (two players each set a secret five-letter word for the
-  other, in English or Norwegian, and guess independently), ready for the screen that will
-  offer it. **The site does not offer it yet**, and nothing changes for the games it has. A
-  browser tab that was never reloaded is sent nothing of a duel (#176).
+- The game server knows **Word duel** (#176), the backend of the game above. A browser tab
+  of the site that was never reloaded is sent nothing of a duel.
 - Games that last changed at the same moment now always come in the same order in *Your
   games*; their order could differ between two looks before (#176).
 

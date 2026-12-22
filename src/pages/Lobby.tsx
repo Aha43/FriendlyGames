@@ -2,17 +2,19 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import CancelWaitingGame from '../components/CancelWaitingGame';
 import ChallengeList, { Notices } from '../components/Challenges';
 import ChessHistory from '../components/ChessHistory';
+import DuelHistory from '../components/DuelHistory';
 import InvitedEmail from '../components/InvitedEmail';
 import InviteFriend from '../components/InviteFriend';
 import { ShowMore, TabRow, type TabInfo } from '../components/LobbyTabs';
 import StartGame from '../components/StartGame';
 import YatzyHistory from '../components/YatzyHistory';
-import { tableView, typeLabel } from '../games/registry';
+import { duelView, tableView, typeLabel } from '../games/registry';
+import { describeDuel, LANGUAGE_LABELS, opponentOf, progressText } from '../games/wordduel';
 import { describeTable, MODE_LABELS, othersAt, seated } from '../games/yatzy';
 import { useStarts } from '../shared/contract';
 import { describeGame, opponentName } from '../shared/describe';
 import { setFlash, takeFlash } from '../shared/flash';
-import { ApiError, gameApi, isTable, type AnyGame, type Challenge, type HistoryEntry, type Notice, type TableResult } from '../shared/gameApi';
+import { ApiError, gameApi, isDuel, isTable, type AnyGame, type Challenge, type DuelHistoryEntry, type HistoryEntry, type Notice, type TableResult } from '../shared/gameApi';
 import { forgetInvitation, type Identity } from '../shared/identity';
 import { finishedCount, GAMES_LIMIT, needsYou, splitOngoing, tabCount, watching, type Source } from '../shared/lobbyLists';
 import { panelId, tabId, useFocusFallback, useShown } from '../shared/lobbyParts';
@@ -53,6 +55,8 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
   const [returned, setReturned] = useState(0);
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [tables, setTables] = useState<TableResult[]>([]);
+  // Finished Word duels (#177): their own record, from a backend that knows them.
+  const [duels, setDuels] = useState<DuelHistoryEntry[]>([]);
   // A one-off message from the page the player just left, e.g. after deleting a game (#93).
   const [flash, setShownFlash] = useState(takeFlash);
   const [failed, setFailed] = useState<Failed>({ games: false, challenges: false, history: false });
@@ -90,13 +94,14 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
     if (news.status === 'fulfilled' && news.value) setNotices(news.value.notices);
     if (games.status === 'fulfilled') {
       setReturned(games.value.games.length);
-      // A table in a schema this client cannot read is left out, like any unknown game.
-      setGames(games.value.games.filter((game) => !isTable(game) || tableView(game)));
+      // A table or a duel in a schema this client cannot read is left out, like any unknown game.
+      setGames(games.value.games.filter((game) => (!isTable(game) || tableView(game)) && (!isDuel(game) || duelView(game))));
       for (const game of games.value.games) if (game.status !== 'waiting') forgetInvitation(identity.credential, game.id);
     }
     if (history.status === 'fulfilled') {
       setHistory(history.value.history);
       setTables((history.value.tables ?? []).filter((table) => table.gameType === 'yatzy' && table.result?.yatzy?.standings));
+      setDuels((history.value.duels ?? []).filter((entry) => entry.gameType === 'wordduel' && Array.isArray(entry.games)));
     }
 
     const failure = [games, history, pending, news].find((r) => r.status === 'rejected')?.reason;
@@ -183,10 +188,10 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
       id: 'finished',
       label: 'Finished',
       unit: gamesUnit,
-      count: tabCount([{ count: history === null ? null : finishedCount(history, tables), failed: failed.history, name: 'finished games' }]),
+      count: tabCount([{ count: history === null ? null : finishedCount(history, tables, duels), failed: failed.history, name: 'finished games' }]),
     },
   ];
-  const nothingYet = loaded !== null && challenges !== null && loaded.length === 0 && history !== null && history.length === 0 && tables.length === 0 && incoming.length + outgoing.length === 0;
+  const nothingYet = loaded !== null && challenges !== null && loaded.length === 0 && history !== null && history.length === 0 && tables.length === 0 && duels.length === 0 && incoming.length + outgoing.length === 0;
   // Whether there are challenges is known: they loaded, or this backend has none.
   const challengesKnown = challenges !== null || !withChallenges;
   const lists = { identity, onIdentityRejected, onChanged: refresh, onMessage: setShownFlash };
@@ -262,9 +267,10 @@ export default function Lobby({ identity, onIdentityRejected }: LobbyProps) {
         <TabPanel tab="finished" selected={tab}>
           {history === null && !failed.history && <p className="muted">Looking for your finished games…</p>}
           {missing.history && <p className="muted">Your finished games could not be loaded.</p>}
-          {history !== null && history.length === 0 && tables.length === 0 && <p className="muted empty">Finished games will be kept here.</p>}
+          {history !== null && history.length === 0 && tables.length === 0 && duels.length === 0 && <p className="muted empty">Finished games will be kept here.</p>}
           {history && <ChessHistory history={history} playerId={identity.playerId} />}
           <YatzyHistory tables={tables} playerId={identity.playerId} />
+          <DuelHistory duels={duels} playerId={identity.playerId} />
         </TabPanel>
       </section>
 
@@ -454,6 +460,23 @@ function GameLinks({
             </li>
           );
         }
+        if (isDuel(game)) {
+          // No turns: the duel is the player's while they have a word to lock or a guess to make.
+          // Nothing of the other player's progress is known here, so nothing of it is shown.
+          const yours = needsYou(game);
+          return (
+            <li key={game.id}>
+              <a href={`#/game/${game.id}`} className={`game-link${yours ? ' game-link-your-turn' : ''}`}>
+                <span className="game-link-title">vs {opponentOf(game)}</span>
+                <span className="game-link-status">{describeDuel(game)}</span>
+                <span className="game-link-meta">
+                  <span className="game-link-type game-link-type-wordduel">Word duel</span> · {LANGUAGE_LABELS[game.wordduel.language]} ·{' '}
+                  {progressText(game.wordduel)}
+                </span>
+              </a>
+            </li>
+          );
+        }
         const opponent = opponentName(game);
         const yourTurn = needsYou(game);
         return (
@@ -483,7 +506,7 @@ function GameLinks({
                 }}
                 onJoined={(joined) => {
                   // The join came first: the game is on and stays. Show it as it now is.
-                  const who = !isTable(joined) ? joined.players.black?.displayName : null;
+                  const who = !isTable(joined) && !isDuel(joined) ? joined.players.black?.displayName : null;
                   setFlash(`${who ?? 'Your friend'} joined just before you cancelled, so the game is on.`);
                   navigate(`#/game/${joined.id}`);
                 }}

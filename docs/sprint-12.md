@@ -272,6 +272,17 @@ backend commits, with separate directories, builds, ports and tests, and the loc
 comparison made for each. While adding v0.8.0 the extraction failed on the size of its
 archive (Node's default megabyte of output), which is fixed.
 
+### Deployed (#176)
+
+Merged on the owner's instruction as `a5faad9` on 2026-12-20 at 18:41 UTC; CI on that commit
+passed on real Supabase at the first attempt. The owner deployed the backend and reported
+that `a5faad9` is healthy, Word duel is enabled and his existing game opens correctly. Read
+on 2026-12-20 at 22:56 UTC, changing nothing: footer "v0.8.0 · Build a5faad9", `/health`
+`a5faad9` and pooled, `/contract` with `wordDuel: true`, level 3, legacy starts refused. The
+backup's names and sizes and the time of the deploy were not reported and are not recorded.
+The full record is in [deployment.md](deployment.md#deployed-versions). From the first duel
+on, `a5faad9` is the backend's rollback floor.
+
 ## Frontend and shared lifecycle
 
 Word duel is one card in the existing family catalogue; language is its choice.
@@ -289,6 +300,73 @@ Use current challenge flows and retry/session protections. Rematch is a fresh
 same-language challenge and setup, without copied secret words. A backend capability
 must gate offering the family. New site/old backend, old site/new backend and existing
 games remain safe and are tested. Owner deployment precedes enabling the new site.
+
+### As built in #177
+
+The screen, on the contract of [decision 0004](decisions/0004-word-duel.md) and the backend
+as built in #176. Site only; order and rollback are in
+[deployment.md](deployment.md#word-duel-screen-177-order-and-rollback).
+
+- **Start.** A third card in *Start a game*, with Norwegian chosen and English beside it;
+  nobody is chosen for the player. It uses the existing challenge by name and by email or
+  link, the request coordinator and the pending-intent guard; a different language is a
+  different intent. The card is shown only while the backend's contract says `wordDuel`.
+  There is no "Play on one device" for it, and the page says so.
+- **Setup.** The page says that each sets a five-letter word for the other, that no list of
+  words is checked, and that a reload loses what is typed. *Check spelling* shows the word as
+  it will be locked (capitals, Æ/Ø/Å); only *Lock WORD* sends it. Afterwards the player sees
+  their own word and "Word locked—waiting for your opponent." Until both words are locked,
+  *Leave game…* ends it with no result; after that the same place offers *Resign…*.
+- **Guessing.** The player's own five-by-six board. Every clue is the server's and is given
+  three ways: colour, a mark (✓ right place, ◦ elsewhere, none), and words for assistive
+  technology ("T: right place"); a legend states them. Letters come from the keyboard or
+  from four rows of buttons (Æ, Ø, Å in the fourth row for Norwegian). Guesses left and an
+  unconfirmed send are always stated. A player who has solved it or used six guesses gets
+  one and the same waiting status and nothing of the other board.
+- **Lost answers.** An unconfirmed lock or guess keeps its request ID. The page looks at the
+  game; if the step is there it is done, otherwise *Try again* sends the same request. Other
+  input is held meanwhile. A second press, a held Enter, or an answer arriving after the
+  player has navigated away, logged out or been replaced by another player sends and applies
+  nothing more.
+- **Lobby.** A duel is under *Needs you* exactly when the server says it waits for the
+  caller (both players at once during setup and guessing) and under *Waiting* otherwise;
+  the counts include duels. *Finished* has its own "Word duels" section: results by opponent,
+  with games with no result counted apart from wins, draws and losses, and one line per duel.
+- **Final page.** Result and why (fewer guesses, draw, resignation, or who left), both words
+  and both boards (stacked on a phone). A game with no result shows no word and no board.
+  *Play again in <language>* asks for a rematch by challenge; *Delete game…* is the reviewed
+  confirmation, including its last-shared-game warning. A deleted opponent is "Deleted
+  player" and is not offered a rematch.
+- **Profile deletion** lists each duel by phase: no result before both words are locked, a
+  resignation after.
+
+Decisions made while building, for review:
+
+- The lobby line for a duel does not repeat the opponent's name, which is already its
+  title: "Choose your word", "Word locked—waiting for your opponent", "Your guess · 4 left".
+- Letters typed with Option (macOS) or AltGr (Windows) are accepted, since that is how Å, Æ
+  and Ø are typed on many keyboards; Ctrl and ⌘ shortcuts are left to the browser.
+- Enter sends the guess also while a letter button has focus (Space presses the button), so
+  a keyboard player who has tabbed into the letters does not type a letter by pressing Enter.
+- The page header and the web manifest say "Games with friends", and the invitation texts
+  say "start a game together", instead of listing the games, so they stay true as games are
+  added (the owner's wording, from the review of #184).
+- While *Leave game…* or *Resign…* is being asked, the board takes no keys: Enter on the
+  question never sends a guess (review of #184).
+- When a lock's answer was lost and setup then ended, the page says that locked words are
+  removed when setup ends and that it cannot be told whether the word arrived; it does not
+  claim it was not saved (review of #184).
+
+Known limits, recorded rather than hidden:
+
+- At 320 px the letter buttons are 44 px high but about 26 px wide (ten to a row). They pass
+  the 24 px minimum target size; they do not reach 44 px in width.
+- Tested in Chromium at desktop and phone sizes only. Safari and Firefox, a real phone's
+  on-screen keyboard and a screen reader have not been tried; the labels are tested as
+  names and roles, which is not an accessibility certification.
+- The browser journeys send Æ, Ø and Å from "the keyboard" as the key event a Norwegian
+  keyboard gives; the test browser has no such keys of its own. The on-screen letters are
+  really pressed.
 
 ## Delivery and qualification
 

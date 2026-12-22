@@ -1,8 +1,8 @@
 // Where each thing in Your games belongs (#156). Every game and challenge is in exactly one tab,
 // decided from what the backend already says; nothing here asks it for more.
-import { tableView } from '../games/registry';
+import { duelView, tableView } from '../games/registry';
 import { hasResigned } from '../games/yatzy';
-import { isTable, type AnyGame, type HistoryEntry, type TableResult } from './gameApi';
+import { isDuel, isTable, type AnyGame, type DuelHistoryEntry, type HistoryEntry, type TableResult } from './gameApi';
 
 /**
  * The backend returns at most this many games, of every status, newest activity first, and does
@@ -10,8 +10,13 @@ import { isTable, type AnyGame, type HistoryEntry, type TableResult } from './ga
  */
 export const GAMES_LIMIT = 200;
 
-/** A game where the player can act now: their turn, and they have not resigned from the table. */
+/**
+ * A game where the player can act now: their turn, and they have not resigned from the table.
+ * A Word duel has no turns: it needs the player while they have a word to lock or a guess to
+ * make, as the server says (`canAct`). Both players can be needed by the same duel at once.
+ */
 export function needsYou(game: AnyGame): boolean {
+  if (isDuel(game)) return game.status !== 'finished' && game.canAct === true;
   if (game.status === 'finished' || game.turn === null || game.turn !== game.yourSeat) return false;
   return !isTable(game) || !hasResigned(game.yatzy, game.yourSeat);
 }
@@ -26,13 +31,14 @@ export function watching(game: AnyGame): boolean {
  * while their opening move is still open; a table they resigned from is never theirs.
  */
 export function splitOngoing(games: AnyGame[]): { yours: AnyGame[]; theirs: AnyGame[] } {
-  const ongoing = games.filter((game) => game.status !== 'finished' && (!isTable(game) || tableView(game)));
+  const ongoing = games.filter((game) => game.status !== 'finished' && (!isTable(game) || tableView(game)) && (!isDuel(game) || duelView(game)));
   return { yours: ongoing.filter(needsYou), theirs: ongoing.filter((game) => !needsYou(game)) };
 }
 
-/** Finished games, each once: chess-family games across every friend and type, plus Yatzy tables. */
-export function finishedCount(history: HistoryEntry[], tables: TableResult[]): number {
-  return history.reduce((sum, entry) => sum + entry.games.length, 0) + tables.length;
+/** Finished games, each once: chess-family games across every friend and type, Yatzy tables, and Word duels (a no-result one too). */
+export function finishedCount(history: HistoryEntry[], tables: TableResult[], duels: DuelHistoryEntry[] = []): number {
+  const games = (entries: { games: unknown[] }[]) => entries.reduce((sum, entry) => sum + entry.games.length, 0);
+  return games(history) + tables.length + games(duels);
 }
 
 /** What a tab's count can honestly say. */

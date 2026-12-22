@@ -32,6 +32,15 @@ export function impactLines(impact: ProfileDeletion['impact']): string[] {
       lines.push(`${at}: they play on without you, and you get no place in the result.`);
     }
   }
+  // Word duels (#176): what leaving does depends on whether both words are locked, and is said so.
+  for (const duel of impact.endsDuels ?? []) {
+    const who = duel.opponent?.displayName ?? 'your opponent';
+    lines.push(
+      duel.effect === 'no_result'
+        ? `Your ${typeLabel(duel.type)} with ${who} ends with no result: the words are not both locked yet, so nobody wins and no word is shown.`
+        : `You resign your ${typeLabel(duel.type)} with ${who}: ${who} wins, and both words and boards are shown to ${who}.`,
+    );
+  }
   for (const game of impact.cancelsWaitingGames) {
     lines.push(`Your ${typeLabel(game.type)} invitation that nobody has joined is cancelled, and its link stops working.`);
   }

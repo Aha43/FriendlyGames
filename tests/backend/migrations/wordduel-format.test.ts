@@ -182,6 +182,20 @@ describe('the Word duel migration', () => {
         const readsBefore = await reads(api);
         expect(readsBefore.games.games).toHaveLength(4);
         expect(readsBefore.chess.game).toMatchObject({ status: 'finished', result: 'white', termination: 'resignation' });
+        // Today's site on that function (#177): the contract does not say Word duel, which is what
+        // keeps the card out of Start a game; and a duel challenge sent anyway, declared the way
+        // today's site declares itself, is refused by name with nothing made.
+        const SITE_NOW = 'types=chess,chess960,yatzy,wordduel&contract=3';
+        expect((await api('GET', '/contract')).body.contract).not.toHaveProperty('wordDuel');
+        const beforeAsk = await snapshot(tx);
+        const asked = await api('POST', `/challenges?${SITE_NOW}`, {
+          credential: arne.credential,
+          body: { requestId: crypto.randomUUID(), type: 'wordduel', language: 'no', friendPlayerId: harald.id },
+        });
+        expect([asked.status, asked.body.error?.code]).toEqual([400, 'unsupported_game_type']);
+        expect(await snapshot(tx)).toEqual(beforeAsk);
+        // What it does hold is read by today's site as before.
+        expect((await api('GET', `/games?${SITE_NOW}`, { credential: arne.credential })).body.games).toHaveLength(4);
         // Today's function, before its own migration: for a site that asks for no duel it answers
         // what the v0.8.0 function answers, to the letter.
         expect(await reads(now)).toEqual(readsBefore);

@@ -12,31 +12,38 @@
 // shown to, or settled for, another.
 import { useSyncExternalStore } from 'react';
 import { typeLabel, type GameType } from '../games/registry';
+import { LANGUAGE_LABELS } from '../games/wordduel';
 import { listNames, MODE_LABELS } from '../games/yatzy';
 import type { Starts } from './contract';
-import { ApiError, gameApi, NetworkError } from './gameApi';
+import { ApiError, gameApi, NetworkError, type DuelLanguage } from './gameApi';
 import { rememberInvitation, type Identity } from './identity';
 import { newRequestId } from './requestId';
 
 // ---------- what was asked for ----------
 
-export type StartIntent =
-  | { game: GameType; with: { kind: 'player'; id: string; name: string } | { kind: 'email'; email: string } }
-  | { game: 'yatzy'; mode: 'forced' | 'free'; guests: { id: string; name: string }[] };
+type With = { kind: 'player'; id: string; name: string } | { kind: 'email'; email: string };
 
-/** The same start again: same game, same people in the same order. Anything else is a new request. */
+export type StartIntent =
+  | { game: GameType; with: With }
+  | { game: 'yatzy'; mode: 'forced' | 'free'; guests: { id: string; name: string }[] }
+  /** Word duel (#177): one opponent and a language. Another language is another request. */
+  | { game: 'wordduel'; language: DuelLanguage; with: With };
+
+/** The same start again: same game, same people in the same order, same language. Anything else is a new request. */
 export function sameIntent(a: StartIntent, b: StartIntent): boolean {
   if (a.game === 'yatzy' || b.game === 'yatzy') {
     return a.game === 'yatzy' && b.game === 'yatzy' && a.mode === b.mode && a.guests.map((g) => g.id).join() === b.guests.map((g) => g.id).join();
   }
   if (a.game !== b.game || a.with.kind !== b.with.kind) return false;
+  if (a.game === 'wordduel' && b.game === 'wordduel' && a.language !== b.language) return false;
   return a.with.kind === 'player' ? b.with.kind === 'player' && a.with.id === b.with.id : b.with.kind === 'email' && a.with.email === b.with.email;
 }
 
-/** In words: "Chess with Harald", "Yatzy (Free) with Harald and Ingrid", "Fischer Random with a friend you invite by link". */
+/** In words: "Chess with Harald", "Yatzy (Free) with Harald and Ingrid", "Word duel (Norwegian) with a friend you invite by link". */
 export function describeIntent(intent: StartIntent): string {
   if (intent.game === 'yatzy') return `Yatzy (${MODE_LABELS[intent.mode]}) with ${listNames(intent.guests.map((g) => g.name))}`;
-  return `${typeLabel(intent.game)} with ${intent.with.kind === 'player' ? intent.with.name : 'a friend you invite by link'}`;
+  const game = intent.game === 'wordduel' ? `${typeLabel(intent.game)} (${LANGUAGE_LABELS[intent.language]})` : typeLabel(intent.game);
+  return `${game} with ${intent.with.kind === 'player' ? intent.with.name : 'a friend you invite by link'}`;
 }
 
 // ---------- how it went ----------
@@ -177,9 +184,13 @@ export function sendStart({ identity, onIdentityRejected }: Sender, intent: Star
         const target =
           intent.game === 'yatzy'
             ? { type: 'yatzy' as const, mode: intent.mode, friendPlayerIds: intent.guests.map((g) => g.id) }
-            : intent.with.kind === 'player'
-              ? { type: intent.game, friendPlayerId: intent.with.id }
-              : { type: intent.game, friendEmail: intent.with.email };
+            : intent.game === 'wordduel'
+              ? intent.with.kind === 'player'
+                ? { type: 'wordduel' as const, language: intent.language, friendPlayerId: intent.with.id }
+                : { type: 'wordduel' as const, language: intent.language, friendEmail: intent.with.email }
+              : intent.with.kind === 'player'
+                ? { type: intent.game, friendPlayerId: intent.with.id }
+                : { type: intent.game, friendEmail: intent.with.email };
         const { challenge, link } = await gameApi.createChallenge(credential, requestId, target);
         if (!live()) return;
         // A retry that arrives after everyone has accepted: the game is already there.
@@ -188,6 +199,8 @@ export function sendStart({ identity, onIdentityRejected }: Sender, intent: Star
         if (link) rememberInvitation(identity.credential, challenge.id, link.token);
         return done({ kind: 'sent', token: link?.token ?? null });
       }
+      // A duel starts by a challenge and in no other way: a backend from before challenges cannot play it.
+      if (intent.game === 'wordduel') return settle({ intent, requestId, state: 'refused', message: DUEL_UNAVAILABLE, seen: false });
       if (intent.game === 'yatzy') {
         const { game } = await gameApi.createTable(credential, intent.mode, intent.guests.map((g) => g.id), requestId);
         return done({ kind: 'started', gameId: game.id });
@@ -234,9 +247,13 @@ export function discardStart(playerId: string): void {
 const GAME_DELETED = 'That game was started and has since been deleted. Start again if you want a new one.';
 const TABLE_DELETED = 'That table was started and has since been deleted. Start again if you want a new one.';
 
+/** The backend that answered does not know Word duel: nothing was started, and reloading the site will not change that. */
+const DUEL_UNAVAILABLE = 'Word duel isn’t available on the game server yet, so nothing was started. Try again later.';
+
 function startRefusal(e: unknown, intent: StartIntent): string {
   const table = intent.game === 'yatzy';
   if (e instanceof ApiError) {
+    if (e.code === 'unsupported_game_type' && intent.game === 'wordduel') return DUEL_UNAVAILABLE;
     if (e.code === 'unsupported_game_type') return table ? 'Yatzy isn’t available here yet. Reload the page to update.' : 'This game type isn’t available here. Reload the page to update.';
     if (e.code === 'unsupported_game') return e.message;
     if (e.code === 'opponent_not_found') return table ? 'You can only seat people you’ve already played a game with.' : 'You have no earlier game with that player. Invite them by email instead.';

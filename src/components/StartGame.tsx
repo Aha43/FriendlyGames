@@ -2,11 +2,12 @@
 // the coordinator (shared/requests), so closing this view, going Back or opening a table never
 // loses it, and opening the view again shows where it stands.
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { CATALOGUE, familyOf, optionTitle, type CatalogueOption, type FamilyId } from '../games/catalogue';
-import { CHESS960_CASTLING, CHESS960_SUMMARY, GAME_TYPES, type GameType } from '../games/registry';
+import { CATALOGUE, familyOf, offeredFamilies, optionTitle, type CatalogueOption, type FamilyId } from '../games/catalogue';
+import { CHESS960_CASTLING, CHESS960_SUMMARY, typeLabel, type GameType } from '../games/registry';
+import { LANGUAGE_LABELS, RULES_SUMMARY, TRUST_SUMMARY } from '../games/wordduel';
 import { listNames, TOKENS_SUMMARY } from '../games/yatzy';
-import type { Starts } from '../shared/contract';
-import { ApiError, gameApi, type PreviousOpponent } from '../shared/gameApi';
+import { useWordDuel, type Starts } from '../shared/contract';
+import { ApiError, gameApi, type DuelLanguage, type PreviousOpponent } from '../shared/gameApi';
 import { challengeLink, type Identity } from '../shared/identity';
 import { describeIntent, discardStart, sendStart, startRequest, useStartRequest, type StartIntent, type StartRecord } from '../shared/requests';
 import { navigate } from '../shared/route';
@@ -47,9 +48,15 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
   // The family, and each family's own choice (#163). They are kept apart, so looking at the
   // other family and coming back finds the variant, the order and the people as they were left.
   const [family, setFamily] = useState<FamilyId>(opened ? familyOf(opened.game) : 'chess');
-  const [variant, setVariant] = useState<GameType>(opened && opened.game !== 'yatzy' ? opened.game : 'chess');
+  const [variant, setVariant] = useState<GameType>(opened && opened.game !== 'yatzy' && opened.game !== 'wordduel' ? opened.game : 'chess');
+  // Word duel (#177): the language both words and all guesses are in. Norwegian unless chosen otherwise.
+  const [language, setLanguage] = useState<DuelLanguage>(opened?.game === 'wordduel' ? opened.language : 'no');
+  // Listed only where the backend says it knows the game, and only with challenges: nothing that
+  // cannot be played is offered. A duel start already made here is still shown as it was asked.
+  const duelOffered = useWordDuel() && starts !== 'legacy';
+  const families = offeredFamilies(duelOffered || opened?.game === 'wordduel');
   // What is sent and saved: the stored type, never the family.
-  const game: GameType | 'yatzy' = family === 'yatzy' ? 'yatzy' : variant;
+  const game: GameType | 'yatzy' | 'wordduel' = family === 'chess' ? variant : family;
   // Nobody is chosen until the player picks someone (#73).
   const [choice, setChoice] = useState<Target | null>(() =>
     opened && opened.game !== 'yatzy' ? (opened.with.kind === 'player' ? { kind: 'player', playerId: opened.with.id } : { kind: 'email' }) : null,
@@ -125,11 +132,15 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
         : null
       : way === 'player'
         ? opponent
-          ? { game, with: { kind: 'player', id: opponent.id, name: opponent.displayName } }
+          ? withGame({ kind: 'player', id: opponent.id, name: opponent.displayName })
           : null
         : way === 'email' && email.trim()
-          ? { game, with: { kind: 'email', email: email.trim() } }
+          ? withGame({ kind: 'email', email: email.trim() })
           : null;
+  // A duel is its language too: choosing the other language is another request, not this one again.
+  function withGame(who: { kind: 'player'; id: string; name: string } | { kind: 'email'; email: string }): StartIntent {
+    return game === 'wordduel' ? { game, language, with: who } : { game: game as GameType, with: who };
+  }
 
   function send(what: StartIntent) {
     const here = mark();
@@ -191,13 +202,30 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
         <Unanswered record={record} viaChallenge={viaChallenge} onRetry={() => send(record.intent)} onDiscard={() => discardStart(identity.playerId)} />
       ) : (
         <form onSubmit={submit} className="form">
-          <Cards legend="Game" name="game-family" options={CATALOGUE.map((f) => ({ id: f.id, name: f.title, title: f.title, meta: f.players, line: f.line }))} value={family} onChange={setFamily} />
-          {CATALOGUE.map((entry) =>
+          <Cards legend="Game" name="game-family" options={families.map((f) => ({ id: f.id, name: f.title, title: f.title, meta: f.players, line: f.line }))} value={family} onChange={setFamily} />
+          {families.map((entry) =>
             entry.id !== family ? null : entry.id === 'chess' ? (
               <Cards key={entry.id} legend={entry.choice.legend} name="game-type" options={entry.choice.options} value={variant} onChange={setVariant} />
-            ) : (
+            ) : entry.id === 'yatzy' ? (
               <Cards key={entry.id} legend={entry.choice.legend} name="yatzy-mode" options={entry.choice.options} value={mode} onChange={setMode} />
+            ) : (
+              <Cards key={entry.id} legend={entry.choice.legend} name="duel-language" options={entry.choice.options} value={language} onChange={setLanguage} />
             ),
+          )}
+
+          {game === 'wordduel' && (
+            <div className="type-explainer">
+              <p>{RULES_SUMMARY}</p>
+              <p>
+                {TRUST_SUMMARY} Both words and every guess are in {LANGUAGE_LABELS[language]}. Nothing starts until your friend accepts;
+                then you each choose your word.
+              </p>
+              {!duelOffered && (
+                <p className="banner banner-warning" role="status">
+                  Word duel isn’t available on the game server right now, so it can’t be started. The other games can.
+                </p>
+              )}
+            </div>
           )}
 
           {game === 'chess960' && (
@@ -339,9 +367,11 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
 
               {way === 'player' && opponent && (
                 <p className="matchup summary-line">
-                  {viaChallenge
-                    ? `You play White and ${opponent.displayName} plays Black. The game starts when ${opponent.displayName} accepts your challenge.`
-                    : `You play White. ${opponent.displayName} plays Black and sees the game in their lobby.`}
+                  {game === 'wordduel'
+                    ? `A Word duel in ${LANGUAGE_LABELS[language]} with ${opponent.displayName}. It starts when ${opponent.displayName} accepts your challenge; then you each choose a word for the other.`
+                    : viaChallenge
+                      ? `You play White and ${opponent.displayName} plays Black. The game starts when ${opponent.displayName} accepts your challenge.`
+                      : `You play White. ${opponent.displayName} plays Black and sees the game in their lobby.`}
                 </p>
               )}
               {way === 'email' && (
@@ -370,17 +400,22 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
           <button
             type="submit"
             className="button button-primary"
-            disabled={game === 'yatzy' ? roster.length === 0 : way === null || (way === 'player' && !opponent)}
+            disabled={game === 'yatzy' ? roster.length === 0 : way === null || (way === 'player' && !opponent) || (game === 'wordduel' && !duelOffered)}
             aria-describedby={(game === 'yatzy' ? roster.length === 0 && known : way === null) ? 'start-hint' : undefined}
           >
             {submitLabel}
           </button>
         </form>
       )}
-      <p className="page-footnote focus-footnote">
-        Sitting together? <a href="#/local">Play on one device</a> is separate: you take turns on this device, nobody is challenged,
-        and the game is saved only in this browser.
-      </p>
+      {/* A duel has no one-device version: each player keeps a word from the other. */}
+      {game === 'wordduel' ? (
+        <p className="page-footnote focus-footnote">Word duel is played each on your own device. Play on one device is for chess.</p>
+      ) : (
+        <p className="page-footnote focus-footnote">
+          Sitting together? <a href="#/local">Play on one device</a> is separate: you take turns on this device, nobody is challenged,
+          and the game is saved only in this browser.
+        </p>
+      )}
     </FocusView>
   );
 }
@@ -428,7 +463,7 @@ function Cards<Id extends string>({
   );
 }
 
-const gameLabel = (intent: StartIntent) => (intent.game === 'yatzy' ? 'Yatzy' : GAME_TYPES[intent.game].label);
+const gameLabel = (intent: StartIntent) => typeLabel(intent.game);
 
 /** What was asked for, read back: the request is on its way or unanswered, and cannot be changed. */
 function Asked({ intent }: { intent: StartIntent }) {
@@ -451,10 +486,17 @@ function Asked({ intent }: { intent: StartIntent }) {
         </>
       ) : (
         <>
-          <div>
-            <dt>Variant</dt>
-            <dd>{optionTitle(intent.game)}</dd>
-          </div>
+          {intent.game === 'wordduel' ? (
+            <div>
+              <dt>Language</dt>
+              <dd>{optionTitle(intent.language)}</dd>
+            </div>
+          ) : (
+            <div>
+              <dt>Variant</dt>
+              <dd>{optionTitle(intent.game)}</dd>
+            </div>
+          )}
           <div>
             <dt>With</dt>
             <dd>{intent.with.kind === 'player' ? intent.with.name : `Someone new, by a link you send (${intent.with.email})`}</dd>
@@ -541,8 +583,8 @@ function Outcome({ record, onClose, onAnother }: { record: StartRecord & { state
       ) : outcome.token ? (
         <>
           <p role="status">
-            Your {label} challenge is ready. The game starts when your friend accepts; you play White. Until then you’ll find it, and this
-            link, under <strong>Waiting</strong>.
+            Your {label} challenge is ready. The game starts when your friend accepts{intent.game === 'wordduel' ? '' : '; you play White'}. Until
+            then you’ll find it, and this link, under <strong>Waiting</strong>.
           </p>
           <LinkShare link={challengeLink(outcome.token)} shareTitle={`${label} in the park`}>
             Send this link to your friend yourself, by message or email. They see who invites them and choose to accept or decline. It
@@ -555,8 +597,8 @@ function Outcome({ record, onClose, onAnother }: { record: StartRecord & { state
         </p>
       ) : (
         <p className="banner flash" role="status">
-          Challenge sent to {names}. The {label} game starts when {names} accepts; until then you’ll find it under <strong>Waiting</strong>.
-          You play White.
+          Challenge sent to {names}. The {label} {intent.game === 'wordduel' ? '' : 'game '}starts when {names} accepts; until then you’ll find
+          it under <strong>Waiting</strong>.{intent.game === 'wordduel' ? ' Then you each choose your word.' : ' You play White.'}
         </p>
       )}
       <div className="button-row">

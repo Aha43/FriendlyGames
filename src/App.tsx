@@ -9,8 +9,9 @@ import LocalPage from './pages/LocalPage';
 import Lobby from './pages/Lobby';
 import Onboarding from './pages/Onboarding';
 import SharedGamePage from './pages/SharedGamePage';
+import WordDuelPage from './pages/WordDuelPage';
 import YatzyPage from './pages/YatzyPage';
-import { ApiError, gameApi, guardSessions, type TableGame } from './shared/gameApi';
+import { ApiError, gameApi, guardSessions, type DuelGame, type TableGame } from './shared/gameApi';
 import { takeFlash } from './shared/flash';
 import {
   forgetIdentity,
@@ -34,11 +35,14 @@ import { navigate, useRoute, type Route } from './shared/route';
 
 /**
  * One shared game. Its type is only known once loaded: the chess page loads it, and hands a
- * table (Yatzy) over to the table page (#86).
+ * table (Yatzy) over to the table page (#86) and a Word duel to its page (#177).
  */
 function GamePage(props: { identity: Identity; gameId: string; onIdentityRejected: () => void }) {
   const [table, setTable] = useState<TableGame | null>(null);
-  return table ? <YatzyPage {...props} initial={table} /> : <SharedGamePage {...props} onTable={setTable} />;
+  const [duel, setDuel] = useState<DuelGame | null>(null);
+  if (table) return <YatzyPage {...props} initial={table} />;
+  if (duel) return <WordDuelPage {...props} initial={duel} />;
+  return <SharedGamePage {...props} onTable={setTable} onDuel={setDuel} />;
 }
 
 /** The corresponding source of every published build (GPL-3.0-or-later, see LICENSE). */
@@ -406,7 +410,7 @@ export default function App() {
         <h1>
           <a href="#/">FriendlyGames</a>
         </h1>
-        <span className="topbar-game">Chess &amp; Yatzy</span>
+        <span className="topbar-game">Games with friends</span>
         <nav className="topbar-nav" aria-label="Main">
           {route.page === 'local' ? <a href="#/">Your games</a> : <a href="#/local">Play on one device</a>}
           {identity && route.page !== 'local' && (

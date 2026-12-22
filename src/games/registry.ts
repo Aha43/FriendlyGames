@@ -1,6 +1,6 @@
 // The game types this client can show (#53, #55). The server only sends games of these types
 // (`types` on every request), and a game page is chosen by the type's family.
-import { isTable, type AnyGame, type TableGame } from '../shared/gameApi';
+import { isDuel, isTable, type AnyGame, type DuelGame, type TableGame } from '../shared/gameApi';
 import { chessRules } from './chess';
 import { chess960Rules } from './chess960';
 import type { ChessFamilyRules, ChessRecord } from './chessFamily';
@@ -37,12 +37,29 @@ export const TABLE_TYPES = {
 } as const;
 export type TableType = keyof typeof TABLE_TYPES;
 
-/** Sent as `types` with every game request. */
-export const SUPPORTED_TYPES: readonly string[] = [...Object.keys(GAME_TYPES), ...Object.keys(TABLE_TYPES)];
+/** Duels (#177): two players who act independently and each see only their own side; their own page. */
+export const DUEL_TYPES = {
+  wordduel: { label: 'Word duel', schemaVersions: [1] as readonly number[] },
+} as const;
+export type DuelType = keyof typeof DUEL_TYPES;
+
+/**
+ * Sent as `types` with every game request. Always the same: a backend from before a type does
+ * not know its name and sends nothing of it. Whether a type can be STARTED is asked separately
+ * (`GET /contract`), so the site never offers a game the backend cannot play.
+ */
+export const SUPPORTED_TYPES: readonly string[] = [...Object.keys(GAME_TYPES), ...Object.keys(TABLE_TYPES), ...Object.keys(DUEL_TYPES)];
 
 /** The label for a type name from the server, e.g. in history. */
 export const typeLabel = (type: string): string =>
-  GAME_TYPES[type as GameType]?.label ?? TABLE_TYPES[type as TableType]?.label ?? type;
+  GAME_TYPES[type as GameType]?.label ?? TABLE_TYPES[type as TableType]?.label ?? DUEL_TYPES[type as DuelType]?.label ?? type;
+
+/** A duel this client can show: a known duel type in a schema version it reads, with the player's view. */
+export function duelView(game: AnyGame): DuelGame | null {
+  if (!isDuel(game)) return null;
+  const entry = DUEL_TYPES[game.type as DuelType];
+  return entry && entry.schemaVersions.includes(game.schemaVersion) && game.wordduel ? game : null;
+}
 
 /** A table this client can show: a known table type in a schema version it reads. */
 export function tableView(game: AnyGame): TableGame | null {
@@ -60,7 +77,7 @@ export interface ChessFamilyView {
 
 export function chessFamilyView(game: AnyGame): ChessFamilyView | null {
   const entry = GAME_TYPES[game.type as GameType];
-  if (isTable(game) || !entry || entry.family !== 'chess' || !entry.schemaVersions.includes(game.schemaVersion)) return null;
+  if (isTable(game) || isDuel(game) || !entry || entry.family !== 'chess' || !entry.schemaVersions.includes(game.schemaVersion)) return null;
   const saved = game[entry.view];
   if (!saved) return null;
   return {

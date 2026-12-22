@@ -54,7 +54,7 @@ describe('Invite a friend, on Your games', () => {
   it('explains what a link does before any is made: one friend, 30 days, no game chosen', async () => {
     await lobby();
     expect(within(card()).getByText(/Get a link to send to a friend, without choosing a game first\./)).toHaveTextContent(
-      'Get a link to send to a friend, without choosing a game first. When they accept, you find each other under Play with and can start Chess, Fischer Random or Yatzy. One link is for one friend and works for 30 days.',
+      'Get a link to send to a friend, without choosing a game first. When they accept, you find each other under Play with and can start a game together. One link is for one friend and works for 30 days.',
     );
     expect(within(card()).getByRole('button', { name: 'Create an invitation link' })).toBeEnabled();
     expect(within(card()).queryByLabelText(/email/i)).not.toBeInTheDocument(); // no email to type
@@ -268,7 +268,7 @@ describe('a friend invitation link', () => {
     open();
     expect(await screen.findByRole('heading', { name: 'Harald invites you to play' })).toBeInTheDocument();
     expect(preview).toHaveBeenCalledWith(TOKEN, undefined);
-    expect(page()).toHaveTextContent('Accept to connect with Harald on FriendlyGames. You’ll then find each other under Play with and can start Chess, Fischer Random or Yatzy. Accepting doesn’t start a game.');
+    expect(page()).toHaveTextContent('Accept to connect with Harald on FriendlyGames. You’ll then find each other under Play with and can start a game together. Accepting doesn’t start a game.');
     expect(screen.queryByRole('button', { name: /Accept/ })).not.toBeInTheDocument();
     // Onboarding as usual, worded for this.
     expect(screen.getByRole('heading', { name: 'First, who are you?' })).toBeInTheDocument();

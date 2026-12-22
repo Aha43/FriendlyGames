@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useOwnSession } from '../shared/session';
 import { Answer } from '../components/Challenges';
-import { typeLabel } from '../games/registry';
+import { challengeGame, DUEL_SETUP } from '../shared/challenges';
 import { ApiError, gameApi, NetworkError, type ChallengeLinkPreview } from '../shared/gameApi';
 import type { Identity } from '../shared/identity';
 import { navigate } from '../shared/route';
@@ -143,7 +143,7 @@ export default function ChallengePage({ identity, token, onIdentity, onIdentityR
   } else {
     const { host, type, state, gameId } = loaded.challenge;
     const name = host.displayName;
-    const game = typeLabel(type);
+    const game = challengeGame({ type, mode: null, language: loaded.challenge.language });
     if (declined || state === 'declined') {
       card = (
         <>
@@ -189,8 +189,8 @@ export default function ChallengePage({ identity, token, onIdentity, onIdentityR
           {page(
             `${name} challenges you to ${game}`,
             <p>
-              {name} plays White and you play Black. The game starts only if you accept. If you’d rather not, decline: {name} is told, and
-              nothing is recorded as a loss.
+              {type === 'wordduel' ? DUEL_SETUP : `${name} plays White and you play Black.`} The game starts only if you accept. If you’d
+              rather not, decline: {name} is told, and nothing is recorded as a loss.
             </p>,
           )}
           {identity ? (
