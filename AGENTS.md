@@ -8,11 +8,10 @@
 
 Read README.md, docs/product-brief.md, docs/roadmap.md, docs/development.md and
 the active issue/sprint before implementation. The active route is
-Sprint 12 in docs/sprint-12.md (v0.9.0): Word duel and Log out. Log out (#174),
-the Word duel backend (#176, `a5faad9`) and the Word duel screen (#177, site
-`2e2aa74`) are live; the contract is docs/decisions/0004-word-duel.md. Version
-0.9.0 is prepared (#178); tagging and publishing it are the owner's. No further
-issue is assigned. Sprint 11
+Sprint 12 in docs/sprint-12.md, which records released v0.9.0 (Word duel and
+Log out; tag `v0.9.0` at `eae2510`, backend `a5faad9`); the Word duel contract is
+docs/decisions/0004-word-duel.md. No next sprint is selected and no issue is
+assigned. Sprint 11
 records released v0.8.0. Sprint 10 records released v0.7.0 and its completed
 challenge cutover of 2026-12-14. Sprint 9 records the released v0.6.0. docs/game-types.md
 records the deployed chess-family boundary. Sprint 7 records the Yatzy rules and
