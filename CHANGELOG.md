@@ -6,13 +6,20 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ## Unreleased
 
+## v0.9.0 — Word duel with friends (2026-12-22)
+
+Sprint 12. The release date is when this version was prepared; the `v0.9.0` tag marks the
+accepted commit, published with `make release`. Everything in it is already live: Log out
+since 2026-12-19 (site and backend `d28dac7`), the Word duel backend since 2026-12-20
+(`a5faad9`, with one migration) and the Word duel screen since 2026-12-22 (site `2e2aa74`).
+The release itself deploys nothing and changes only the version in the footer.
+
 ### Added
 
 - **Log out**, in your own details. This browser forgets you and its sign-in is ended on the
   game server, so a tab left open as you stops working. Your other browsers stay signed in,
   nothing is resigned or deleted, and games played on one device stay. It is not a lock:
-  anyone who enters your email can still open your games. The button appears once the
-  backend that can end a sign-in is deployed. If the server cannot be reached, the browser
+  anyone who enters your email can still open your games. If the server cannot be reached, the browser
   still forgets you and says that ending the sign-in could not be confirmed (#174).
 - **Word duel**, a third game in *Start a game*. You and a friend each choose a secret
   five-letter word for the other, in Norwegian (with Æ, Ø, Å) or English, then guess on your
@@ -40,6 +47,57 @@ versions live in `package.json`; actual deployments are recorded separately in
   of the site that was never reloaded is sent nothing of a duel.
 - Games that last changed at the same moment now always come in the same order in *Your
   games*; their order could differ between two looks before (#176).
+
+### Known limitations
+
+- **No list of words is checked.** Any five letters of the language are accepted as a word,
+  and nothing tells an ordinary word from a made-up one: the game rests on the two of you
+  using ordinary words. A word locked with a typing mistake stays as locked; it cannot be
+  changed, and the other player guesses at exactly that.
+- Word duel is one game: each sets a word for the other, five letters, six guesses,
+  Norwegian or English. There is no setter-and-guesser game, hints, hard mode, daily word,
+  clock or other length, and no Word duel on one device.
+- A word or guess that is typed and not sent, and the question about an answer that was
+  lost, live only in the open page. A reload, closing the tab, logging out or another
+  player entering in the same browser discards them. A lock or guess that did reach the
+  server is never lost that way.
+- When the answer to locking a word is lost and setup then ends (the other player leaves,
+  or a profile is deleted), the page cannot tell whether the word had been locked: locked
+  words are removed when setup ends. It says so.
+- A browser tab from before this version that was never reloaded is sent nothing of a Word
+  duel: no game, challenge, notice or result. In such a tab, *Delete profile* is refused
+  while that player has an unfinished Word duel or an open challenge to one; reloading the
+  page gives the version that can.
+- **Signing in is still entering an email**, with no proof that it is yours. *Log out* ends
+  the sign-in of the browser it is pressed in and nothing else: your other browsers stay
+  signed in, there is no "log out everywhere" and no list of where you are signed in, and
+  anyone who enters your email can open your games again. It tidies a shared browser; it
+  does not lock anyone out.
+- If the game server cannot be reached when you log out, the browser still forgets you, but
+  the sign-in may still be valid on the server, and the page says that it could not be
+  confirmed as ended. If you log out while a request to delete a profile is still
+  unanswered, the browser forgets the account and then says that the request may still go
+  through and that it can no longer find out. That warning is only about an unanswered
+  profile deletion.
+- Accessibility of Word duel was checked by keyboard and by reading roles and names in
+  Chromium. It was not tried with a screen reader, switch, voice control or magnifier, and
+  contrast was not measured. On a 320 px phone the letter buttons are 44 px high and about
+  26 px wide. This release claims no accessibility certification.
+- Browser tests run in Chromium only, and they send Æ, Ø and Å from "the keyboard" as the
+  key event a Norwegian keyboard gives. Real-browser use is the owner's own trials, recorded
+  in [Sprint 12](docs/sprint-12.md) exactly as reported: both languages worked well on the
+  live site on 2026-12-22, with friction at an initial refresh and with focus noted, cause
+  not confirmed.
+- The backend cannot go back behind `a5faad9`, the first that knows Word duels, once a duel
+  exists; an earlier function would leave them unreadable and could not delete the profile
+  of a player in one. See [deployment.md](docs/deployment.md).
+- Everything listed for v0.8.0 and v0.7.0 about the 200-game cap, request recovery,
+  identity, deletion, backups, notices, seasons, friend links and the footer version still
+  holds.
+- In CI the local backend still fails now and then, with a cause that is not established
+  (tracked under #116). In this sprint no run on `main` failed; what was seen is recorded in
+  [Sprint 12](docs/sprint-12.md). Nothing like it has been observed on the live site; #116
+  stays open.
 
 ## v0.8.0 — Less scrolling, easier play (2026-12-19)
 

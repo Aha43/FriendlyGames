@@ -394,6 +394,151 @@ Any rollback must use the boundary proved in #175/#176; a backup does not get
 restored as an incidental test or code fix. No production-writing tests without
 owner authorization. Do not close milestones automatically.
 
+## Integrated result (#178, prepared 2026-12-22)
+
+Delivered in order: the plan (PR #179), Log out #174 (PR #180, deployment record #181), the
+rules and private-record contract #175 (PR #182), the Word duel backend #176 (PR #183) and
+the Word duel screen #177 (PR #184). As-built notes for each are above and in
+[decision 0004](decisions/0004-word-duel.md).
+
+**What runs live (read 2026-12-22 at 19:42 UTC, changing nothing):** the site footer reads
+"v0.8.0 · Build 2e2aa74" and *Start a game* offers Chess, Yatzy and Word duel; `/health`
+reports backend `a5faad9`, ok, pooled; `/contract` reports level 3 with challenges, Yatzy
+resignation, profile deletion, `logout` and `wordDuel`, and `legacyStarts: "refused"`.
+`2e2aa74` is `main` and the commit this release is prepared from. The footer shows v0.9.0
+once the release PR is merged and built.
+
+**The release deploys nothing.** Everything in v0.9.0 is already live under the v0.8.0
+number. `git diff a5faad9..2e2aa74 -- supabase` is empty: the function, the shared rules and
+the migrations are the ones deployed on 2026-12-20. The preparation changes the version in
+`package.json` and the lockfile, the changelog and these records; no production data was
+written by any check, and no real player or game was used for testing.
+
+| Step | Site | Backend | Migration | Backup |
+| --- | --- | --- | --- | --- |
+| Log out (#174), 2026-12-19/20 | `d28dac7` | `d28dac7` | none | taken by the owner; names and sizes in [deployment.md](deployment.md) |
+| Word duel backend (#176), 2026-12-20 | `a5faad9`, game not offered | `a5faad9` | `20261220120000_wordduel_games.sql` | not reported, so not recorded |
+| Word duel screen (#177), 2026-12-22 | `2e2aa74` | unchanged | none | none belongs to it |
+
+**Floors and forward-only limits.** From the first duel on, the backend cannot go back
+behind `a5faad9`, the first function that knows duels. Rehearsed against the real earlier
+function `4317032`: it leaves duels out of every list, answers a duel opened directly with
+"unsupported", and cannot delete the profile of a player who is in a duel. The migration
+stays whatever the function is. The site can go back to `a5faad9` or to v0.8.0
+(`efe16b7`): such a site is sent nothing of a duel, and duels reappear untouched with a site
+that knows them. The older limits are unchanged: challenge-only starts since the cutover of
+2026-12-14, and contract level 3 with profile deletion since `4317032`.
+
+### What the checks cover
+
+Real-Supabase CI on `main@2e2aa74`,
+[run 51151813264](https://github.com/Aha43/FriendlyGames/actions/runs/51151813264), first
+attempt: check 1137 unit tests with lint, types and build; backend 345 and migration
+rehearsal 23; browser journeys 168 on desktop and phone (Chromium), none flaky; the real
+v0.6.0 and v0.8.0 sites against this backend 7; no unexpected backend error in either
+runtime log. The backend tests logged one single repeat of a request the local runtime
+refused because "its worker had retired" (#130's behaviour).
+
+All on disposable data:
+
+- **Log out (#174).** In the browser: the server ends this browser's credential and a tab
+  left open as that player stops working; other tabs of the browser follow; another browser
+  of the same player stays signed in; the next player who enters gets their own games and
+  none of the previous player's saved links; the same player entering again gets a new
+  sign-in. With the server unreachable the browser forgets the player and says the sign-in
+  could not be confirmed as ended. Late answers after the browser changed hands (an email
+  entry, a friend-link acceptance, a Word duel guess) replace nobody and are not shown to
+  the next player. Against the API: only the presented credential is revoked, repeats are
+  refused like any request from a logged-out browser and revoke nothing more, other
+  credentials and other players are untouched. In component tests: logging out with a
+  profile deletion still unanswered leaves a warning that names nobody, for the same and for
+  another player entering next, until it is dismissed.
+- **Word duel, Norwegian and English, two browsers.** Challenge by name and by link; both
+  words locked, by keyboard and by the letter buttons with Æ, Ø, Å; both players in *Needs
+  you* at once; clues from the server including a repeated letter (one T right, the other
+  absent in the same guess); independent guessing with neither seeing the other's board;
+  reload midgame losing only unsent letters; a lost answer for a lock and for a guess,
+  settled by looking or by *Try again* with one attempt used; win, draw, six guesses used;
+  resignation, with Enter on its question sending nothing; rematch by challenge; leaving in
+  setup as no result with no word shown; the finished duel deleted with its
+  last-shared-game warning; 320 px with 40-character names and no sideways scrolling.
+- **Privacy of words,** against the API on every path: no other player's word or guess
+  before the end in what a player is sent; a word searched for across the database's
+  tables is found in the saved game only, and nowhere once a game has ended with no
+  result. Races between two locks, two guesses, a lock and a leave, a guess and a
+  resignation, and a profile deletion and a word come out one way or the other, never
+  both.
+- **Still intact:** chess, Fischer Random and Yatzy play, resignation and rematch; pending
+  friend invitations and challenges; profile deletion with each kind of game and its
+  preview; finished-game deletion; one-device chess and its saves in the browser; launch,
+  deep links, navigation and the seasons. No earlier journey was removed; one
+  (`game-families`) now expects three games in *Start a game*.
+- **Earlier sites against this backend.** The real v0.6.0 site (3 + 1 + 1 journeys): refused
+  starts tell it to reload, its games go on, it sees no challenge, table with a resigned
+  seat or duel. The real v0.8.0 site (2 journeys): its own games play on, it is sent no
+  duel, challenge, notice or result of one, a duel opened by its address says to reload,
+  and *Delete profile* says it could not check and deletes nothing while a duel is under
+  way, then deletes as released once the duel is over. The notice filter and that refusal
+  are also tested against the API for a client declaring the v0.8.0 types.
+- **Today's site against an earlier backend.** In the migration rehearsal, today's site's
+  requests against the real `4317032` function: no `wordDuel` in its contract, a duel
+  challenge refused by name with nothing made, existing games read as before. In the
+  browser the same contract answer is stubbed and the card is absent. There is no browser
+  run of today's site against a whole earlier backend.
+
+**Stand-in runs** (this workspace cannot run real Supabase; supplementary only) on
+the code of `main@2e2aa74`: backend 343 passed with 2 skipped (the two that need the Edge
+runtime), migration rehearsals 23, browser journeys 168 with none failed or flaky, earlier
+sites 7.
+
+**CI through the sprint.** All 18 CI runs since v0.8.0, on `main` and on the pull requests,
+ended green at their first attempt, except the run on `main@9ad1a1d`, which GitHub
+cancelled when `d43d10c` was pushed seconds later; `d43d10c` contains it and passed. No
+"Bus error", no failed job and no flaky or repeated browser journey appears in any of their
+logs. In 8 of the 16 runs whose backend logs were read, the backend tests logged a single
+repeat after "worker had retired" (twice in one run), each of which then passed: the
+behaviour introduced for #130, counted here and not explained further. The earlier bus
+errors (Sprint 11) did not recur in these runs; their cause is still not established and
+#116 stays open and untouched.
+
+**Review findings in the sprint,** each fixed before merge and kept as a regression test:
+#180, two findings on Log out (recorded under #174); #182, unknown top-level fields
+surviving validation; #183, rematches bypassing saved-game validation; #184, Enter on the
+resignation question sending a guess, and recovery claiming a word was never saved.
+
+### Owner's trials
+
+- **2026-12-19/20, Log out (#174) after its deployment:** recorded under "Deployed" above,
+  as he reported it.
+- **2026-12-20, after the #176 backend deploy:** reported as "backend `a5faad9` is healthy,
+  Word duel is enabled, and your existing game opens correctly". The game could not yet be
+  started from the site then.
+- **2026-12-22, the finished result on the live site.** Asked for: with disposable players
+  and two browsers, switching from the test player to himself with *Log out*, a Word duel
+  in Norwegian and one in English to their final pages, and opening an existing game under
+  way; for each the device, browser, footer build and what he saw. Reported by the owner:
+  "Norwegian and English Word duels both worked well, including the Norwegian final result
+  screen." Relayed with it, as observations with **no confirmed cause**: friction at an
+  initial refresh, and friction with focus. What happened in either case, on which screen
+  and in which browser, was not stated to the implementer and is not described here;
+  neither has been reproduced, and no change was made for them in this release.
+  **Not reported,** and so not recorded as done: the device and browser, the build shown in
+  the footer (the live site was build `2e2aa74` from 19:42 UTC that day), the switch with
+  *Log out*, and the opening of an existing game. The earlier reports of Log out
+  (2026-12-19/20) and of an existing game opening (2026-12-20) are the ones above.
+
+### Limits
+
+The known limitations of the release are in the [changelog](../CHANGELOG.md). In short: no
+dictionary, and a mistyped word stays locked; one Word duel variant, none on one device;
+unsent text and request recovery only until a reload; sign-in is still an unverified email
+and *Log out* ends only the current browser's sign-in, unconfirmed when offline; a tab from
+before this version sees no duel and cannot delete a profile that is in one; no screen
+reader or other assistive technology was tried; browser tests are Chromium only.
+
+**Not done by this preparation:** no tag, no GitHub release, no deploy, no cutover, no
+milestone closed. Those are the owner's. #11 and #116 are untouched.
+
 ## Plan review incorporated
 
 Claude reviewed PR #179 at `4384f7a` against `main@540171c` in
