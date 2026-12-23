@@ -543,17 +543,20 @@ milestone closed. Those are the owner's. #11 and #116 are untouched.
 
 - **Review and acceptance.** The release PR #185 was prepared at `9136909` and updated at
   `8e6352d` with the owner's trial as reported and the narrowed wording of the logout
-  warning. It was merged from the owner's GitHub account on 2026-12-23 at 00:50:53 UTC as
-  `eae2510`, identical in content to `8e6352d`. Codex's final review of `8e6352d` left no
-  review or comment on GitHub and its outcome was not reported to the implementer, so it is
-  not recorded here as given.
+  warning. Codex approved `8e6352d` and, on the owner's explicit acceptance, merged #185;
+  GitHub shows the merge from the owner's account on 2026-12-23 at 00:50:53 UTC as
+  `eae2510`, identical in content to `8e6352d`. The approval and the acceptance were given
+  in Codex's conversation with the owner and are recorded as Codex stated them in its
+  review of #186; they left no review or comment on GitHub.
 - **Tag and release.** Annotated tag `v0.9.0` → `eae2510`, tagged at 00:51:33 UTC with the
   message "v0.9.0 — Word duel with friends". The
   [GitHub release](https://github.com/Aha43/FriendlyGames/releases/tag/v0.9.0) of the same
   name was published from the owner's account at 00:51:36 UTC: not a draft, not a
   prerelease, the latest release, its notes equal to the v0.9.0 section of the changelog.
-  The owner reported: "v0.9.0 is published at `eae2510`. The backend remains healthy at
-  `a5faad9`."
+  The owner ran `make release`; the evidence is its terminal output, which he pasted to
+  Codex and which Codex confirmed in its review of #186. That output was not given to the
+  implementer and is not quoted here; the tag, the release and their times above are as
+  read from GitHub.
 - **Site.** Workers Builds published `eae2510` (success 00:52:28 UTC). Read at 00:52:54 UTC,
   changing nothing: footer "v0.9.0 · Build eae2510", header "Games with friends". It differs
   from `2e2aa74` in the version only.
