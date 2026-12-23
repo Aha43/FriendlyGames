@@ -6,6 +6,13 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ## Unreleased
 
+### Added
+
+- The game server can keep **one written statement per player at a game** (#188): publish,
+  replace, clear, with no history kept. **The site does not show statements yet.** Nothing
+  changes for the games and sites there are: a site that does not ask for statements is sent
+  exactly what it was sent before.
+
 ## v0.9.0 — Word duel with friends (2026-12-22)
 
 Sprint 12. The release date is when this version was prepared; the `v0.9.0` tag marks the

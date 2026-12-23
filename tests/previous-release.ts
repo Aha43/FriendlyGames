@@ -7,6 +7,8 @@
 // - v0.8.0: the last release before Word duel. Its site is the tagged commit; the backend that
 //   was live with it is `4317032`, the function the tag still contains unchanged (checked in
 //   tests/tooling/previous-site.test.ts).
+// - v0.9.0: the last release before statements (#188). Its site is the tagged commit; the
+//   backend that was live with it is `a5faad9`, whose function the tag contains unchanged.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -15,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 export const RELEASES = {
   'v0.6.0': { site: 'b1451942a6d9415b777b87a3d1322330d928ad01', backend: 'b1451942a6d9415b777b87a3d1322330d928ad01' },
   'v0.8.0': { site: 'efe16b762ed330b143e96dc84984b648265da29d', backend: '43170320264b56154a3716cb74bf8cabf7ddb6aa' },
+  'v0.9.0': { site: 'eae251060ec0be2138fbf7e39454c541fec7ecb7', backend: 'a5faad924abaa28844f9988fd0a73dc02e6c9d10' },
 } as const;
 export type Release = keyof typeof RELEASES;
 export type ReleasePart = keyof (typeof RELEASES)[Release];

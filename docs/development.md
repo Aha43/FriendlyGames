@@ -1,9 +1,9 @@
 # Development workflow
 
-The [roadmap](roadmap.md) names version destinations. The proposed next route is
+The [roadmap](roadmap.md) names version destinations. The active route is
 [Sprint 13](sprint-13.md), v0.10.0 — A voice at the table: one replaceable statement
-per player and Undo before sending for both shared chess types. Claude reviews
-the plan before the owner merges it; #188 then begins with a reviewed contract.
+per player and Undo before sending for both shared chess types. Its first issue is the
+statement backend (#188, [decision 0005](decisions/0005-game-statements.md)).
 [Sprint 12](sprint-12.md) records released v0.9.0 (tag eae2510, backend a5faad9).
 [Sprint 11](sprint-11.md) records released v0.8.0 — Less scrolling, easier play.
 Sprint 10 records released v0.7.0
@@ -101,19 +101,20 @@ traceable in CI without publishing anything private:
   run once more on the same saved log. Reading a saved log again cannot hide a backend failure.
   If the log cannot be read, or the checker dies twice, the backend job fails with "Nothing was
   checked".
-- Mixed versions are tested with the real earlier releases, not imitations (#133, #176).
+- Mixed versions are tested with the real earlier releases, not imitations (#133, #176, #188).
   `tests/previous-release.ts` names each release by two full commits, its site and the
   backend that was live with it (v0.6.0: `b145194` for both; v0.8.0: site `efe16b7`, backend
-  `4317032`), and extracts each from git into its own directory, `.cache/<version>/site` and
+  `4317032`; v0.9.0: site `eae2510`, backend `a5faad9`), and extracts each from git into its own directory, `.cache/<version>/site` and
   `.cache/<version>/backend` (fetching that one commit in a shallow clone). Nothing of one
   release is built or loaded from the other's files. `node scripts/previous-site.ts <version>`
   builds a release's site with the dependencies installed here, and stops if that release's
   lockfile names others (this project's own version aside): the check is made for each
   release on its own, and `tests/tooling/previous-site.test.ts` makes it again without a
-  build. The migration rehearsals run the v0.6.0 or the v0.8.0 function on the migrated
-  schema. `make e2e-legacy` runs both released sites against the local backend, each on its
-  own port with its own tests (`e2e-legacy/v0.6.0`, `e2e-legacy/v0.8.0`): v0.6.0 before and
-  after the challenge cutover, v0.8.0 with Word duels in the database. It flips the local
+  build. The migration rehearsals run the v0.6.0, the v0.8.0 or the v0.9.0 function on the
+  migrated schema. `make e2e-legacy` runs the released sites against the local backend, each on
+  its own port with its own tests (`e2e-legacy/v0.6.0`, `e2e-legacy/v0.8.0`,
+  `e2e-legacy/v0.9.0`): v0.6.0 before and after the challenge cutover, v0.8.0 with Word duels
+  in the database, v0.9.0 with statements in the database. It flips the local
   cutover switch and puts it back, and refuses anything but a local backend.
 - Do not add retries to backend tests or widen expected statuses to get past such a failure.
   There is exactly one repeat, in the test client itself (#130): the Supabase CLI's local
