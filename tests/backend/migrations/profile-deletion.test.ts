@@ -24,6 +24,10 @@ const NEW = `${OLD}&contract=3`;
  * their stored names for live players named like deleted ones.
  */
 const BEFORE = `
+  -- Statements (#188) came later and are built on what this migration added: they go first.
+  drop trigger clear_statements_of_deleted_player on public.players;
+  drop table public.game_statements;
+  drop function public.clear_statements_of_deleted_player();
   update public.players set display_name = 'Gone ' || substr(md5(id::text), 1, 16) where deleted_at is not null;
   drop trigger refuse_deleted_creator on public.challenges;
   drop trigger refuse_deleted_creator on public.games;
