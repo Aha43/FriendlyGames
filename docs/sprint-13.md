@@ -1,0 +1,219 @@
+# Sprint 13 — A voice at the table
+
+[v0.10.0](https://github.com/Aha43/FriendlyGames/milestone/14), proposed 2026-12-23
+under [#187](https://github.com/Aha43/FriendlyGames/issues/187). The owner selected
+these two features after released v0.9.0. Claude reviews this plan against current
+code before the owner merges it; implementation waits for that merge. This is a
+planning change only: no application code, version bump, deployment or release.
+0.10.0 is the next minor, not an automatic declaration of 1.0 readiness.
+
+## Ordered work
+
+| Order | Issue | Result and gate |
+| --- | --- | --- |
+| Plan | [#187](https://github.com/Aha43/FriendlyGames/issues/187) | This plan and linked acceptance criteria; Claude review, owner merge. |
+| 1 | [#188](https://github.com/Aha43/FriendlyGames/issues/188) | Statement storage/API and lifecycle. Contract proposal for Codex before coding; owner deploy and existing-game verification before #189 merges. |
+| 2 | [#189](https://github.com/Aha43/FriendlyGames/issues/189) | Compact statement area at all shared game types, publish/replace/clear and safe recovery. |
+| 3 | [#190](https://github.com/Aha43/FriendlyGames/issues/190) | Immutable chess grace setting in challenges/games. Contract proposal for Codex before coding; owner deploy before #191 merges. |
+| 4 | [#191](https://github.com/Aha43/FriendlyGames/issues/191) | Five-second local move hold, Undo and Send now for both chess types. Owner iPhone Safari gate. |
+| 5 | [#192](https://github.com/Aha43/FriendlyGames/issues/192) | Integrated qualification, owner trials, release preparation and later publication record. |
+
+One issue/branch/PR at a time, from updated main. Claude implements/tests and stops;
+Codex reviews the exact head; the owner authorizes merges, backend deployments and
+release. A completed earlier feature may ship before the later feature is ready.
+Detailed acceptance criteria live in the issues. Discoveries changing this contract
+come back to Codex and, for product tradeoffs, the owner.
+
+## Owner-approved scope
+
+### A voice in a game
+
+“Voice” means a **written statement**, not recorded audio. Each seated player has
+one current statement which everyone at that game can see. Publishing another
+replaces it; the author may clear it. There is no conversation history or feed.
+Applies to shared Chess, Fischer Random, Yatzy and Word duel, not challenges or
+Play on one device. New games and rematches begin with no statements.
+
+### Undo before sending
+
+For shared Chess and Fischer Random, show a legal move immediately on the mover’s
+board, then wait five seconds before sending it. Show **Sending in 5 seconds ·
+Undo · Send now** near the board. Undo restores the confirmed position; Send now
+submits immediately. The opponent sees only submitted moves. Once submission
+starts, there is no Undo or negotiated takeback. This also applies to a move that
+would end the game. Server validation and complete chess history remain unchanged.
+
+Default on. The challenger can switch it off for a new separate game; invitees
+see the choice before accepting and it stays fixed for the game. Existing games
+get the effective on default. Leaving during the countdown cancels the unsent
+move. This sprint implements neither clocks nor touch-move rules.
+
+## Planning defaults for Claude to review
+
+These fill gaps in the agreed product outline, rather than adding new features.
+Claude should flag a material disagreement before implementation.
+
+### Statement lifetime and presentation
+
+- Plain text, trimmed, 1–280 Unicode code points; blank publish is rejected, Clear
+  is explicit. No HTML, Markdown or active links. Define and test the permitted
+  whitespace/control characters in #188. Norwegian letters work.
+- All seated players, including a resigned Yatzy player, may publish/clear while
+  the game is unfinished. Finished games retain current statements read-only.
+  A waiting legacy chess game shows only its seated players. A link holder or
+  unaccepted invitee is not a participant and sees no statements.
+- Use a compact table area/disclosure, not another long lobby section. No badge
+  counts, notifications, unread markers, read receipts, reactions or timestamps
+  used as a conversation timeline. Do not hide or obstruct game controls.
+- Statements persist until replaced, cleared, the author’s profile is deleted or
+  the game is deleted; idle games never expire. Profile deletion removes that
+  player’s current statements across games, including finished games, without
+  rewriting finished rule records. Finished-game deletion removes all statements.
+- “No history” means the application keeps no replaced text. It does not promise
+  erasure from a recipient’s loaded screen, screenshots or existing backups.
+  Explain that plainly. Do not put statement text in URLs, account storage,
+  action logs, notices, application/CI logs or analytics.
+
+### Independent state and concurrency
+
+The game row’s revision and updated_at already drive chess stale-action checks,
+lobby order, and Word duel privacy. Statements must not touch those, the rules
+payload or game_actions. Prefer separate per-game/per-author state, with its own
+version and explicit request identity. The API must authorize participants and
+use the existing caller/profile-deletion locking discipline. Keep direct database
+access private under the current RLS/privilege convention.
+
+A retry of an older message after replacement or Clear cannot restore it. A late
+write from another device must conflict rather than overwrite a newer statement;
+different authors must not conflict with each other. Propose the exact bounded
+retry/version metadata in #188, without keeping old text to recognize it. The
+same request answered twice must not publish twice. Handle ambiguous replies
+honestly and allow recovery without changing game state.
+
+Statement writes race with end-of-game, resignation, profile deletion and game
+deletion. Define lock order and deterministic two-connection regressions. A
+profile deletion clears its author’s statements and prevents new ones; deleting
+a game never leaves an orphan or allows a retry to recreate anything. A statement
+change alone must not invalidate a profile/game deletion impact confirmation.
+Do not loosen finished-game immutability just to clear a statement.
+
+### Chess option storage and compatibility
+
+The choice is a per-game presentation option, not a chess rule or new game type.
+Choose an additive representation in #190 without changing chess save formats or
+rewriting existing game payloads. Missing means on for old challenges/games.
+
+- Include the setting in challenge creation, views and signed-out link preview,
+  and transfer it to the game when the last guest accepts. A guest sees it before
+  acceptance. Do not depend on retaining the source challenge forever.
+- A normal new start defaults on; a rematch inherits its source’s effective value.
+  Both players asking for a rematch must still converge on one challenge.
+- Include it in retry-intent comparison: absent and true are equivalent; a reused
+  request ID with a different choice is refused. Preserve deleted-game and
+  scrubbed-invitation recovery. Reject non-booleans and use on unrelated types.
+- Old clients still send moves immediately. This is a friendly client safeguard,
+  not server-enforced timing or a tournament mode. Expose the immutable choice to
+  supporting clients; disclose that old clients bypass the hold. Do not add a
+  server timer or send unsent actions to an API queue.
+- A capability gate prevents new UI promising a choice an old backend cannot
+  retain. #190 must specify how old sites/rolled-back functions handle existing
+  option-bearing challenges, retries and games. Refuse incompatible writes when
+  needed rather than silently changing the agreed option.
+
+### Move state machine and lifecycle
+
+Keep **queued locally**, **submitted/saving**, **unconfirmed**, and **confirmed**
+distinct. No move request exists during the five-second local hold. At most one
+queued action. Freeze further board moves until Undo or submission. Undo restores
+the confirmed board and usable focus, and permits another choice.
+
+- Count from a complete legal action: after choosing a promotion piece; explicit
+  Chess960 castling remains explicit. Cover captures, en passant and both castles.
+- Use an absolute deadline and a single guarded send transition, not a chain of
+  ticks that can race with Undo or Send now. Accessible status must not announce
+  every second. Reduced motion requires no animated timer.
+- Do not show a provisional mate/draw as a finished game or enable rematch/delete
+  before server acceptance. Local position preview is not the saved move history.
+- Cancel queued moves on route departure, Back/Forward, reload, pagehide,
+  visibility becoming hidden, logout or session change. Returning/frozen pages
+  must never send the cancelled move. Closing is best effort in the browser;
+  there was no server-side scheduled action. Never use sendBeacon/unload to send.
+- At the send boundary recheck current page, credential/session, visibility,
+  confirmed game revision and queued-action identity. New authoritative state
+  cancels the queue with explanation; identical-revision polling and statement
+  updates do not reset the timer. Never silently rebase an unsent move.
+- Submission removes Undo immediately. After that, retain today’s same-ID retry,
+  uncertain-response settlement and stale-revision handling. Leaving cannot
+  promise cancellation of a request already sent. A late response is scoped to
+  its original game/session. Resignation cancels a local queued move first, then
+  uses its existing confirmation and immediate request, not the move countdown.
+
+The five seconds are a foreground convenience, not guaranteed by wall-clock
+scheduling while a browser is suspended. Suspension/hidden-page recovery cancels
+rather than sending late. Disclose this in help and tests.
+
+## Delivery and verification
+
+Baseline is released v0.9.0: tag/site release `eae2510`, release-record merge
+`e9c44bf`, backend `a5faad9`. This baseline records actual prior observations;
+read live state again when making a deployment record. Do not infer the deployed
+footer from local HEAD. No production data mutation belongs to this plan.
+
+For each backend issue: propose contract and compatibility first, then implement
+and test. Rehearse any migration on representative existing Chess, Chess960,
+Yatzy and Word duel records in a rolled-back transaction. Owner backs up and
+applies migration before function. Verify health, capability, legacy starts still
+refused and an existing game; only then merge the dependent capability-gated UI.
+State proven rollback floors/limitations, including profile-deletion behavior.
+Do not change production cutover settings or hosting configuration.
+
+Maintain real-stack check/backend/e2e CI and existing v0.6/v0.8 compatibility
+coverage. Add the released v0.9.0 site/backend pair where affected by statements
+and chess options; reuse the release-aware tooling rather than substitute mocks
+for old-client claims. Stand-in results are supplementary. Do not expand #116’s
+retry policy or hide flakes. Documentation-only plan edits do not require a full
+local backend/browser run.
+
+Evidence required in the feature issues:
+
+- Real API access, stale edits, concurrent authors, safe retries, deletion races
+  and unchanged game revision/order/private duel progress for statements.
+- Browser editor focus must not trigger Word duel guesses or game keyboard
+  shortcuts; polling must not reset dice selection or word drafts.
+- Deterministic countdown tests at the deadline, double clicks, navigation,
+  session replacement, background/return, newer server state and voice polling.
+- Real API browser journeys prove no move before send/after Undo and exactly one
+  after Send now/deadline, including Chess960 castles, promotion, terminal move
+  and unconfirmed submission recovery. Existing one-device play is unchanged.
+- Desktop and 320 px visual/keyboard checks. The owner tries a real iPhone in
+  Safari: countdown controls/focus remain reachable as the toolbar moves, and
+  switching away does not later send the move. No Safari claim from Chromium CI.
+
+## Release gates and exclusions
+
+#192 collects actual owner observations: statements across two browsers and a
+multiplayer table, Word duel editor isolation; Undo/Send now in both chess types;
+a challenge with grace off; an existing game still correct; iPhone Safari trial.
+Disposable players/games only when the owner explicitly runs live tests. Missing
+observations stay explicit. Owner acceptance is separate from automated checks.
+
+Only #192 bumps package/lock, prepares the dated v0.10.0 notes and integrated
+result. Owner authorizes release merge and runs make release. A reviewed follow-up
+records tag, GitHub release, deployed commits and CI timing. This plan does not
+close any historical milestone, #11 or #116.
+
+Out of scope: audio, chat transcripts, editing other players’ statements, global
+messaging, takeback negotiation, undoing submitted moves, server timers, clocks,
+one-device enhancements, chess colours, Maxi Yatzy, new games, authentication,
+notifications and repairs of live games. The road to 1.0 remains separately
+accepted; this minor release is not a promise of broader readiness.
+
+## Handover for Claude
+
+Review this plan and #187–#192 against main before implementation, especially
+statement retry metadata without text history, lifecycle lock order, challenge
+option compatibility/rollback, and the pre-send state boundary. Post findings on
+the plan PR. No implementation until the plan is reviewed and owner-merged.
+Then start #188 from updated main with a contract proposal; wait for Codex’s
+contract review before coding. Stop after each issue’s PR. No automatic merge,
+backend deploy, tag, cutover change or milestone closure.

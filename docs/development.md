@@ -1,8 +1,10 @@
 # Development workflow
 
-The [roadmap](roadmap.md) names version destinations. The active route is
-[Sprint 12](sprint-12.md), which records released v0.9.0 — Word duel with friends and
-Log out (tag `v0.9.0` at `eae2510`); no next sprint is selected.
+The [roadmap](roadmap.md) names version destinations. The proposed next route is
+[Sprint 13](sprint-13.md), v0.10.0 — A voice at the table: one replaceable statement
+per player and Undo before sending for both shared chess types. Claude reviews
+the plan before the owner merges it; #188 then begins with a reviewed contract.
+[Sprint 12](sprint-12.md) records released v0.9.0 (tag eae2510, backend a5faad9).
 [Sprint 11](sprint-11.md) records released v0.8.0 — Less scrolling, easier play.
 Sprint 10 records released v0.7.0
 and its completed challenge cutover of 2026-12-14. Sprint 9
