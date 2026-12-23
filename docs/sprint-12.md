@@ -539,6 +539,44 @@ reader or other assistive technology was tried; browser tests are Chromium only.
 **Not done by this preparation:** no tag, no GitHub release, no deploy, no cutover, no
 milestone closed. Those are the owner's. #11 and #116 are untouched.
 
+## Released (2026-12-23)
+
+- **Review and acceptance.** The release PR #185 was prepared at `9136909` and updated at
+  `8e6352d` with the owner's trial as reported and the narrowed wording of the logout
+  warning. It was merged from the owner's GitHub account on 2026-12-23 at 00:50:53 UTC as
+  `eae2510`, identical in content to `8e6352d`. Codex's final review of `8e6352d` left no
+  review or comment on GitHub and its outcome was not reported to the implementer, so it is
+  not recorded here as given.
+- **Tag and release.** Annotated tag `v0.9.0` → `eae2510`, tagged at 00:51:33 UTC with the
+  message "v0.9.0 — Word duel with friends". The
+  [GitHub release](https://github.com/Aha43/FriendlyGames/releases/tag/v0.9.0) of the same
+  name was published from the owner's account at 00:51:36 UTC: not a draft, not a
+  prerelease, the latest release, its notes equal to the v0.9.0 section of the changelog.
+  The owner reported: "v0.9.0 is published at `eae2510`. The backend remains healthy at
+  `a5faad9`."
+- **Site.** Workers Builds published `eae2510` (success 00:52:28 UTC). Read at 00:52:54 UTC,
+  changing nothing: footer "v0.9.0 · Build eae2510", header "Games with friends". It differs
+  from `2e2aa74` in the version only.
+- **Backend.** Unchanged and not deployed: at 00:52:53 UTC `/health` reported `a5faad9`, ok,
+  pooled; `/contract` level 3 with `logout` and `wordDuel` true and
+  `legacyStarts: "refused"`. Nothing under `supabase/` differs between `a5faad9` and
+  `eae2510`. No migration, backup or cutover belongs to the release.
+- **CI on the released commit.** `main@eae2510` passed on real Supabase at the first attempt,
+  [run 51212389057](https://github.com/Aha43/FriendlyGames/actions/runs/51212389057): 1137
+  unit tests; backend 345 and migration rehearsal 23; browser journeys 168 (Chromium,
+  desktop and phone), none flaky; the v0.6.0 and v0.8.0 sites 7; no unexpected backend
+  error; one logged single repeat after "worker had retired". The run finished at 01:01:57
+  UTC, after the tag and the release; before them stood the passing run on `8e6352d`
+  ([51167660257](https://github.com/Aha43/FriendlyGames/actions/runs/51167660257)), which
+  has the same content.
+- **Still unreported, and left marked so:** the device, browser and footer build of the
+  owner's Word duel trials; what the friction at an initial refresh and with focus was (no
+  cause is confirmed and nothing was changed for them); a switch with *Log out* and the
+  opening of an existing game on the finished site; and the backup for the `a5faad9`
+  backend deploy of 2026-12-20.
+- **Left as they are:** the v0.9.0 milestone and the older ones are open and the owner's to
+  close; #11 and #116 stay open. No next sprint is selected.
+
 ## Plan review incorporated
 
 Claude reviewed PR #179 at `4384f7a` against `main@540171c` in
