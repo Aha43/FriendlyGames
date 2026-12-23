@@ -44,9 +44,9 @@ starts, there is no Undo or negotiated takeback. This also applies to a move tha
 would end the game. Server validation and complete chess history remain unchanged.
 
 Default on. The challenger can switch it off for a new separate game; invitees
-see the choice before accepting and it stays fixed for the game. Existing games
-get the effective on default. Leaving during the countdown cancels the unsent
-move. This sprint implements neither clocks nor touch-move rules.
+using supporting clients see the choice before accepting, and it stays fixed for
+the game. Existing games get the effective on default on a supporting backend.
+Leaving during the countdown cancels the unsent move. This sprint implements neither clocks nor touch-move rules.
 
 ## Planning defaults for Claude to review
 
@@ -55,16 +55,23 @@ Claude should flag a material disagreement before implementation.
 
 ### Statement lifetime and presentation
 
-- Plain text, trimmed, 1–280 Unicode code points; blank publish is rejected, Clear
-  is explicit. No HTML, Markdown or active links. Define and test the permitted
-  whitespace/control characters in #188. Norwegian letters work.
+- Plain text, normalize line endings to LF and Unicode to NFC, trim, then count
+  1–280 code points. Blank publish is rejected; Clear is explicit. Allow at most
+  two LF line breaks. Refuse other Unicode control characters, format controls
+  except zero-width joiner, and U+2028/U+2029; this includes bidi overrides,
+  isolates and direction marks. Keep emoji joiners and variation selectors and
+  Norwegian letters. No HTML, Markdown or active links. Validate before database
+  writes, without echoing rejected text into logs/errors. #188 proves exact rules;
+  #189 contains combining marks, long words and emoji without overflow.
 - All seated players, including a resigned Yatzy player, may publish/clear while
-  the game is unfinished. Finished games retain current statements read-only.
+  the game is unfinished. After the game ends, publishing/replacing is closed,
+  but the author may still Clear their own current statement (owner decision).
   A waiting legacy chess game shows only its seated players. A link holder or
   unaccepted invitee is not a participant and sees no statements.
 - Use a compact table area/disclosure, not another long lobby section. No badge
-  counts, notifications, unread markers, read receipts, reactions or timestamps
-  used as a conversation timeline. Do not hide or obstruct game controls.
+  counts, notifications, unread markers, read receipts or reactions. Return no
+  statement timestamps, and no other author’s edit version, to a participant;
+  only an author receives their own version for editing. Do not hide or obstruct game controls.
 - Statements persist until replaced, cleared, the author’s profile is deleted or
   the game is deleted; idle games never expire. Profile deletion removes that
   player’s current statements across games, including finished games, without
@@ -87,8 +94,12 @@ A retry of an older message after replacement or Clear cannot restore it. A late
 write from another device must conflict rather than overwrite a newer statement;
 different authors must not conflict with each other. Propose the exact bounded
 retry/version metadata in #188, without keeping old text to recognize it. The
-same request answered twice must not publish twice. Handle ambiguous replies
-honestly and allow recovery without changing game state.
+same request answered twice must not publish twice. With only current text and
+last accepted request metadata retained, a lost older write that has since been
+replaced/cleared is answered stale with the current state, not duplicate. Whether
+it was ever published is unknowable by design; say that instead of claiming it
+never arrived. #188/#189 test this third outcome and safe explicit next actions.
+Handle ambiguous replies honestly without changing game state.
 
 Statement writes race with end-of-game, resignation, profile deletion and game
 deletion. Define lock order and deterministic two-connection regressions. A
@@ -97,28 +108,47 @@ a game never leaves an orphan or allows a retry to recreate anything. A statemen
 change alone must not invalidate a profile/game deletion impact confirmation.
 Do not loosen finished-game immutability just to clear a statement.
 
+Deletion keeps the anonymous player row and seats, so a foreign key to players
+alone is insufficient. Require a database trigger clearing all of an author’s
+statement state when players.deleted_at is set, even through an older function,
+and refuse_deleted_player protection on statement writes. Cascade on game delete.
+The statement feature must add no rollback floor: prove old a5faad9 deletion on
+populated statements followed by roll-forward. Propose and test caller/player then
+game lock order against lifecycle writes, including Clear after finish. The
+profile-deletion preview explains removal generally; statement text/count/version
+never participates in its impact token.
+
 ### Chess option storage and compatibility
 
 The choice is a per-game presentation option, not a chess rule or new game type.
 Choose an additive representation in #190 without changing chess save formats or
-rewriting existing game payloads. Missing means on for old challenges/games.
+rewriting existing game payloads. Missing means on for old challenges/games
+only when the backend supports the setting.
 
 - Include the setting in challenge creation, views and signed-out link preview,
   and transfer it to the game when the last guest accepts. A guest sees it before
   acceptance. Do not depend on retaining the source challenge forever.
 - A normal new start defaults on; a rematch inherits its source’s effective value.
-  Both players asking for a rematch must still converge on one challenge.
+  Inheritance is server-side, including requests from the released v0.9.0 site
+  which omits the option. Refuse a rematch request explicitly asking for a
+  different value. Both players still converge on one compatible challenge.
 - Include it in retry-intent comparison: absent and true are equivalent; a reused
-  request ID with a different choice is refused. Preserve deleted-game and
+  request ID with a different choice is refused. Include the option in the
+  client coordinator’s pending-intent comparison too. Preserve deleted-game and
   scrubbed-invitation recovery. Reject non-booleans and use on unrelated types.
 - Old clients still send moves immediately. This is a friendly client safeguard,
   not server-enforced timing or a tournament mode. Expose the immutable choice to
-  supporting clients; disclose that old clients bypass the hold. Do not add a
-  server timer or send unsent actions to an API queue.
-- A capability gate prevents new UI promising a choice an old backend cannot
-  retain. #190 must specify how old sites/rolled-back functions handle existing
-  option-bearing challenges, retries and games. Refuse incompatible writes when
-  needed rather than silently changing the agreed option.
+  supporting clients; disclose that old clients bypass the hold and see neither
+  the setting before acceptance nor statements. Do not add a server timer or send unsent actions to an API queue.
+- Capability absent: the new site offers no setting, sends no option field and
+  sends moves immediately, as today. Do not interpret absence as default-on:
+  the deployed a5faad9 backend silently ignores an explicit off field.
+- A rolled-back function also accepts a pending off challenge without transferring
+  its choice to the game. #190 must choose and prove either database-level option
+  transfer/enforcement covering old functions, or a documented rollback floor
+  while off challenges/games exist. Application validation in a new function
+  cannot protect a rolled-back one. Preserve the immutable choice; do not claim
+  old functions refuse writes that they actually accept.
 
 ### Move state machine and lifecycle
 
@@ -138,6 +168,14 @@ the confirmed board and usable focus, and permits another choice.
   visibility becoming hidden, logout or session change. Returning/frozen pages
   must never send the cancelled move. Closing is best effort in the browser;
   there was no server-side scheduled action. Never use sendBeacon/unload to send.
+- Owner decision: after cancellation from hiding/leaving, on return show a notice
+  naming the move, retained until explicitly dismissed: “Your move Qd4 was not
+  sent because you left the page before it was sent.” Say “It is still your turn”
+  only if current server state confirms it. Do not silently lose the move or
+  reconstruct/resubmit it. Keep the notice scoped to its original game/account,
+  survive ordinary route return, and prevent it leaking into another session.
+  #191 specifies and tests minimal notice-only persistence and reload/abrupt-close
+  limits; never persist a queued action or credential for recovery.
 - At the send boundary recheck current page, credential/session, visibility,
   confirmed game revision and queued-action identity. New authoritative state
   cancels the queue with explanation; identical-revision polling and statement
@@ -187,7 +225,8 @@ Evidence required in the feature issues:
   and unconfirmed submission recovery. Existing one-device play is unchanged.
 - Desktop and 320 px visual/keyboard checks. The owner tries a real iPhone in
   Safari: countdown controls/focus remain reachable as the toolbar moves, and
-  switching away does not later send the move. No Safari claim from Chromium CI.
+  switching away does not later send the move and returning explains cancellation
+until dismissed. No Safari claim from Chromium CI.
 
 ## Release gates and exclusions
 
@@ -196,6 +235,14 @@ multiplayer table, Word duel editor isolation; Undo/Send now in both chess types
 a challenge with grace off; an existing game still correct; iPhone Safari trial.
 Disposable players/games only when the owner explicitly runs live tests. Missing
 observations stay explicit. Owner acceptance is separate from automated checks.
+
+Known limits in help/release notes: email entry still verifies no ownership, so
+anyone knowing a player’s email can also publish under their name. Old clients
+see no statements or setting and accept without displaying the choice; they send
+moves immediately. A local queued move is cancelled on hiding/leaving, with the
+return notice; after submission it is final. Replaced statement delivery may be
+unknowable; clearing does not recall loaded copies/backups. No new authentication
+or guarantee of private conversation is implied.
 
 Only #192 bumps package/lock, prepares the dated v0.10.0 notes and integrated
 result. Owner authorizes release merge and runs make release. A reviewed follow-up
@@ -217,3 +264,20 @@ the plan PR. No implementation until the plan is reviewed and owner-merged.
 Then start #188 from updated main with a contract proposal; wait for Codex’s
 contract review before coding. Stop after each issue’s PR. No automatic merge,
 backend deploy, tag, cutover change or milestone closure.
+
+## Plan review incorporated (2026-12-23)
+
+Claude reviewed a3d383f on PR #193 (comment 7993901737). The owner accepted both
+product recommendations: cancellation when hidden with a persistent named notice
+on return, and author Clear after finish. Findings 3–7 are reflected above and in
+#188–#192: database deletion protection, stale retry uncertainty, capability and
+rollback policy, exact text validation and release disclosures.
+
+CI on a3d383f, run 51337998576 attempt 1: check and browser jobs passed; backend
+failed after a runtime “Bus error (core dumped)” and sustained 502/503 responses.
+The cause is not established; keep it associated with #116, distinct from the
+known retired-worker refusal. The owner authorized rerunning only that backend
+job unchanged. Attempt 2 passed the backend tests and log checker; check/browser
+jobs were not rerun. This revised head’s CI is separate and not claimed green from
+that result. No job, assertion or retry policy is weakened by this documentation
+change.
