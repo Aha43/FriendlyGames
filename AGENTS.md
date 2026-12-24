@@ -10,8 +10,8 @@ Read README.md, docs/product-brief.md, docs/roadmap.md, docs/development.md and
 the active issue/sprint before implementation. The active route is
 Sprint 13 in docs/sprint-13.md (v0.10.0): one current statement per player and
 Undo before sending in shared Chess/Fischer Random. Follow its ordered issues:
-the statement backend (#188, contract in docs/decisions/0005-game-statements.md),
-its screen (#189) after the owner's deploy, then #190–#192. Sprint 12 records released
+the statement backend (#188, contract in docs/decisions/0005-game-statements.md)
+is deployed (`687a0c8`); its screen (#189) is next, then #190–#192. Sprint 12 records released
 v0.9.0 (tag eae2510, backend a5faad9); its Word duel contract is
 in docs/decisions/0004-word-duel.md. Sprint 11
 records released v0.8.0. Sprint 10 records released v0.7.0 and its completed
