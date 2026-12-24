@@ -107,7 +107,7 @@ export const UNSUPPORTED = () =>
   new ApiError(422, 'unsupported_game', 'This game needs a newer version of FriendlyGames. Reload the page to update.');
 
 /** The adapter for a stored game the client can read, or an unsupported_game error. */
-export function readable(row: Record<string, unknown>, types: string[]): GameTypeAdapter {
+function readable(row: Record<string, unknown>, types: string[]): GameTypeAdapter {
   const type = row.game_type as string;
   const adapter = adapterFor(type, row.schema_version as number);
   if (!adapter || !clientReads(adapter, types)) throw UNSUPPORTED();

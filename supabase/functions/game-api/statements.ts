@@ -6,7 +6,7 @@
 // carried by one. Only the current text is kept. A statement's text is never logged, never put in
 // an error and never compared anywhere but against the author's own current row.
 import type { Sql, TransactionSql } from 'postgres';
-import { ApiError, readable, UUID, type Db, type Player } from './api.ts';
+import { ApiError, loadView, UUID, type Db, type Player } from './api.ts';
 import { canonicalStatement, MAX_CODE_POINTS, MAX_LINE_BREAKS, REFUSED_MESSAGE, TEXT_MESSAGE } from '../_shared/statements/text.ts';
 
 export interface Statements {
@@ -103,9 +103,11 @@ export async function writeStatement(sql: Sql, player: Player, gameId: string, b
     if (!held) throw NOT_FOUND();
     await tx`select 1 from game_participants where game_id = ${gameId} and player_id = ${player.id} for no key update`;
     // Read after the locks, in statements of their own: each sees what the last holder committed (#100).
-    const [game] = await tx`select game_type, schema_version, status from games where id = ${gameId}`;
-    if (!game) throw NOT_FOUND();
-    readable(game, types);
+    // The game is read exactly as a direct read reads it, before anything else is decided: its
+    // type and format for this client, its roster, its saved record. A game that a read refuses
+    // is refused here in the same words, whatever the request is (a repeat included), and
+    // nothing of its statements is told or changed.
+    const game = await loadView(tx, player.id, gameId, types);
     const [row] = await tx<{ text: string | null; version: number; request_id: string }[]>`
       select text, version, request_id from game_statements where game_id = ${gameId} and player_id = ${player.id}`;
     const version = row?.version ?? 0;

@@ -69,7 +69,7 @@ applies answers. `statements` is always the shape above as it stands at that mom
 | 1 | Malformed: `requestId` not a UUID, `expectedVersion` missing or not an integer ≥ 0, unknown `op`, `text` missing on publish or present on clear | `400 bad_request` | nothing | – |
 | 2 | Publish whose text breaks a rule of section 5 | `422 statement_characters` (with `kind`, `at`), `statement_empty`, `statement_too_long`, `statement_lines` | nothing | – |
 | 3 | Not signed in, or the profile is deleted (also if the request waited for the deletion) | `401 unauthenticated` | nothing | – |
-| 4 | No such game, not seated, or the client does not declare the game's type | as a read of that game: `404 game_not_found`, `422 unsupported_game` | nothing | – |
+| 4 | The game is one a direct read refuses: no such game, not seated, a type or format the client does not declare or the server cannot read, a roster the game type does not allow, a saved record its rules cannot read | exactly what that read answers: `404 game_not_found`, `422 unsupported_game`, `409 invalid_seats`, … | nothing | – (no statement state) |
 | 5 | An exact repeat of the latest accepted write (see below) | `200`, `duplicate: true` | nothing | `statements`; `you.version` is what that write produced |
 | 6 | The latest accepted write's `requestId`, with anything else different | `409 request_id_reused` | nothing | – |
 | 7 | `expectedVersion` is not the current version | `409 stale_statement` | nothing | `error.statements`, current |
@@ -78,6 +78,9 @@ applies answers. `statements` is always the shape above as it stands at that mom
 | 10 | Otherwise | `200`, `duplicate: false` | text or null, version + 1, this `requestId` | `statements` after the write |
 
 Rows 1 and 2 are decided before any database work, rows 3 to 10 after the locks of section 4.
+Row 4 is the game read itself (`loadView`), run under those locks and before the statement row
+is looked at: a game that cannot be read is refused in the read's own words for every request,
+an exact repeat included, and its statements are neither told nor changed.
 
 **How an exact repeat is recognised (row 5).** From the row alone, which holds the result of the
 latest accepted write and nothing more. A request is that write again when all three hold:

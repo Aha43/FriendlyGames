@@ -373,6 +373,73 @@ describe('who may write, and where', () => {
   });
 });
 
+describe('a game that a read refuses', () => {
+  // Each damages an unfinished game after statements were written at it, the way a bad write or a
+  // bug might: a roster the game type does not allow, a saved record its rules cannot read, a
+  // format this server does not know.
+  const damaged: [string, (ids: { chess: string; duel: string }) => Promise<string>][] = [
+    ['a roster with a seat the game type has none of', async ({ chess: id }) => (await sql`update game_participants set seat = 'p2' where game_id = ${id} and seat = 'black'`, id)],
+    ['a roster with a seat missing', async ({ chess: id }) => {
+      // The seat's statement goes with it; the other player's stays, and is the one written against.
+      await sql`delete from game_participants where game_id = ${id} and seat = 'black'`;
+      return id;
+    }],
+    ['a saved record the rules cannot read', async ({ duel: id }) => (await sql`update games set payload = '{"words":{}}' where id = ${id}`, id)],
+    ['a saved format this server does not know', async ({ duel: id }) => (await sql`update games set schema_version = 99 where id = ${id}`, id)],
+  ];
+
+  it.each(damaged)('%s: publish, clear and an exact repeat are refused as the read is, and nothing changes', async (_name, damage) => {
+    const board = await chess();
+    const duel = await newDuel();
+    // The first player of each has a statement, whose request could be repeated; the other has none.
+    const said = new Map<string, { text: string; requestId: string }>();
+    for (const [who, id] of [[board.white, board.id], [duel.host, duel.id]] as const) {
+      const [text, requestId] = [phrase('Skrevet mens alt var i orden'), randomUUID()];
+      expect((await publish(who, id, text, 0, requestId)).status).toBe(200);
+      said.set(id, { text, requestId });
+    }
+    const id = await damage({ chess: board.id, duel: duel.id });
+    const [author, other] = id === board.id ? [board.white, board.black] : [duel.host, duel.guest];
+    const { text, requestId } = said.get(id)!;
+    const before = await rows(id);
+    expect(before).toMatchObject([{ player_id: author.id, text, version: 1, request_id: requestId }]);
+
+    // What a direct read of this game answers now: a refusal, not a server fault.
+    const read = await get(author, `/games/${id}${S}`);
+    expect(read.status).toBeGreaterThanOrEqual(400);
+    expect(read.status).toBeLessThan(500);
+    const refusal = [read.status, read.body.error];
+    expect(Object.keys(read.body)).toEqual(['error']);
+
+    const attempts = [
+      await publish(author, id, text, 0, requestId), // the exact repeat of the accepted write
+      await publish(author, id, phrase('Nytt'), 1), // a replacement, with the right version
+      await clear(author, id, 1), // a clear, with the right version
+      await publish(author, id, phrase('Gammelt'), 0), // a stale write
+      await clear(author, id, 1, requestId), // the accepted ID, reused
+    ];
+    for (const answer of attempts) {
+      expect([answer.status, answer.body.error]).toEqual(refusal);
+      // Nothing of the statements is told with the refusal.
+      expect(JSON.stringify(answer.body)).not.toContain(text);
+      expect(answer.body.error).not.toHaveProperty('statements');
+    }
+    // The other player, if still seated, is refused the same way for a first statement.
+    const others = await publish(other, id, phrase('Fra den andre'), 0);
+    expect(others.status).toBeGreaterThanOrEqual(400);
+    expect(await rows(id)).toEqual(before);
+  });
+
+  it('a sound game still answers its repeats and keeps its order of answers', async () => {
+    const { white, id } = await chess();
+    const [text, requestId] = [phrase('Alt i orden'), randomUUID()];
+    expect((await publish(white, id, text, 0, requestId)).body.duplicate).toBe(false);
+    expect((await publish(white, id, text, 0, requestId)).body.duplicate).toBe(true);
+    expect((await clear(white, id, 0)).body.error.code).toBe('stale_statement');
+    expect((await clear(white, id, 1)).status).toBe(200);
+  });
+});
+
 describe('statements touch nothing else', () => {
   it('leave the game, its place in every list, the history and both deletion previews exactly as they were', async () => {
     const { white, black, id, revision } = await chess();
