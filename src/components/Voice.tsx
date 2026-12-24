@@ -5,22 +5,18 @@
 // What is shown comes from the server through the statement store. What the player is writing is
 // kept in this component only, so it is gone on a reload, on leaving the game and when the browser
 // changes hands. Nothing is sent while typing: only Publish, Replace and Clear send.
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useState } from 'react';
 import { canonicalStatement, MAX_CODE_POINTS, REFUSED_MESSAGE, TEXT_MESSAGE } from '@shared/statements/text';
 import { useStatements } from '../shared/contract';
 import { ApiError, gameApi, NetworkError, SessionEndedError, type StatementWrite } from '../shared/gameApi';
-import type { Identity } from '../shared/identity';
+import { storedIs, type Identity } from '../shared/identity';
 import { newRequestId } from '../shared/requestId';
-import { useOwnSession } from '../shared/session';
-import { tellStatements, useStatementsOf } from '../shared/statementStore';
+import { acknowledgeCannotTell, beginWrite, useOwnWrites, useStatementsOf, writeAnswered, writeUnanswered } from '../shared/statementStore';
 
 interface VoiceProps {
   identity: Identity;
   game: { id: string; status: string; players: Partial<Record<string, { displayName: string } | null>> };
 }
-
-/** A write that is on its way, or whose answer never came. `retried`: sent again after such a silence. */
-type Pending = StatementWrite & { unconfirmed: boolean; retried: boolean };
 
 const STALE =
   'Your statement was changed from somewhere else since you started writing, so what you wrote here was not published. This is how it stands now.';
@@ -31,17 +27,30 @@ const FINISHED = 'The game is over, so nothing new can be written. You can still
 /** Code points of the text as it would be stored, as far as that can be told while it is typed. */
 const lengthOf = (draft: string) => Array.from(draft.replace(/\r\n?/g, '\n').normalize('NFC').trim()).length;
 
+/**
+ * What the player is writing. `base` is the version of their statement that the editor was opened
+ * on: that, and not whatever a later poll shows, is what the result replaces, so a change made
+ * elsewhere meanwhile is a conflict and not something silently written over. `arrivals` is the
+ * store's count when it opened: the editor closes when a write of the player's has arrived since.
+ */
+interface Draft {
+  text: string;
+  base: number;
+  arrivals: number;
+}
+
 export default function Voice({ identity, game }: VoiceProps) {
   const offered = useStatements();
-  const statements = useStatementsOf(identity.credential, game.id);
-  const mine = useOwnSession(identity.credential);
-  const [draft, setDraft] = useState<string | null>(null);
-  const [pending, setPending] = useState<Pending | null>(null);
+  const { credential } = identity;
+  const statements = useStatementsOf(credential, game.id);
+  // The player's writes are kept by the store, not here: one that went unanswered is still
+  // unanswered, with its request, after leaving this game and coming back.
+  const own = useOwnWrites(credential, game.id);
+  const [draft, setDraft] = useState<Draft | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [refusal, setRefusal] = useState<string | null>(null);
   // Open or closed is the player's once they have chosen; until then it opens when there is something to read.
   const [chosen, setChosen] = useState<boolean | null>(null);
-  const sending = useRef(false);
   const id = useId();
 
   // The page's own request may have been made before the backend said it keeps statements, and a
@@ -49,80 +58,72 @@ export default function Voice({ identity, game }: VoiceProps) {
   useEffect(() => {
     if (!offered || statements) return;
     // The answer goes to the statement store by itself; a failure is the page's own to show.
-    gameApi.getGame(identity.credential, game.id).catch(() => undefined);
+    gameApi.getGame(credential, game.id).catch(() => undefined);
     // Asked once per game and player when the capability is known; the store tells the rest.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [offered, identity.credential, game.id]);
+  }, [offered, credential, game.id]);
 
   const send = useCallback(
     async (write: StatementWrite, retried: boolean) => {
-      if (sending.current) return;
-      sending.current = true;
-      setPending({ ...write, unconfirmed: false, retried });
+      // One at a time, decided by the store in the same turn: a second press finds the first in hand.
+      if (!beginWrite(credential, game.id, write, retried)) return;
       setNotice(null);
       setRefusal(null);
+      // What follows belongs to the session, not to this page: it is finished even if the player
+      // has left the game meanwhile, and dropped if the browser has changed hands.
       try {
-        const answer = await gameApi.writeStatement(identity.credential, game.id, write);
-        if (!mine()) return;
-        tellStatements(identity.credential, game.id, answer.statements);
-        setPending(null);
-        setDraft(null);
+        await gameApi.writeStatement(credential, game.id, write);
+        if (!storedIs(credential)) return;
+        writeAnswered(credential, game.id, write.requestId, true);
       } catch (e) {
-        if (!mine() || e instanceof SessionEndedError) return;
+        if (!storedIs(credential) || e instanceof SessionEndedError) return;
         if (e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) {
           // No answer: it may or may not have been saved. Kept, with its request, until that is known.
-          setPending({ ...write, unconfirmed: true, retried });
+          writeUnanswered(credential, game.id, write.requestId);
           return;
         }
-        setPending(null);
         if (!(e instanceof ApiError)) {
+          writeAnswered(credential, game.id, write.requestId, false);
           setNotice('Something went wrong. Your statement was not changed.');
           return;
         }
-        if (e.statements) tellStatements(identity.credential, game.id, e.statements);
-        if (e.code === 'stale_statement' || e.code === 'request_id_reused') setNotice(retried ? CANNOT_TELL : STALE);
-        else if (e.code === 'game_finished') {
-          setNotice(FINISHED);
-          setDraft(null);
-        } else if (e.code === 'nothing_to_clear') setDraft(null);
+        const closes = e.code === 'game_finished' || e.code === 'nothing_to_clear';
+        writeAnswered(credential, game.id, write.requestId, closes);
+        if (e.code === 'stale_statement' || e.code === 'request_id_reused') {
+          setNotice(retried ? CANNOT_TELL : STALE);
+          // Shown how it stands now: pressing again replaces that, knowingly.
+          if (e.statements) setDraft((open) => open && { ...open, base: e.statements!.you.version });
+        } else if (e.code === 'game_finished') setNotice(FINISHED);
+        else if (e.code === 'nothing_to_clear') setNotice(null);
         else if (e.status === 422) setRefusal(e.message);
         else setNotice(e.message);
-      } finally {
-        sending.current = false;
       }
     },
-    [identity.credential, game.id, mine],
+    [credential, game.id],
   );
-
 
   if (!offered || !statements) return null;
 
   const nameOf = (seat: string) => game.players[seat]?.displayName ?? 'A player';
-  // An unanswered write is settled by what the server shows next, without sending anything: once
-  // the player's version has moved on, it either holds what was sent (it arrived) or something
-  // else (then nobody can tell whether it was ever shown).
-  const settled =
-    pending?.unconfirmed && statements.you.version > pending.expectedVersion
-      ? statements.you.version === pending.expectedVersion + 1 && (pending.op === 'clear' ? statements.you.text === null : statements.you.text === pending.text)
-        ? 'arrived'
-        : 'other'
-      : null;
-  const busy = pending !== null && settled === null;
-  const unconfirmed = pending?.unconfirmed === true && settled === null;
-  const editing = draft !== null && settled !== 'arrived';
-  const count = editing ? lengthOf(draft) : 0;
+  const pending = own.write;
+  const busy = pending !== null;
+  const unconfirmed = pending?.unanswered === true;
+  // An editor opened before one of the player's writes arrived has done its work.
+  const editing = draft !== null && draft.arrivals === own.arrivals;
+  const count = editing ? lengthOf(draft.text) : 0;
   const written = statements.others.length + (statements.you.text === null ? 0 : 1);
-  const open = chosen ?? (written > 0 || editing || pending !== null);
+  const open = chosen ?? (written > 0 || editing || pending !== null || own.cannotTell);
 
   const publish = () => {
     if (!editing || busy) return;
     // Said here before anything is sent, in the server's own words; the server decides all the same.
-    const judged = canonicalStatement(draft);
+    const judged = canonicalStatement(draft.text);
     if (!judged.ok) {
       setRefusal(judged.code === 'statement_characters' ? REFUSED_MESSAGE[judged.kind] : TEXT_MESSAGE[judged.code]);
       return;
     }
-    void send({ requestId: newRequestId(), expectedVersion: statements.you.version, op: 'publish', text: judged.text }, false);
+    // Against the version the editor was opened on, whatever has been shown since.
+    void send({ requestId: newRequestId(), expectedVersion: draft.base, op: 'publish', text: judged.text }, false);
   };
   const clear = () => {
     if (busy) return;
@@ -133,11 +134,8 @@ export default function Voice({ identity, game }: VoiceProps) {
     const { requestId, expectedVersion } = pending;
     void send(pending.op === 'clear' ? { requestId, expectedVersion, op: 'clear' } : { requestId, expectedVersion, op: 'publish', text: pending.text }, true);
   };
-  /** Start writing: what the player last had in the editor if a write of theirs went unanswered, otherwise what stands now. */
-  const write = () => {
-    setPending(null);
-    setDraft(settled === 'other' && draft !== null ? draft : (statements.you.text ?? ''));
-  };
+  /** Start writing, from the statement as it stands and on its version. */
+  const write = () => setDraft({ text: statements.you.text ?? '', base: statements.you.version, arrivals: own.arrivals });
 
   return (
     <details className="disclosure voice" open={open} onToggle={(event) => setChosen(event.currentTarget.open)}>
@@ -170,15 +168,17 @@ export default function Voice({ identity, game }: VoiceProps) {
             </button>
           </p>
         )}
-        {(notice || settled === 'other') && (
+        {(notice || own.cannotTell) && (
           <p className="banner banner-warning" role="status">
-            {settled === 'other' ? CANNOT_TELL : notice}{' '}
+            {own.cannotTell ? CANNOT_TELL : notice}{' '}
             <button
               type="button"
               className="text-button"
               onClick={() => {
                 setNotice(null);
-                if (settled === 'other') setPending(null);
+                // Read: what stands now is what a further press would replace.
+                if (own.cannotTell) setDraft((open) => open && { ...open, base: statements.you.version });
+                acknowledgeCannotTell(credential, game.id);
               }}
             >
               OK
@@ -195,7 +195,7 @@ export default function Voice({ identity, game }: VoiceProps) {
             )}
             {statements.canClear && (
               <button type="button" className="button button-quiet" disabled={busy} onClick={clear}>
-                {pending?.op === 'clear' && !pending.unconfirmed ? 'Clearing…' : 'Clear my statement'}
+                {pending?.op === 'clear' && !pending.unanswered ? 'Clearing…' : 'Clear my statement'}
               </button>
             )}
             {!statements.canPublish && <p className="details-note">The game is over: statements can be cleared, not written.</p>}
@@ -214,13 +214,13 @@ export default function Voice({ identity, game }: VoiceProps) {
               // The player asked for the editor: typing starts there. Never moved by a poll.
               autoFocus
               rows={3}
-              value={draft ?? ''}
+              value={draft.text}
               disabled={busy}
               autoComplete="off"
               aria-describedby={`${id}-hint ${id}-count`}
               aria-invalid={refusal !== null}
               onChange={(event) => {
-                setDraft(event.target.value);
+                setDraft({ ...draft, text: event.target.value });
                 setRefusal(null);
               }}
             />
@@ -240,7 +240,7 @@ export default function Voice({ identity, game }: VoiceProps) {
             )}
             <div className="button-row voice-actions">
               <button type="submit" className="button button-primary" disabled={busy || count === 0}>
-                {pending?.op === 'publish' && !pending.unconfirmed ? 'Sending…' : statements.you.text === null ? 'Publish' : 'Replace'}
+                {pending?.op === 'publish' && !pending.unanswered ? 'Sending…' : statements.you.text === null ? 'Publish' : 'Replace'}
               </button>
               <button
                 type="button"

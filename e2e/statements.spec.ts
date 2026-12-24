@@ -291,7 +291,17 @@ test('an answer that is lost on the way back: the statement is published once, f
   await expect(editor(a)).toBeDisabled();
   await expect(editor(a)).toHaveValue(second);
   expect((await statementsOf(api, arne, gameId)).you).toEqual({ text: first, version: 1 });
+  // He leaves the game for Your games and comes back: the write is still unanswered, its warning
+  // is there again, and nothing else can be written in its place. What he typed did not survive the page.
+  await a.goto('/#/');
+  await lobbyLoaded(a);
+  await openTable(a, `/#/game/${gameId}`);
+  await expect(voice(a).getByRole('alert')).toContainText('Couldn’t confirm whether your statement was published.');
+  await expect(editor(a)).toHaveCount(0);
+  await expect(voice(a).getByRole('button', { name: 'Replace my statement…' })).toBeDisabled();
+  expect((await statementsOf(api, arne, gameId)).you).toEqual({ text: first, version: 1 });
   lose = null;
+  // Try again sends the original request: the server takes it as the write it was.
   await voice(a).getByRole('button', { name: 'Try again' }).click();
   await expect(said(a)).toHaveText([`You${second}`]);
   expect((await statementsOf(api, arne, gameId)).you).toEqual({ text: second, version: 2 });
@@ -333,20 +343,16 @@ test('the same player in two browsers: the later write is told how the statement
   await voice(phone).getByRole('button', { name: 'Publish', exact: true }).click();
   await expect(said(phone)).toHaveText([`You${fromPhone}`]);
 
-  // The laptop publishes against the version it started from. Unless its page had already looked
-  // (then it publishes as a replacement), it is told what stands and that its words were not published.
-  await voice(laptop).getByRole('button', { name: /^(Publish|Replace)$/ }).click();
-  const outcome = await Promise.race([
-    voice(laptop).getByText(/what you wrote here was not published\. This is how it stands now\./).waitFor().then(() => 'stale' as const),
-    editor(laptop).waitFor({ state: 'detached' }).then(() => 'replaced' as const),
-  ]);
-  if (outcome === 'stale') {
-    await expect(said(laptop)).toHaveText([`You${fromPhone}`]);
-    await expect(editor(laptop)).toHaveValue(`Fra laptopen ${id.slice(-8)}`);
-    expect((await statementsOf(api, arne, gameId)).you).toEqual({ text: fromPhone, version: 1 });
-  } else {
-    expect((await statementsOf(api, arne, gameId)).you).toEqual({ text: `Fra laptopen ${id.slice(-8)}`, version: 2 });
-  }
+  // The laptop waits until its page has seen the phone's statement, and publishes then. Its editor
+  // was opened on nothing, and that is what it writes against, whatever it has been shown since:
+  // it is told what stands and that its words were not published, and the phone's are not written over.
+  await expect(said(laptop)).toHaveText([`You${fromPhone}`]);
+  await voice(laptop).getByRole('button', { name: 'Replace', exact: true }).click();
+  await expect(voice(laptop).getByText(/what you wrote here was not published\. This is how it stands now\./)).toBeVisible();
+  await expect(said(laptop)).toHaveText([`You${fromPhone}`]);
+  await expect(editor(laptop)).toHaveValue(`Fra laptopen ${id.slice(-8)}`);
+  expect((await statementsOf(api, arne, gameId)).you).toEqual({ text: fromPhone, version: 1 });
+  expect(JSON.parse(captured!.body)).toMatchObject({ expectedVersion: 0, op: 'publish' });
 
   // Whatever stands now is replaced and then cleared; the laptop's first request, sent again
   // byte for byte, is refused as stale and brings nothing back.

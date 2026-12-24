@@ -346,7 +346,7 @@ describe('statements beside a game (#189)', () => {
     offerStatements(true);
     fetchMock.mockResolvedValueOnce(reply(200, { game: { id: 'g1', type: 'yatzy' }, statements: STATEMENTS }));
     expect((await gameApi.getGame(CRED, 'g1')).statements).toEqual(STATEMENTS);
-    expect(heard).toHaveBeenCalledWith(CRED, 'g1', STATEMENTS);
+    expect(heard).toHaveBeenCalledWith(CRED, 'g1', STATEMENTS, expect.any(Number));
     // Anything else under that name is dropped, not shown.
     for (const odd of [null, 'text', { you: { text: 7, version: 1 }, others: [] }, { you: { text: null, version: 0 }, others: [{ seat: 'black' }] }]) {
       fetchMock.mockResolvedValueOnce(reply(200, { game: { id: 'g1', type: 'yatzy' }, statements: odd }));

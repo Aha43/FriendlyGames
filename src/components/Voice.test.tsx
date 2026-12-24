@@ -1,11 +1,11 @@
 // Voice at the table (#189): what a player is shown of the statements at a game, and what the
 // page sends for their own. The server's answers are given in the shape of the contract
 // (docs/decisions/0005-game-statements.md); phrases are made up.
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { forgetStarts } from '../shared/contract';
-import { ApiError, gameApi, NetworkError, type Statements } from '../shared/gameApi';
+import { ApiError, gameApi, NetworkError, statementOrder, type Statements } from '../shared/gameApi';
 import { forgetIdentity, saveIdentity, type Identity } from '../shared/identity';
 import { forgetStatements, tellStatements } from '../shared/statementStore';
 import Voice from './Voice';
@@ -23,6 +23,16 @@ const state = (you: string | null, version: number, others: [string, string][] =
 });
 const told = (statements: Statements) => act(() => tellStatements(identity.credential, GAME.id, statements));
 const stale = (statements: Statements) => new ApiError(409, 'stale_statement', 'Changed.', undefined, undefined, undefined, undefined, statements);
+/** The API client hands what a write is answered with to the store; these stand in for it. */
+const answering = (statements: Statements, duplicate: boolean) => async () => {
+  tellStatements(identity.credential, GAME.id, statements);
+  return { statements, duplicate };
+};
+const refusing = (error: ApiError) => async () => {
+  if (error.statements) tellStatements(identity.credential, GAME.id, error.statements);
+  throw error;
+};
+const storedIsNow = () => localStorage.getItem('friendlygames.identity')?.includes(identity.credential) ?? false;
 const everythingStored = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, window.location.href]);
 
 function deferred<T>() {
@@ -161,7 +171,7 @@ describe('what is shown', () => {
 describe('writing', () => {
   it('sends nothing while typing; Publish sends the text once, against the version shown, and shows the answer', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const write = vi.spyOn(gameApi, 'writeStatement').mockResolvedValue({ statements: state('God jul!', 1), duplicate: false });
+    const write = vi.spyOn(gameApi, 'writeStatement').mockImplementation(answering(state('God jul!', 1), false));
     await show(state(null, 0, [['black', 'Hei']]));
     await user.click(screen.getByRole('button', { name: 'Write a statement…' }));
     await user.type(screen.getByLabelText('Your statement'), '  God jul!  ');
@@ -196,7 +206,7 @@ describe('writing', () => {
 
   it('replaces from the statement as it stands, and Cancel leaves it as it was', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const write = vi.spyOn(gameApi, 'writeStatement').mockResolvedValue({ statements: state('Nytt', 4), duplicate: false });
+    const write = vi.spyOn(gameApi, 'writeStatement').mockImplementation(answering(state('Nytt', 4), false));
     await show(state('Gammelt', 3));
     await user.click(screen.getByRole('button', { name: 'Replace my statement…' }));
     expect(screen.getByLabelText('Your statement')).toHaveValue('Gammelt');
@@ -213,7 +223,7 @@ describe('writing', () => {
 
   it('Clear sends a clear against the version shown', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const write = vi.spyOn(gameApi, 'writeStatement').mockResolvedValue({ statements: state(null, 3), duplicate: false });
+    const write = vi.spyOn(gameApi, 'writeStatement').mockImplementation(answering(state(null, 3), false));
     await show(state('Bort med dette', 2));
     await user.click(screen.getByRole('button', { name: 'Clear my statement' }));
     expect(write).toHaveBeenCalledWith(identity.credential, GAME.id, { requestId: UUID, expectedVersion: 2, op: 'clear' });
@@ -279,7 +289,10 @@ describe('writing', () => {
     expect(write).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: 'Sending…' })).toBeDisabled();
     expect(screen.getByLabelText('Your statement')).toBeDisabled();
-    await act(async () => answer.resolve({ statements: state('Hei igjen', 2), duplicate: false }));
+    await act(async () => {
+      if (storedIsNow()) tellStatements(identity.credential, GAME.id, state('Hei igjen', 2));
+      answer.resolve({ statements: state('Hei igjen', 2), duplicate: false });
+    });
     expect(write).toHaveBeenCalledTimes(1);
   });
 });
@@ -287,7 +300,7 @@ describe('writing', () => {
 describe('after the game', () => {
   it('offers no writing; the author may still clear their own', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const write = vi.spyOn(gameApi, 'writeStatement').mockResolvedValue({ statements: state(null, 3, [['black', 'Takk for spillet']], true), duplicate: false });
+    const write = vi.spyOn(gameApi, 'writeStatement').mockImplementation(answering(state(null, 3, [['black', 'Takk for spillet']], true), false));
     await show(state('Bra spilt', 2, [['black', 'Takk for spillet']], true), { ...GAME, status: 'finished' });
     expect(screen.queryByRole('button', { name: /Write|Replace/ })).not.toBeInTheDocument();
     expect(screen.getByText('The game is over: statements can be cleared, not written.')).toBeInTheDocument();
@@ -299,7 +312,7 @@ describe('after the game', () => {
 
   it('a publish that arrives after the game ended is told so, and the editor closes on the state the server gives', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    vi.spyOn(gameApi, 'writeStatement').mockRejectedValue(new ApiError(409, 'game_finished', 'Over.', undefined, undefined, undefined, undefined, state('Før slutt', 1, [], true)));
+    vi.spyOn(gameApi, 'writeStatement').mockImplementation(refusing(new ApiError(409, 'game_finished', 'Over.', undefined, undefined, undefined, undefined, state('Før slutt', 1, [], true))));
     await show(state('Før slutt', 1));
     await user.click(screen.getByRole('button', { name: 'Replace my statement…' }));
     await user.type(screen.getByLabelText('Your statement'), ' og etter');
@@ -315,7 +328,7 @@ describe('an answer that is lost, late or for someone else', () => {
 
   it('keeps an unanswered publish, says it cannot confirm it, and Try again sends the very same request', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const write = vi.spyOn(gameApi, 'writeStatement').mockRejectedValueOnce(lost()).mockResolvedValueOnce({ statements: state('Kom den fram?', 1), duplicate: true });
+    const write = vi.spyOn(gameApi, 'writeStatement').mockRejectedValueOnce(lost()).mockImplementationOnce(answering(state('Kom den fram?', 1), true));
     await show(state(null, 0));
     await user.click(screen.getByRole('heading', { name: 'Voice at the table' }));
     await user.click(screen.getByRole('button', { name: 'Write a statement…' }));
@@ -357,7 +370,7 @@ describe('an answer that is lost, late or for someone else', () => {
     expect(said()).toEqual(['HaraldHm', 'YouSå dette']);
     expect(write).toHaveBeenCalledTimes(1);
     // Writing again starts from what stands now, against its version.
-    write.mockResolvedValue({ statements: state('Og mer', 3), duplicate: false });
+    write.mockImplementation(answering(state('Og mer', 3), false));
     await user.click(screen.getByRole('button', { name: 'Replace my statement…' }));
     expect(screen.getByLabelText('Your statement')).toHaveValue('Så dette');
     await user.type(screen.getByLabelText('Your statement'), '!');
@@ -384,7 +397,9 @@ describe('an answer that is lost, late or for someone else', () => {
     // What was written here is still in the editor, to send again if the player wants, against today's version.
     expect(screen.getByLabelText('Your statement')).toHaveValue('Fra denne fanen');
     expect(screen.getByLabelText('Your statement')).toBeEnabled();
-    write.mockResolvedValue({ statements: state('Fra denne fanen', 4), duplicate: false });
+    write.mockImplementation(answering(state('Fra denne fanen', 4), false));
+    // Having read how it stands, a further press replaces that, knowingly.
+    await user.click(screen.getByRole('button', { name: 'OK' }));
     await user.click(screen.getByRole('button', { name: 'Replace' }));
     expect(write).toHaveBeenLastCalledWith(identity.credential, GAME.id, { requestId: UUID, expectedVersion: 3, op: 'publish', text: 'Fra denne fanen' });
     expect(write.mock.calls[1][2].requestId).not.toBe(write.mock.calls[0][2].requestId);
@@ -392,7 +407,7 @@ describe('an answer that is lost, late or for someone else', () => {
 
   it('a retry that the server answers as stale says the same: cannot tell, nothing restored', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const write = vi.spyOn(gameApi, 'writeStatement').mockRejectedValueOnce(lost()).mockRejectedValueOnce(stale(state('Noe annet', 5)));
+    const write = vi.spyOn(gameApi, 'writeStatement').mockRejectedValueOnce(lost()).mockImplementationOnce(refusing(stale(state('Noe annet', 5))));
     await show(state(null, 0));
     await user.click(screen.getByRole('heading', { name: 'Voice at the table' }));
     await user.click(screen.getByRole('button', { name: 'Write a statement…' }));
@@ -408,7 +423,7 @@ describe('an answer that is lost, late or for someone else', () => {
 
   it('a first write that is stale was not published, and says so with how things stand; the words stay in the editor', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    vi.spyOn(gameApi, 'writeStatement').mockRejectedValue(stale(state('Skrevet på telefonen', 2)));
+    vi.spyOn(gameApi, 'writeStatement').mockImplementation(refusing(stale(state('Skrevet på telefonen', 2))));
     await show(state('Opprinnelig', 1));
     await user.click(screen.getByRole('button', { name: 'Replace my statement…' }));
     await user.type(screen.getByLabelText('Your statement'), ' pluss litt');
@@ -431,7 +446,10 @@ describe('an answer that is lost, late or for someone else', () => {
     await user.click(screen.getByRole('button', { name: 'Publish' }));
     // Another tab logged this player out.
     forgetIdentity(identity.credential);
-    await act(async () => answer.resolve({ statements: state('Arnes ord', 1), duplicate: false }));
+    await act(async () => {
+      if (storedIsNow()) tellStatements(identity.credential, GAME.id, state('Arnes ord', 1));
+      answer.resolve({ statements: state('Arnes ord', 1), duplicate: false });
+    });
     expect(said()).toEqual(['Nobody has written anything at this game.']);
     expect(list()).not.toHaveTextContent('Arnes ord');
     expect(screen.queryByRole('button', { name: 'Replace my statement…' })).not.toBeInTheDocument();
@@ -450,6 +468,185 @@ describe('an answer that is lost, late or for someone else', () => {
     // And Arne's are gone from memory: going back shows nothing until asked again.
     view.rerender(<Voice key={identity.playerId} identity={identity} game={GAME} />);
     expect(screen.queryByText('Til Arne')).not.toBeInTheDocument();
+  });
+});
+
+describe('review of #196', () => {
+  const lost = () => new NetworkError('Could not reach the game server.');
+
+  it('1. a replacement is written against the version the editor was opened on, not whatever a poll has shown since: another device’s update is a conflict, never written over', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const write = vi.spyOn(gameApi, 'writeStatement').mockImplementation(refusing(stale(state('Fra telefonen', 2))));
+    await show(state('Opprinnelig', 1));
+    await user.click(screen.getByRole('button', { name: 'Replace my statement…' }));
+    await user.type(screen.getByLabelText('Your statement'), ' pluss litt');
+    // While the editor is open, a poll brings what another device of the same player published.
+    await told(state('Fra telefonen', 2));
+    expect(said()).toEqual(['YouFra telefonen']);
+    expect(screen.getByLabelText('Your statement')).toHaveValue('Opprinnelig pluss litt');
+    await user.click(screen.getByRole('button', { name: 'Replace' }));
+    // Sent against version 1, where the editing began: the server can refuse it as stale.
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith(identity.credential, GAME.id, { requestId: UUID, expectedVersion: 1, op: 'publish', text: 'Opprinnelig pluss litt' });
+    expect(await screen.findByText(/what you wrote here was not published\. This is how it stands now\./)).toBeInTheDocument();
+    expect(said()).toEqual(['YouFra telefonen']);
+    expect(screen.getByLabelText('Your statement')).toHaveValue('Opprinnelig pluss litt');
+    // Shown how it stands, a second press is the player's decision to replace that.
+    write.mockImplementation(answering(state('Opprinnelig pluss litt', 3), false));
+    await user.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(write).toHaveBeenLastCalledWith(identity.credential, GAME.id, { requestId: UUID, expectedVersion: 2, op: 'publish', text: 'Opprinnelig pluss litt' });
+    await waitFor(() => expect(said()).toEqual(['YouOpprinnelig pluss litt']));
+  });
+
+  it('1. the same for a first statement: begun on nothing, it does not replace what arrived meanwhile', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const write = vi.spyOn(gameApi, 'writeStatement').mockImplementation(refusing(stale(state('Skrevet et annet sted', 1))));
+    await show(state(null, 0));
+    await user.click(screen.getByRole('heading', { name: 'Voice at the table' }));
+    await user.click(screen.getByRole('button', { name: 'Write a statement…' }));
+    await user.type(screen.getByLabelText('Your statement'), 'Mitt første');
+    await told(state('Skrevet et annet sted', 1));
+    await user.click(screen.getByRole('button', { name: 'Replace' }));
+    expect(write).toHaveBeenCalledWith(identity.credential, GAME.id, { requestId: UUID, expectedVersion: 0, op: 'publish', text: 'Mitt første' });
+  });
+
+  it('2. an older answer that arrives after a clear was answered does not bring the cleared text back on screen', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    // A read of the game is on its way when the player clears.
+    const read = statementOrder();
+    vi.spyOn(gameApi, 'writeStatement').mockImplementation(async () => {
+      const order = statementOrder();
+      tellStatements(identity.credential, GAME.id, state(null, 2, [['black', 'Hei']]), order);
+      return { statements: state(null, 2, [['black', 'Hei']]), duplicate: false };
+    });
+    await show(state('Dette skal bort', 1, [['black', 'Hei']]));
+    await user.click(screen.getByRole('button', { name: 'Clear my statement' }));
+    await waitFor(() => expect(said()).toEqual(['HaraldHei']));
+    // Now the read answers, with the game as it was before the clear.
+    act(() => tellStatements(identity.credential, GAME.id, state('Dette skal bort', 1, [['black', 'Hei']]), read));
+    expect(said()).toEqual(['HaraldHei']);
+    expect(document.body).not.toHaveTextContent('Dette skal bort');
+    expect(screen.getByRole('button', { name: 'Write a statement…' })).toBeInTheDocument();
+    // A later read that the server answered from before the clear (its own version is lower) is dropped as well.
+    act(() => tellStatements(identity.credential, GAME.id, state('Dette skal bort', 1, [['black', 'Hei']])));
+    expect(document.body).not.toHaveTextContent('Dette skal bort');
+    // An answer older by its order is dropped even when the player's own version is the same:
+    // another author's cleared text does not come back either, and no version of theirs is needed.
+    const older = statementOrder();
+    act(() => tellStatements(identity.credential, GAME.id, state(null, 2, [])));
+    expect(said()).toEqual(['Nobody has written anything at this game.']);
+    act(() => tellStatements(identity.credential, GAME.id, state(null, 2, [['black', 'Hei']]), older));
+    expect(said()).toEqual(['Nobody has written anything at this game.']);
+    // A newer answer is shown as ever.
+    await told(state(null, 2, [['black', 'Hei igjen']]));
+    expect(said()).toEqual(['HaraldHei igjen']);
+  });
+
+  it('3. an unanswered write is still unanswered, with its request, after leaving the game and coming back', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const write = vi.spyOn(gameApi, 'writeStatement').mockRejectedValue(lost());
+    const first = await show(state('Først', 1));
+    await user.click(screen.getByRole('button', { name: 'Replace my statement…' }));
+    await user.clear(screen.getByLabelText('Your statement'));
+    await user.type(screen.getByLabelText('Your statement'), 'Sendt, men uten svar');
+    await user.click(screen.getByRole('button', { name: 'Replace' }));
+    await screen.findByRole('alert');
+    // Back to Your games, and into the game again: a new page, the same session.
+    first.unmount();
+    await show(null);
+    expect(screen.getByRole('alert')).toHaveTextContent('Couldn’t confirm whether your statement was published.');
+    expect(document.querySelector('details.voice')).toHaveAttribute('open');
+    // Nothing else can be written in its place meanwhile, and the draft itself did not survive the page.
+    expect(screen.getByRole('button', { name: 'Replace my statement…' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Clear my statement' })).toBeDisabled();
+    expect(screen.queryByLabelText('Your statement')).not.toBeInTheDocument();
+    // Try again sends the original request, byte for byte.
+    write.mockImplementation(answering(state('Sendt, men uten svar', 2), true));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(write.mock.calls[1]).toEqual(write.mock.calls[0]);
+    await waitFor(() => expect(said()).toEqual(['YouSendt, men uten svar']));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('3. on return it is reconciled by what the server shows: arrived, or nobody can tell', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    vi.spyOn(gameApi, 'writeStatement').mockRejectedValue(lost());
+    for (const [after, arrived] of [[state('Uten svar', 2), true], [state('Noe helt annet', 3), false]] as const) {
+      forgetStatements();
+      const first = await show(state('Først', 1));
+      await user.click(screen.getByRole('button', { name: 'Replace my statement…' }));
+      await user.clear(screen.getByLabelText('Your statement'));
+      await user.type(screen.getByLabelText('Your statement'), 'Uten svar');
+      await user.click(screen.getByRole('button', { name: 'Replace' }));
+      await screen.findByRole('alert');
+      first.unmount();
+      // While the player was elsewhere nothing was told. Coming back, the game is read again.
+      const back = await show(after);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      if (arrived) {
+        expect(screen.queryByText(/can’t be told/)).not.toBeInTheDocument();
+        expect(said()).toEqual(['YouUten svar']);
+      } else {
+        expect(screen.getByText(/Whether what you sent from here was ever shown can’t be told/)).toBeInTheDocument();
+        expect(said()).toEqual(['YouNoe helt annet']);
+        // The notice is kept until read, also across another visit.
+        back.unmount();
+        await show(null);
+        await user.click(screen.getByRole('button', { name: 'OK' }));
+        expect(screen.queryByText(/can’t be told/)).not.toBeInTheDocument();
+      }
+      expect(screen.getByRole('button', { name: 'Replace my statement…' })).toBeEnabled();
+      cleanup();
+    }
+  });
+
+  it('3. a write that is answered after the player has left the game is finished all the same, and shown on return', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const answer = deferred<{ statements: Statements; duplicate: boolean }>();
+    vi.spyOn(gameApi, 'writeStatement').mockReturnValue(answer.promise);
+    const first = await show(state(null, 0));
+    await user.click(screen.getByRole('heading', { name: 'Voice at the table' }));
+    await user.click(screen.getByRole('button', { name: 'Write a statement…' }));
+    await user.type(screen.getByLabelText('Your statement'), 'På vei');
+    await user.click(screen.getByRole('button', { name: 'Publish' }));
+    first.unmount();
+    await act(async () => {
+      tellStatements(identity.credential, GAME.id, state('På vei', 1));
+      answer.resolve({ statements: state('På vei', 1), duplicate: false });
+    });
+    await show(null);
+    expect(said()).toEqual(['YouPå vei']);
+    expect(screen.getByRole('button', { name: 'Replace my statement…' })).toBeEnabled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('3. none of it outlives the session: logged out, or another player entering, finds nothing kept', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const write = vi.spyOn(gameApi, 'writeStatement').mockRejectedValue(lost());
+    const first = await show(state('Arnes ord', 1, [['black', 'Til Arne']]));
+    await user.click(screen.getByRole('button', { name: 'Clear my statement' }));
+    await screen.findByRole('alert');
+    first.unmount();
+
+    // Another tab of this browser logs Arne out and Ingrid enters there: this tab hears of it.
+    const other: Identity = { playerId: 'p-ingrid', displayName: 'Ingrid', credential: 'D'.repeat(43) };
+    saveIdentity(other);
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'friendlygames.identity' })));
+    render(<Voice identity={other} game={GAME} />);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+    await act(() => tellStatements(other.credential, GAME.id, state(null, 0, [['white', 'Arnes ord']])));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(said()).toEqual(['ArneArnes ord']);
+    expect(write).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    // Arne back in this browser, as the same credential would look had it been kept: nothing of the unanswered clear is left.
+    saveIdentity(identity);
+    await show(state('Arnes ord', 1));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear my statement' })).toBeEnabled();
   });
 });
 

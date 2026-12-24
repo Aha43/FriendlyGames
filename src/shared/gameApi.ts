@@ -603,13 +603,21 @@ let statementsOffered = false;
 export function offerStatements(offered: boolean): void {
   statementsOffered = offered;
 }
-type StatementSink = (credential: string, gameId: string, statements: Statements) => void;
+type StatementSink = (credential: string, gameId: string, statements: Statements, order: number) => void;
 let statementSink: StatementSink | null = null;
 export function listenForStatements(sink: StatementSink | null): void {
   statementSink = sink;
 }
-function heard<T extends { statements?: Statements }>(credential: string, gameId: string, answer: T): T {
-  if (isStatements(answer.statements)) statementSink?.(credential, gameId, answer.statements);
+// Every request that can bring statements back takes a number when it is made. Answers do not
+// always come back in the order they were asked for; the listener uses the number to keep an
+// older answer from replacing a newer one.
+let asked = 0;
+export function statementOrder(): number {
+  asked += 1;
+  return asked;
+}
+function heard<T extends { statements?: Statements }>(credential: string, gameId: string, answer: T, order: number): T {
+  if (isStatements(answer.statements)) statementSink?.(credential, gameId, answer.statements, order);
   else delete answer.statements;
   return answer;
 }
@@ -646,15 +654,25 @@ export const gameApi = {
   /** A new game with the same two players, colours swapped. Both players asking get the same game. */
   rematch: (credential: string, id: string) =>
     request<{ game: SharedGame; duplicate: boolean }>('POST', `/games/${encodeURIComponent(id)}/rematch`, credential),
-  getGame: async (credential: string, id: string) =>
-    heard(credential, id, await request<{ game: AnyGame; statements?: Statements }>('GET', `/games/${encodeURIComponent(id)}${statementsOffered ? '?statements=1' : ''}`, credential)),
+  getGame: async (credential: string, id: string) => {
+    const order = statementOrder();
+    return heard(credential, id, await request<{ game: AnyGame; statements?: Statements }>('GET', `/games/${encodeURIComponent(id)}${statementsOffered ? '?statements=1' : ''}`, credential), order);
+  },
   /**
    * Publish, replace or clear the player's own statement at a game (#188). The server recognises
    * an exact repeat of the latest write by its request ID, so repeating after a lost answer is
    * safe; an older write repeated is answered `stale_statement` and is never applied.
    */
-  writeStatement: (credential: string, id: string, write: StatementWrite) =>
-    request<{ statements: Statements; duplicate: boolean }>('POST', `/games/${encodeURIComponent(id)}/statement?statements=1`, credential, write),
+  writeStatement: async (credential: string, id: string, write: StatementWrite) => {
+    const order = statementOrder();
+    try {
+      return heard(credential, id, await request<{ statements: Statements; duplicate: boolean }>('POST', `/games/${encodeURIComponent(id)}/statement?statements=1`, credential, write), order);
+    } catch (e) {
+      // A refusal that says how the statement stands is news of it too.
+      if (e instanceof ApiError && e.statements) statementSink?.(credential, id, e.statements, order);
+      throw e;
+    }
+  },
   /**
    * Retrying with the same requestId (and the same friend and type) finds the same game;
    * `invitation` is null once the friend has joined.

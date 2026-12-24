@@ -280,15 +280,27 @@ backend deployed as `687a0c8`. Site only: no migration, no function change.
   before sending, in the server's own sentences, and is not altered for the author. Enter in
   the editor is a new line; keys typed there are not the board's (tested at a Word duel).
 - **After the game.** No writing; the author's *Clear my statement* stays.
+- **The version edited.** An editor writes against the version of the player's statement it
+  was opened on, not whatever a poll has shown since. A change made on another device
+  meanwhile is therefore a conflict: the player is told it was not published and shown how
+  it stands, the words stay in the editor, and a second press replaces that knowingly.
 - **Lost and late answers.** An unanswered write is kept with its request and shown as
   "Couldn't confirm whether your statement was published/cleared", with *Try again* (the
-  same request). The page's next look at the game settles it without sending: arrived, or
-  something else stands, in which case it says that whether what was sent was ever shown
-  cannot be told. A first write against an old version is told it was not published, with
-  the current statement, and the words stay in the editor. One press sends one request.
-  An answer that comes after the browser changed hands is shown to nobody.
-- **Memory only.** Drafts and the statements shown live in the page: not in storage, an
-  address or a log, and another player's are dropped when the browser changes hands.
+  same request). It is kept by the session, not by the page: after leaving the game and
+  coming back the warning and the original request are still there, nothing else can be
+  written in its place, and the next read of the game settles it without sending: arrived,
+  or something else stands, in which case it says that whether what was sent was ever shown
+  cannot be told, until the player has read that. One press sends one request. A write
+  answered after the player has left the game is finished all the same.
+- **Answers out of order.** Every request that can bring statements back is numbered when it
+  is made. An answer to an earlier request than the one already shown is dropped, and so is
+  one in which the player's own version is lower than the one shown. A read that was on its
+  way when a clear was answered therefore cannot put the cleared text back on screen. This
+  uses nothing about another author: no version, no time.
+- **Memory only, and the session's.** The statements shown and an unanswered write live in
+  memory: not in storage, an address or a log, and gone on a reload. They are dropped when
+  the browser's identity changes, here or in another tab. What is being typed is the page's
+  alone and does not survive leaving the game.
 - **Told to the player** ("About statements", the changelog, the profile-deletion dialog):
   no earlier versions kept, but loaded copies and backups; unverified email entry lets
   someone write as you; old tabs show none; a game's or a profile's deletion removes its
