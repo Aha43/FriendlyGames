@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import DeleteGame from '../components/DeleteGame';
 import Disclosure from '../components/Disclosure';
+import Voice from '../components/Voice';
 import Rematch from '../components/Rematch';
 import { duelView, UNSUPPORTED_GAME_TEXT } from '../games/registry';
 import {
@@ -582,6 +583,8 @@ export default function WordDuelPage({ identity, gameId, initial, onIdentityReje
       <section className="game-panel duel-panel" aria-label="About this game">
         {finished && <p className="finished-date">Finished {finishedDate.format(new Date(game.updatedAt))}</p>}
         {finished && game.canDelete && <DeleteGame identity={identity} gameId={game.id} description={description} onIdentityRejected={onIdentityRejected} />}
+
+        <Voice identity={identity} game={game} />
 
         {!finished && (view.moves.includes('leave') || view.moves.includes('resign')) && (
           <Disclosure title="Game">

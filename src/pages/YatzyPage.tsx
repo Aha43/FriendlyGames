@@ -30,6 +30,7 @@ import {
 } from '../games/yatzy';
 import DeleteGame from '../components/DeleteGame';
 import Disclosure from '../components/Disclosure';
+import Voice from '../components/Voice';
 import { tableView, UNSUPPORTED_GAME_TEXT } from '../games/registry';
 import { ApiError, gameApi, isTable, NetworkError, type TableAction, type TableGame, type TableSeat } from '../shared/gameApi';
 import { useYatzyResignation } from '../shared/contract';
@@ -537,6 +538,8 @@ export default function YatzyPage({ identity, gameId, initial, onIdentityRejecte
             onIdentityRejected={onIdentityRejected}
           />
         )}
+
+        <Voice identity={identity} game={game} />
 
         {canResign && (
           <Disclosure title="Table">

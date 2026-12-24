@@ -2309,3 +2309,27 @@ main:focus { outline: none; }
 /* Finished duels in Your games: the tallies per opponent, then one line a duel. */
 .duel-tallies { list-style: none; margin: 0 0 0.3rem; padding: 0; font-size: 0.85rem; color: var(--ink-soft); overflow-wrap: anywhere; }
 .duel-tally-name { font-weight: 600; color: var(--ink); }
+
+/* Voice at the table (#189): one current statement per player, in the table's own disclosure. */
+.voice-body { align-items: stretch; }
+.voice-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.voice-item { min-width: 0; padding: 0.45rem 0.65rem; border-radius: 10px; background: rgba(255, 255, 255, 0.55); border: 1px solid rgba(74, 52, 30, 0.14); }
+.voice-item-own { border-style: dashed; }
+.voice-author { display: block; font-size: 0.8rem; font-weight: 600; color: var(--ink-soft); overflow-wrap: anywhere; }
+/* Plain text as written, lines kept, all of it shown. Long words break; marks stacked on a letter are cut at the edge of the
+   statement's own box and cannot spill over its neighbours or the page. */
+.voice-text { margin: 0.1rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; line-height: 1.45; overflow: hidden; contain: paint; }
+.voice-empty { font-size: 0.88rem; }
+.voice-form { display: flex; flex-direction: column; gap: 0.4rem; min-width: 0; }
+.voice-form label { font-size: 0.85rem; font-weight: 600; }
+.voice-form textarea { width: 100%; box-sizing: border-box; min-height: 4.6rem; resize: vertical; font: inherit; padding: 0.5rem 0.6rem; border-radius: 10px; border: 1px solid rgba(74, 52, 30, 0.35); background: #fffdf8; color: inherit; }
+.voice-form textarea:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 1px; }
+.voice-meta { margin: 0; display: flex; gap: 0.6rem; justify-content: space-between; align-items: flex-start; }
+.voice-count { flex: none; font-size: 0.85rem; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
+.voice-count-over { color: #8a1f15; font-weight: 600; }
+.voice-actions { flex-wrap: wrap; gap: 0.5rem; margin: 0; }
+.voice-about { font-size: 0.85rem; color: var(--ink-soft); }
+.voice-about > summary { cursor: pointer; width: fit-content; padding: 0.2rem 0; }
+.voice-about > summary:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 2px; }
+.voice-about p { margin: 0.4rem 0 0; }
+.voice .banner { margin: 0; }

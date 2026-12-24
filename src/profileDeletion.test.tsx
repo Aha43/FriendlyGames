@@ -1,7 +1,7 @@
 // Deleting your own profile in the site (#138): where it is offered, what it explains, the typed
 // email that unlocks it, a changed impact, a lost answer, and what this browser keeps and
 // forgets. The backend is mocked; its own behaviour is tested in tests/backend/profile-deletion*.
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
@@ -141,6 +141,21 @@ describe('where it is offered', () => {
 });
 
 describe('the explanation', () => {
+  it('says that statements go too, in general words, once the backend keeps statements, and not before', async () => {
+    let user = await lobby();
+    let dialog = await asking(user);
+    expect(dialog).not.toHaveTextContent(/statement/i);
+    cleanup();
+
+    forgetStarts();
+    vi.mocked(gameApi.contract).mockResolvedValue({ contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, statements: true, legacyStarts: 'refused' } });
+    user = await lobby();
+    dialog = await asking(user);
+    expect(dialog).toHaveTextContent('you are signed out in every browser. Statements you have written at games are removed too.');
+    // General words only: the preview and what it is confirmed with are what they were.
+    expect(gameApi.profileDeletionPreview).toHaveBeenCalledWith(CREDENTIAL);
+  });
+
   it('names every ongoing game and challenge, who wins, who is told, what the others keep and what goes', async () => {
     const user = await lobby();
     const dialog = await asking(user);

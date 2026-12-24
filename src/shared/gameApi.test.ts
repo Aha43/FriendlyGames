@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApiError, gameApi, guardSessions, NetworkError, RETRY_DELAYS_MS, SessionEndedError } from './gameApi';
+import { ApiError, gameApi, guardSessions, listenForStatements, NetworkError, offerStatements, RETRY_DELAYS_MS, SessionEndedError, type Statements } from './gameApi';
 
 const CRED = 'C'.repeat(43);
 const reply = (status: number, body: unknown = {}) =>
@@ -317,5 +317,66 @@ describe('a credential the browser no longer holds', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fetchMock.mock.calls[0][0]).toContain('/logout');
     expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', headers: { 'X-Device-Credential': 'left' } });
+  });
+});
+
+describe('statements beside a game (#189)', () => {
+  const STATEMENTS: Statements = { you: { text: 'Hei', version: 1 }, others: [{ seat: 'black', text: 'Hei selv' }], canPublish: true, canClear: true, limits: { characters: 280, lineBreaks: 2 } };
+  const urlOf = (call: number) => String(fetchMock.mock.calls[call][0]);
+  afterEach(() => {
+    offerStatements(false);
+    listenForStatements(null);
+  });
+
+  it('asks for a game without statements until the backend has said it keeps them, and with them after', async () => {
+    fetchMock.mockImplementation(async () => reply(200, { game: { id: 'g1', type: 'yatzy' } }));
+    await gameApi.getGame(CRED, 'g1');
+    expect(urlOf(0)).toMatch(/\/games\/g1\?types=chess,chess960,yatzy,wordduel&contract=3$/);
+    offerStatements(true);
+    await gameApi.getGame(CRED, 'g1');
+    expect(urlOf(1)).toMatch(/\/games\/g1\?statements=1&types=chess,chess960,yatzy,wordduel&contract=3$/);
+    offerStatements(false);
+    await gameApi.getGame(CRED, 'g1');
+    expect(urlOf(2)).not.toContain('statements');
+  });
+
+  it('hands the statements that come with a game to whoever listens, and only well-formed ones', async () => {
+    const heard = vi.fn();
+    listenForStatements(heard);
+    offerStatements(true);
+    fetchMock.mockResolvedValueOnce(reply(200, { game: { id: 'g1', type: 'yatzy' }, statements: STATEMENTS }));
+    expect((await gameApi.getGame(CRED, 'g1')).statements).toEqual(STATEMENTS);
+    expect(heard).toHaveBeenCalledWith(CRED, 'g1', STATEMENTS, expect.any(Number));
+    // Anything else under that name is dropped, not shown.
+    for (const odd of [null, 'text', { you: { text: 7, version: 1 }, others: [] }, { you: { text: null, version: 0 }, others: [{ seat: 'black' }] }]) {
+      fetchMock.mockResolvedValueOnce(reply(200, { game: { id: 'g1', type: 'yatzy' }, statements: odd }));
+      expect(await gameApi.getGame(CRED, 'g1')).not.toHaveProperty('statements');
+    }
+    expect(heard).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes a statement to its own route with the request as given, and carries the state a refusal comes with', async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { statements: STATEMENTS, duplicate: false }));
+    const write = { requestId: 'r1', expectedVersion: 0, op: 'publish', text: 'Hei' } as const;
+    expect(await gameApi.writeStatement(CRED, 'g1', write)).toEqual({ statements: STATEMENTS, duplicate: false });
+    expect(urlOf(0)).toMatch(/\/games\/g1\/statement\?statements=1&types=/);
+    expect(fetchMock.mock.calls[0][1]).toMatchObject({ method: 'POST', body: JSON.stringify(write) });
+    // The text is in the body and nowhere in the address.
+    expect(urlOf(0)).not.toContain('Hei');
+
+    fetchMock.mockResolvedValueOnce(reply(409, { error: { code: 'stale_statement', message: 'Changed.', statements: STATEMENTS } }));
+    const stale = ((await settle(gameApi.writeStatement(CRED, 'g1', { ...write, requestId: 'r2' }))) as { error: ApiError }).error;
+    expect([stale.status, stale.code, stale.statements]).toEqual([409, 'stale_statement', STATEMENTS]);
+    fetchMock.mockResolvedValueOnce(reply(422, { error: { code: 'statement_characters', message: 'A control character.', kind: 'control', at: 3 } }));
+    const refused = ((await settle(gameApi.writeStatement(CRED, 'g1', { ...write, requestId: 'r3' }))) as { error: ApiError }).error;
+    expect([refused.status, refused.code, refused.kind, refused.message]).toEqual([422, 'statement_characters', 'control', 'A control character.']);
+  });
+
+  it('repeats a statement write whose answer was lost with the same request, which the server recognises', async () => {
+    fetchMock.mockRejectedValueOnce(new TypeError('network')).mockResolvedValueOnce(reply(200, { statements: STATEMENTS, duplicate: true }));
+    const outcome = await settle(gameApi.writeStatement(CRED, 'g1', { requestId: 'r1', expectedVersion: 0, op: 'clear' }));
+    expect(outcome).toEqual({ value: { statements: STATEMENTS, duplicate: true } });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1].body).toBe(fetchMock.mock.calls[0][1].body);
   });
 });

@@ -66,6 +66,9 @@ async function tapGuess(page: Page, word: string) {
 }
 /** Letters from the player's own keyboard, one key at a time (also Æ, Ø and Å, which have keys of their own). */
 async function typeLetters(page: Page, text: string) {
+  // The board takes keys once it is on the page with its letters. Typed a moment earlier, the
+  // first keys go nowhere (seen in CI: "OTH" for "SLOTH"), which is the test's haste, not the page's.
+  await letters(page).waitFor();
   for (const letter of text.toLowerCase()) {
     // Playwright's keyboard is a US one and has no Æ, Ø or Å key: for those the same key event a
     // Norwegian keyboard gives is sent to whatever has focus.

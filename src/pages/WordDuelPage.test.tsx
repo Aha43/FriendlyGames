@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, gameApi, NetworkError, type DuelGame } from '../shared/gameApi';
 import { forgetIdentity, saveIdentity, type Identity } from '../shared/identity';
 import { duel, DUEL_ID, LOCKED, WRONG, type Play } from '../test/duelGame';
+import { forgetStarts } from '../shared/contract';
+import { forgetStatements, tellStatements } from '../shared/statementStore';
 import WordDuelPage from './WordDuelPage';
 
 const identity: Identity = { playerId: 'p-arne', displayName: 'Arne', credential: 'C'.repeat(43) };
@@ -46,6 +48,37 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+describe('writing a statement at a duel (#189)', () => {
+  it('letters and Enter typed in the statement editor reach neither the board nor the server as a guess', async () => {
+    const user = userEvent.setup();
+    forgetStarts();
+    vi.mocked(gameApi.contract).mockResolvedValue({ contract: { level: 3, challenges: true, wordDuel: true, statements: true, legacyStarts: 'refused' } });
+    const submit = vi.spyOn(gameApi, 'submitDuelAction');
+    const write = vi.spyOn(gameApi, 'writeStatement');
+    show(duel(LOCKED));
+    await user.keyboard('slot');
+    expect(row(1)).toHaveAccessibleName('Guess 1, not sent yet: SLOT');
+    await act(async () => tellStatements(identity.credential, DUEL_ID, { you: { text: null, version: 0 }, others: [], canPublish: true, canClear: false, limits: { characters: 280, lineBreaks: 2 } }));
+    await user.click(await screen.findByRole('heading', { name: 'Voice at the table' }));
+    await user.click(screen.getByRole('button', { name: 'Write a statement…' }));
+    const editor = screen.getByLabelText('Your statement');
+    expect(editor).toHaveFocus();
+    await user.keyboard('h{Enter}crane{Enter}{Backspace}');
+    expect(editor).toHaveValue('h\ncrane');
+    // The board's draft is as it was: no fifth letter, nothing erased, nothing sent.
+    expect(row(1)).toHaveAccessibleName('Guess 1, not sent yet: SLOT');
+    expect(submit).not.toHaveBeenCalled();
+    expect(write).not.toHaveBeenCalled();
+    expect(status()).toHaveTextContent('Your guess · 6 left');
+    // Leaving the editor gives the keys back to the board.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    act(() => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' })));
+    expect(row(1)).toHaveAccessibleName('Guess 1, not sent yet: SLOTH');
+    forgetStatements();
+    forgetStarts();
+  });
 });
 
 describe('choosing a word', () => {

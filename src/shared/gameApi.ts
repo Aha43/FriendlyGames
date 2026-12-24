@@ -330,6 +330,20 @@ export interface Notice {
 }
 
 /** What the backend offers (#133). A backend from before challenges has no such answer (404). */
+/**
+ * The statements at a game as the server shows them to one seated player (#188): the player's
+ * own with its version, the others' current text by seat and nothing else about them.
+ */
+export interface Statements {
+  you: { text: string | null; version: number };
+  others: { seat: string; text: string }[];
+  /** Publishing and replacing: while the game is not finished. */
+  canPublish: boolean;
+  /** Clearing one's own current text: also once the game is over. */
+  canClear: boolean;
+  limits: { characters: number; lineBreaks: number };
+}
+
 export interface Contract {
   level: number;
   challenges: boolean;
@@ -341,6 +355,8 @@ export interface Contract {
   logout?: boolean;
   /** A backend that knows Word duel (#176). Without it the site does not offer the game. */
   wordDuel?: boolean;
+  /** A backend that keeps statements at games (#188). Without it the site shows none and asks for none. */
+  statements?: boolean;
   /** `refused` once the owner has cut over: games then start through challenges only. */
   legacyStarts: 'allowed' | 'refused';
 }
@@ -408,6 +424,10 @@ export class ApiError extends Error {
     readonly challenge?: Challenge,
     /** With `impact_changed` (#138): what deleting the profile would do now. */
     readonly profileDeletion?: ProfileDeletion,
+    /** With a refused statement write (#188): the statements as they stand now. */
+    readonly statements?: Statements,
+    /** With `statement_characters` (#188): the kind of character refused. Never the text. */
+    readonly kind?: string,
   ) {
     super(message);
   }
@@ -528,14 +548,19 @@ async function attemptRequest<T>(method: 'GET' | 'POST' | 'DELETE', path: string
     // fall through with null
   }
   if (!response.ok) {
-    const error = (data as { error?: { code?: string; message?: string; game?: AnyGame; deletion?: ApiError['deletion']; challenge?: Challenge } } | null)
-      ?.error;
+    const error = (
+      data as {
+        error?: { code?: string; message?: string; game?: AnyGame; deletion?: ApiError['deletion']; challenge?: Challenge; statements?: Statements; kind?: string };
+      } | null
+    )?.error;
     const game = error?.game ? withCommonFields(error.game) : undefined;
     const deletion = Array.isArray(error?.deletion?.removesFromPlayWith) ? error.deletion : undefined;
     const challenge = error?.challenge && Array.isArray(error.challenge.seats) ? error.challenge : undefined;
     // The same key carries what a profile deletion would do (`impact_changed`): told apart by shape.
     const profile = (error?.deletion as unknown as ProfileDeletion | undefined)?.impact ? (error!.deletion as unknown as ProfileDeletion) : undefined;
-    throw new ApiError(response.status, error?.code ?? 'unknown', error?.message ?? 'Request failed.', game, deletion, challenge, profile);
+    const statements = isStatements(error?.statements) ? error.statements : undefined;
+    const kind = typeof error?.kind === 'string' ? error.kind : undefined;
+    throw new ApiError(response.status, error?.code ?? 'unknown', error?.message ?? 'Request failed.', game, deletion, challenge, profile, statements, kind);
   }
   if (data && typeof data === 'object') {
     const body = data as { game?: AnyGame; games?: AnyGame[] };
@@ -556,6 +581,49 @@ function withCommonFields(game: AnyGame): AnyGame {
   if ((chess.turn !== undefined && chess.moveCount !== undefined) || !chess.chess) return chess;
   return { ...chess, turn: chess.turn ?? chess.chess.turn, moveCount: chess.moveCount ?? chess.chess.moves.length };
 }
+
+/** Whether this is the statements of a game in the shape the site reads; anything else is not shown. */
+function isStatements(value: unknown): value is Statements {
+  const s = value as Statements | undefined;
+  return (
+    !!s &&
+    typeof s === 'object' &&
+    !!s.you &&
+    (s.you.text === null || typeof s.you.text === 'string') &&
+    Number.isInteger(s.you.version) &&
+    Array.isArray(s.others) &&
+    s.others.every((other) => typeof other?.seat === 'string' && typeof other.text === 'string')
+  );
+}
+
+// Statements (#189). A backend that keeps them says so in its contract; only then is a game
+// asked for with its statements, in the same request the page already makes. What comes back is
+// handed to whoever listens (the statement store), so no page has to carry it.
+let statementsOffered = false;
+export function offerStatements(offered: boolean): void {
+  statementsOffered = offered;
+}
+type StatementSink = (credential: string, gameId: string, statements: Statements, order: number) => void;
+let statementSink: StatementSink | null = null;
+export function listenForStatements(sink: StatementSink | null): void {
+  statementSink = sink;
+}
+// Every request that can bring statements back takes a number when it is made. Answers do not
+// always come back in the order they were asked for; the listener uses the number to keep an
+// older answer from replacing a newer one.
+let asked = 0;
+export function statementOrder(): number {
+  asked += 1;
+  return asked;
+}
+function heard<T extends { statements?: Statements }>(credential: string, gameId: string, answer: T, order: number): T {
+  if (isStatements(answer.statements)) statementSink?.(credential, gameId, answer.statements, order);
+  else delete answer.statements;
+  return answer;
+}
+
+/** A statement write: always against the version the author was editing. */
+export type StatementWrite = { requestId: string; expectedVersion: number } & ({ op: 'publish'; text: string } | { op: 'clear' });
 
 export const gameApi = {
   /**
@@ -586,8 +654,25 @@ export const gameApi = {
   /** A new game with the same two players, colours swapped. Both players asking get the same game. */
   rematch: (credential: string, id: string) =>
     request<{ game: SharedGame; duplicate: boolean }>('POST', `/games/${encodeURIComponent(id)}/rematch`, credential),
-  getGame: (credential: string, id: string) =>
-    request<{ game: AnyGame }>('GET', `/games/${encodeURIComponent(id)}`, credential),
+  getGame: async (credential: string, id: string) => {
+    const order = statementOrder();
+    return heard(credential, id, await request<{ game: AnyGame; statements?: Statements }>('GET', `/games/${encodeURIComponent(id)}${statementsOffered ? '?statements=1' : ''}`, credential), order);
+  },
+  /**
+   * Publish, replace or clear the player's own statement at a game (#188). The server recognises
+   * an exact repeat of the latest write by its request ID, so repeating after a lost answer is
+   * safe; an older write repeated is answered `stale_statement` and is never applied.
+   */
+  writeStatement: async (credential: string, id: string, write: StatementWrite) => {
+    const order = statementOrder();
+    try {
+      return heard(credential, id, await request<{ statements: Statements; duplicate: boolean }>('POST', `/games/${encodeURIComponent(id)}/statement?statements=1`, credential, write), order);
+    } catch (e) {
+      // A refusal that says how the statement stands is news of it too.
+      if (e instanceof ApiError && e.statements) statementSink?.(credential, id, e.statements, order);
+      throw e;
+    }
+  },
   /**
    * Retrying with the same requestId (and the same friend and type) finds the same game;
    * `invitation` is null once the friend has joined.

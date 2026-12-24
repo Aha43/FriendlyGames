@@ -39,9 +39,20 @@ export function loadIdentity(): Identity | null {
     : null;
 }
 
+// What is kept in memory for a session (the statement store, #189) hears here that this tab has
+// put another session in its place or ended it. Another tab's doing arrives as a `storage` event.
+const sessionListeners = new Set<() => void>();
+/** Hear when this tab saves or forgets an identity. */
+export function listenForSessionChange(listener: () => void): void {
+  sessionListeners.add(listener);
+}
+const sessionChanged = () => sessionListeners.forEach((listener) => listener());
+
 /** Returns false when the browser will not store it (e.g. storage disabled). */
 export function saveIdentity(identity: Identity): boolean {
-  return write(IDENTITY_KEY, identity);
+  const saved = write(IDENTITY_KEY, identity);
+  sessionChanged();
+  return saved;
 }
 
 // Storage is shared by every tab of this site, and a tab can outlive its player: another tab may
@@ -65,6 +76,7 @@ export function forgetIdentity(credential: string): boolean {
   write(IDENTITY_KEY, null);
   write(INVITES_KEY, null);
   write(DELETION_KEY, null);
+  sessionChanged();
   return true;
 }
 

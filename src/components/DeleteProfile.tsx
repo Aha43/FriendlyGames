@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ApiError, gameApi, NetworkError, type ProfileDeletion } from '../shared/gameApi';
 import { forgetProfileDeletion, pendingProfileDeletion, rememberProfileDeletion, type Identity } from '../shared/identity';
+import { useStatements } from '../shared/contract';
 import { impactLines } from '../shared/profileDeletion';
 import { newRequestId } from '../shared/requestId';
 
@@ -162,6 +163,7 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
   }
 
   const impact = check.state === 'ready' ? check.deletion.impact : null;
+  const statementsKept = useStatements();
   const lines = impact ? impactLines(impact) : [];
 
   return (
@@ -172,7 +174,7 @@ export default function DeleteProfile({ identity, email, titleId, onKeep, onDele
       </h2>
       <p>
         <strong>This can’t be undone.</strong> Your email, your name and your friends list are removed, and you are
-        signed out in every browser.
+        signed out in every browser.{statementsKept && ' Statements you have written at games are removed too.'}
       </p>
 
       {unanswered && (

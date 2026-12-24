@@ -8,10 +8,17 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ### Added
 
-- The game server can keep **one written statement per player at a game** (#188): publish,
-  replace, clear, with no history kept. **The site does not show statements yet.** Nothing
-  changes for the games and sites there are: a site that does not ask for statements is sent
-  exactly what it was sent before.
+- **Voice at the table**: at every game you play with friends (Chess, Fischer Random, Yatzy,
+  Word duel) each player can write one short statement that the others at that game see, up
+  to 280 characters and three lines. Writing a new one replaces the old one, and you can
+  clear yours. It is not a chat: there is no history, no notification and nothing is sent
+  while you type. Once a game is over nothing new can be written, and you can still clear
+  your own. A new game or a rematch starts with nothing said. Things to know: FriendlyGames
+  keeps no earlier versions, but someone with the page open may see the old text for a few
+  seconds and backups made while it stood still hold it; anyone who enters your email can
+  write as you, because sign-in is not verified; a browser tab opened before this existed
+  shows no statements until it is reloaded; deleting a game or your profile removes the
+  statements that belong to it (#188, #189).
 
 ## v0.9.0 — Word duel with friends (2026-12-22)
 
