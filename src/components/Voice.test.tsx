@@ -450,8 +450,14 @@ describe('an answer that is lost, late or for someone else', () => {
       if (storedIsNow()) tellStatements(identity.credential, GAME.id, state('Arnes ord', 1));
       answer.resolve({ statements: state('Arnes ord', 1), duplicate: false });
     });
+    // The session is over in this tab: what was kept for it went with it, and the late answer brings nothing back.
+    expect(document.querySelector('details.voice')).toBeNull();
+    expect(screen.queryByText('Arnes ord')).not.toBeInTheDocument();
+    // Entering again as the same player finds nothing of it either, until the server is asked.
+    saveIdentity(identity);
+    cleanup();
+    await show(state(null, 0));
     expect(said()).toEqual(['Nobody has written anything at this game.']);
-    expect(list()).not.toHaveTextContent('Arnes ord');
     expect(screen.queryByRole('button', { name: 'Replace my statement…' })).not.toBeInTheDocument();
   });
 
@@ -619,6 +625,75 @@ describe('review of #196', () => {
     expect(said()).toEqual(['YouPå vei']);
     expect(screen.getByRole('button', { name: 'Replace my statement…' })).toBeEnabled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('4. a clear answered after a later-made poll brought the old state is not dropped: the text goes, and stays gone', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const answer = deferred<{ statements: Statements; duplicate: boolean }>();
+    let order = 0;
+    vi.spyOn(gameApi, 'writeStatement').mockImplementation(async () => {
+      order = statementOrder();
+      return answer.promise;
+    });
+    await show(state('Skal bort', 1, [['black', 'Hei']]));
+    await user.click(screen.getByRole('button', { name: 'Clear my statement' }));
+    // A poll made after the clear is answered first, from before it.
+    await told(state('Skal bort', 1, [['black', 'Hei igjen']]));
+    const cleared = state(null, 2, [['black', 'Hei']]);
+    await act(async () => {
+      tellStatements(identity.credential, GAME.id, cleared, order);
+      answer.resolve({ statements: cleared, duplicate: false });
+    });
+    expect(said()).toEqual(['HaraldHei igjen']);
+    expect(screen.getByRole('button', { name: 'Write a statement…' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Clear my statement' })).not.toBeInTheDocument();
+    // A read from before the clear that is still on its way changes nothing.
+    await act(async () => tellStatements(identity.credential, GAME.id, state('Skal bort', 1, [['black', 'Hei']]), order - 1));
+    expect(said()).toEqual(['HaraldHei igjen']);
+  });
+
+  it('5. a second sending refused after the player has left: "can’t be told" is there on return, until read, and gone with the session', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    for (const ends of ['read', 'logout'] as const) {
+      forgetStatements();
+      const write = vi.spyOn(gameApi, 'writeStatement').mockRejectedValue(lost());
+      const first = await show(state('Først', 1));
+      await user.click(screen.getByRole('button', { name: 'Replace my statement…' }));
+      await user.clear(screen.getByLabelText('Your statement'));
+      await user.type(screen.getByLabelText('Your statement'), 'Uten svar');
+      await user.click(screen.getByRole('button', { name: 'Replace' }));
+      await screen.findByRole('alert');
+      const refusal = deferred<never>();
+      write.mockImplementation(() => refusal.promise);
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      // Away before the answer comes; it is a refusal: something else stands now.
+      first.unmount();
+      const now = state('Noe helt annet', 3);
+      await act(async () => {
+        tellStatements(identity.credential, GAME.id, now);
+        refusal.reject(stale(now));
+      });
+      if (ends === 'logout') {
+        forgetIdentity(identity.credential);
+        saveIdentity(identity);
+        await show(now);
+        expect(screen.queryByText(/can’t be told/)).not.toBeInTheDocument();
+        continue;
+      }
+      // Elsewhere and back again, more than once: still there, and the area is open for it.
+      (await show(null)).unmount();
+      const back = await show(null);
+      expect(screen.getByText(/can’t be told/)).toBeInTheDocument();
+      expect(area()).toHaveAttribute('open');
+      expect(said()).toEqual(['YouNoe helt annet']);
+      await user.click(screen.getByRole('button', { name: 'OK' }));
+      expect(screen.queryByText(/can’t be told/)).not.toBeInTheDocument();
+      back.unmount();
+      await show(null);
+      expect(screen.queryByText(/can’t be told/)).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Replace my statement…' })).toBeEnabled();
+      cleanup();
+    }
   });
 
   it('3. none of it outlives the session: logged out, or another player entering, finds nothing kept', async () => {

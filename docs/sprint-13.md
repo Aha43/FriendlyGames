@@ -293,14 +293,20 @@ backend deployed as `687a0c8`. Site only: no migration, no function change.
   cannot be told, until the player has read that. One press sends one request. A write
   answered after the player has left the game is finished all the same.
 - **Answers out of order.** Every request that can bring statements back is numbered when it
-  is made. An answer to an earlier request than the one already shown is dropped, and so is
-  one in which the player's own version is lower than the one shown. A read that was on its
-  way when a clear was answered therefore cannot put the cleared text back on screen. This
-  uses nothing about another author: no version, no time.
-- **Memory only, and the session's.** The statements shown and an unanswered write live in
-  memory: not in storage, an address or a log, and gone on a reload. They are dropped when
-  the browser's identity changes, here or in another tab. What is being typed is the page's
-  alone and does not survive leaving the game.
+  is made, and the two halves of an answer are judged separately. The player's own statement
+  goes by its version, which only grows: a lower one is dropped with the whole answer, and a
+  higher one is taken even from an earlier request (a clear begun before a poll and answered
+  after it stands). What the others say goes by the order the requests were made in: from an
+  earlier request than the one shown it is not taken. A read that was on its way when a clear
+  was answered therefore cannot put the cleared text back on screen. This uses nothing about
+  another author: no version, no time.
+- **Memory only, and the session's.** The statements shown, an unanswered write, and the
+  notice that nobody can tell whether a write was shown (also when a second sending is
+  refused after the player has left the game) live in memory: not in storage, an address or
+  a log, and gone on a reload. The notice stays until the player has read it. All of it is
+  dropped when the browser's identity changes: at once in the tab that logs out or lets
+  another player in, and through the `storage` event in the others. What is being typed is
+  the page's alone and does not survive leaving the game.
 - **Told to the player** ("About statements", the changelog, the profile-deletion dialog):
   no earlier versions kept, but loaded copies and backups; unverified email entry lets
   someone write as you; old tabs show none; a game's or a profile's deletion removes its

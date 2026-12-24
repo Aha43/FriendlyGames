@@ -218,6 +218,7 @@ test('Word duel: what is typed in the statement editor is no guess, Enter there 
   await a.goto(`/#/game/${gameId}`);
   const row = (n: number) => a.getByRole('group', { name: new RegExp(`^Guess ${n}[:,]`) });
   await expect(row(1)).toHaveAccessibleName('Guess 1: nothing typed yet');
+  await a.getByRole('group', { name: 'Letters' }).waitFor();
   for (const letter of 'slo') await a.keyboard.press(letter);
   await expect(row(1)).toHaveAccessibleName('Guess 1, not sent yet: SLO');
 

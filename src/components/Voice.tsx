@@ -11,7 +11,7 @@ import { useStatements } from '../shared/contract';
 import { ApiError, gameApi, NetworkError, SessionEndedError, type StatementWrite } from '../shared/gameApi';
 import { storedIs, type Identity } from '../shared/identity';
 import { newRequestId } from '../shared/requestId';
-import { acknowledgeCannotTell, beginWrite, useOwnWrites, useStatementsOf, writeAnswered, writeUnanswered } from '../shared/statementStore';
+import { acknowledgeCannotTell, beginWrite, writeCannotBeTold, useOwnWrites, useStatementsOf, writeAnswered, writeUnanswered } from '../shared/statementStore';
 
 interface VoiceProps {
   identity: Identity;
@@ -88,9 +88,13 @@ export default function Voice({ identity, game }: VoiceProps) {
           return;
         }
         const closes = e.code === 'game_finished' || e.code === 'nothing_to_clear';
-        writeAnswered(credential, game.id, write.requestId, closes);
-        if (e.code === 'stale_statement' || e.code === 'request_id_reused') {
-          setNotice(retried ? CANNOT_TELL : STALE);
+        const changedSince = e.code === 'stale_statement' || e.code === 'request_id_reused';
+        // A second sending refused: whether the first was shown can't be told. The session keeps
+        // that until it is read, wherever the player is when the refusal comes.
+        if (changedSince && retried) writeCannotBeTold(credential, game.id, write.requestId);
+        else writeAnswered(credential, game.id, write.requestId, closes);
+        if (changedSince) {
+          setNotice(retried ? null : STALE);
           // Shown how it stands now: pressing again replaces that, knowingly.
           if (e.statements) setDraft((open) => open && { ...open, base: e.statements!.you.version });
         } else if (e.code === 'game_finished') setNotice(FINISHED);

@@ -9,7 +9,7 @@
 // It does not outlive the session: everything here is dropped when the browser changes hands.
 import { useSyncExternalStore } from 'react';
 import { listenForStatements, statementOrder, type Statements, type StatementWrite } from './gameApi';
-import { storedIs } from './identity';
+import { listenForSessionChange, loadIdentity, storedIs } from './identity';
 
 /** A write of the player's own that is on its way (`unanswered: false`) or whose answer never came. */
 export type OwnWrite = StatementWrite & { unanswered: boolean; retried: boolean };
@@ -60,10 +60,18 @@ function entryFor(credential: string, gameId: string, make: boolean): Entry | nu
  * What the server said, in answer to the request of this `order`.
  *
  * Answers can arrive out of order, and an older one must not undo a newer one (a read that was
- * on its way when a clear was answered would bring the text back on screen). Two things keep
- * the newest: an answer to a request made before the one already shown is dropped, and so is
- * one in which the player's own version is lower than the one already shown, since that only
- * ever grows. Neither needs anything about another author.
+ * on its way when a clear was answered would bring the text back on screen). The two halves of
+ * an answer are judged each by what can be known about it:
+ *
+ * - the player's own statement by its version, which only ever grows: a lower one is older,
+ *   whenever it was asked for, and a higher one is newer, whenever it was asked for;
+ * - what the others say by the order the requests were made in, since nothing else is known
+ *   about another author (no version, no time, by decision 0005).
+ *
+ * So an answer with a lower own version is dropped whole. One to an earlier request that brings
+ * a higher own version (a write begun before a poll, answered after it) gives the player's own
+ * half and keeps the others' as shown. One to an earlier request that brings nothing newer is
+ * dropped. Anything else replaces what is shown.
  *
  * An unchanged answer changes nothing, so a poll that brings nothing new redraws and announces
  * nothing. A changed one also settles a write that went unanswered: once the player's version
@@ -72,8 +80,14 @@ function entryFor(credential: string, gameId: string, make: boolean): Entry | nu
 export function tellStatements(credential: string, gameId: string, statements: Statements, order: number = statementOrder()): void {
   const entry = entryFor(credential, gameId, true);
   if (!entry) return;
-  if (entry.statements && (order < entry.order || statements.you.version < entry.statements.you.version)) return;
-  entry.order = order;
+  const shown = entry.statements;
+  if (shown) {
+    if (statements.you.version < shown.you.version) return;
+    if (order < entry.order) {
+      // At most newer about the player, older about the rest: only the player's half is taken. `canClear` goes with the player's own text.
+      statements = { ...shown, you: statements.you, canClear: statements.canClear };
+    } else entry.order = order;
+  } else entry.order = order;
   const text = JSON.stringify(statements);
   if (entry.text === text) return;
   entry.statements = statements;
@@ -111,6 +125,19 @@ export function writeAnswered(credential: string, gameId: string, requestId: str
   changed();
 }
 
+/**
+ * The write in hand was sent again after going unanswered, and refused because something else
+ * stands now: nobody can tell whether the first sending was ever shown. Said here, not on the
+ * page, so it is still there to read if the player had left the game when the refusal came.
+ */
+export function writeCannotBeTold(credential: string, gameId: string, requestId: string): void {
+  const entry = entryFor(credential, gameId, false);
+  if (!entry || entry.write?.requestId !== requestId) return;
+  entry.write = null;
+  entry.cannotTell = true;
+  changed();
+}
+
 /** The write in hand got no answer: it stays, with its request, until that is known. */
 export function writeUnanswered(credential: string, gameId: string, requestId: string): void {
   const entry = entryFor(credential, gameId, false);
@@ -143,6 +170,14 @@ export function forgetStatements(): void {
 }
 
 listenForStatements(tellStatements);
+// This tab logged out, or another player entered here: what is kept for anyone but the player
+// now stored goes at once, also if the same player enters again before anything is asked.
+listenForSessionChange(() => {
+  const now = loadIdentity()?.credential;
+  let dropped = false;
+  for (const k of known.keys()) if (now === undefined || !k.startsWith(`${now} `)) dropped = known.delete(k) || dropped;
+  if (dropped) changed();
+});
 // Another tab logged out, or another player entered there: nothing kept here is theirs.
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
