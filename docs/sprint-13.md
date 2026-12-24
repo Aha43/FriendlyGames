@@ -222,11 +222,12 @@ screen; the profile-deletion sentence about statements (the site's, #189).
 Merged from the owner's account on 2026-12-24 at 10:58 UTC as `687a0c8`, after Codex's approval
 of `d30f7c3`; CI on that commit passed on real Supabase at the first attempt. Reported on the
 owner's behalf: backups `20261224T110208Z-schema.sql` (36,621 bytes) and `-data.sql` (350,107
-bytes), a first deploy attempt that stopped before any change and a retry that succeeded, the
-migration applied, backend `687a0c8` with `statements: true` and legacy starts refused; and
+bytes), a first deploy attempt that stopped at the CLI's check for the function's secret
+before any change, a read-only check that then confirmed the secret existed, a retry that
+succeeded, the migration applied, backend `687a0c8` with `statements: true` and legacy starts refused; and
 that the owner played moves in two existing chess games with a friend and everything looked
 good. Read at 11:07 UTC, changing nothing: `/health` `687a0c8`, ok, pooled; `/contract` as
-reported; footer "v0.9.0 · Build 687a0c8". Why the first attempt stopped was not reported. The
+reported; footer "v0.9.0 · Build 687a0c8". Why the CLI's check failed the first time remains unexplained. The
 full record is in [deployment.md](deployment.md#deployed-versions). No new rollback floor.
 
 ## Delivery and verification
