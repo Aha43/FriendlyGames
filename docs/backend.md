@@ -1012,7 +1012,7 @@ with the write decision table, the lock order, the text rules and their examples
   no rollback floor.
 - A statement's text is never logged, echoed in an error, or stored anywhere but its row.
 
-**The site does not show statements yet** (#189).
+The site shows them as "Voice at the table" from #189 on, only while the contract says so.
 
 ## API
 

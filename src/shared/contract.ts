@@ -5,7 +5,7 @@
 // (404), and then games start at once as they always did. When the question could not be
 // answered, nothing is assumed: a start waits until it is.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, gameApi } from './gameApi';
+import { ApiError, gameApi, offerStatements } from './gameApi';
 
 /** `challenges`: everyone accepts first. `legacy`: an older backend, games start at once. `unknown`: not answered yet. */
 export type Starts = 'challenges' | 'legacy' | 'unknown';
@@ -21,6 +21,12 @@ let profileDeletion = false;
 let logout = false;
 // Whether the backend knows Word duel (#176). False until it says so.
 let wordDuel = false;
+// Whether the backend keeps statements at games (#188). False until it says so.
+let statements = false;
+const setStatements = (offered: boolean) => {
+  statements = offered;
+  offerStatements(offered);
+};
 
 export async function askStarts(): Promise<Starts> {
   try {
@@ -30,6 +36,7 @@ export async function askStarts(): Promise<Starts> {
     profileDeletion = contract?.profileDeletion === true;
     logout = contract?.logout === true;
     wordDuel = contract?.wordDuel === true;
+    setStatements(contract?.statements === true);
   } catch (e) {
     // "No such route" is an answer: a backend from before challenges. Anything else is no answer.
     if (e instanceof ApiError && e.status === 404) {
@@ -38,6 +45,7 @@ export async function askStarts(): Promise<Starts> {
       profileDeletion = false;
       logout = false;
       wordDuel = false;
+      setStatements(false);
     } else return lastKnown;
   }
   return lastKnown;
@@ -50,6 +58,15 @@ export function forgetStarts(): void {
   profileDeletion = false;
   logout = false;
   wordDuel = false;
+  setStatements(false);
+}
+
+/**
+ * Whether the deployed backend keeps statements at games (#188), asked the same way as the
+ * others. Until it has said yes, no game shows a statement area and no request asks for one.
+ */
+export function useStatements(): boolean {
+  return useOffered(() => statements);
 }
 
 /**

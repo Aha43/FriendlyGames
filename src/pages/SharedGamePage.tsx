@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Color } from '@shared/chess/board.ts';
 import AboutChess960 from '../components/AboutChess960';
 import Disclosure from '../components/Disclosure';
+import Voice from '../components/Voice';
 import CancelWaitingGame from '../components/CancelWaitingGame';
 import InvitationShare from '../components/InvitationShare';
 import InvitedEmail from '../components/InvitedEmail';
@@ -390,6 +391,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
           </>
         )}
 
+        <Voice identity={identity} game={game} />
         {/* Then what is looked up now and then, each under its own name. Open on a wide screen, where there is room beside the board. */}
         <Disclosure title={`Moves (${confirmedPosition.moves.length})`} defaultOpen={game.status === 'finished' || isWideScreen()}>
           {game.status === 'finished' ? (

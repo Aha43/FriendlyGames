@@ -255,6 +255,63 @@ Evidence required in the feature issues:
   switching away does not later send the move and returning explains cancellation
 until dismissed. No Safari claim from Chromium CI.
 
+## As built in #189
+
+The screen, on the contract of [decision 0005](decisions/0005-game-statements.md) and the
+backend deployed as `687a0c8`. Site only: no migration, no function change.
+
+- **Where.** A section "Voice at the table" in each shared game's own panel, in the same
+  kind of disclosure as Moves and Game: after the board on the chess page, after the
+  scorecard on the Yatzy page (never over its pinned turn bar), with the game's other
+  sections on the Word duel page. It opens by itself when there is something to read and is
+  the player's to open and close after that; its heading carries the count.
+- **Capability.** Shown, and asked for, only while `GET /contract` says `statements: true`.
+  Statements come with the game request every page already makes (`?statements=1`); no page
+  polls a second time. On a backend that does not say so there is no area and no request
+  names statements.
+- **Reading.** Each author's current text under their name, the player's own as "You".
+  Plain text: lines kept, nothing interpreted, long words broken, stacked marks cut at the
+  statement's own edge. No time, no version, no edit of another's words. An unchanged poll
+  redraws and announces nothing; a changed one updates the list, which is a polite live
+  region. Nothing a player has selected, held or typed elsewhere on the page is touched.
+- **Writing.** *Write a statement…* / *Replace my statement…* open an editor (up to three
+  lines, a counter in code points as the server counts them). Nothing is sent while typing;
+  *Publish* / *Replace* and *Clear my statement* send. A text the rules refuse is refused
+  before sending, in the server's own sentences, and is not altered for the author. Enter in
+  the editor is a new line; keys typed there are not the board's (tested at a Word duel).
+- **After the game.** No writing; the author's *Clear my statement* stays.
+- **Lost and late answers.** An unanswered write is kept with its request and shown as
+  "Couldn't confirm whether your statement was published/cleared", with *Try again* (the
+  same request). The page's next look at the game settles it without sending: arrived, or
+  something else stands, in which case it says that whether what was sent was ever shown
+  cannot be told. A first write against an old version is told it was not published, with
+  the current statement, and the words stay in the editor. One press sends one request.
+  An answer that comes after the browser changed hands is shown to nobody.
+- **Memory only.** Drafts and the statements shown live in the page: not in storage, an
+  address or a log, and another player's are dropped when the browser changes hands.
+- **Told to the player** ("About statements", the changelog, the profile-deletion dialog):
+  no earlier versions kept, but loaded copies and backups; unverified email entry lets
+  someone write as you; old tabs show none; a game's or a profile's deletion removes its
+  statements.
+
+Decisions made while building, for review:
+
+- A disclosure rather than an always-open strip, so an empty table costs one line.
+- *Clear my statement* asks no confirmation: it removes only the author's own text.
+- The author's editor starts from their current text when replacing.
+- On a finished game whose page no longer polls, statements are read when the page is
+  opened or returned to, not every few seconds.
+- The `at` position of a refused character is not shown; the sentence names the kind.
+
+Known limits, recorded rather than hidden:
+
+- Tested in Chromium at desktop and phone sizes only. Safari, Firefox, a real phone
+  keyboard, a screen reader and right-to-left text have not been tried.
+- Emoji and scripts are drawn with whatever fonts the device has.
+- A statement area appears up to one poll (four seconds) after a page opens if the game was
+  asked for before the backend's contract had answered; the area asks once itself to keep
+  that short.
+
 ## Release gates and exclusions
 
 #192 collects actual owner observations: statements across two browsers and a

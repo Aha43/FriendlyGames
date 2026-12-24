@@ -118,6 +118,20 @@ Rollback: the function can return to `8d4e13c`; leave the migration in place. Fr
 connected only by invitation then leave *Play with* until rolled forward. Their connections,
 pending links and any games they started are kept.
 
+### Statements screen (#189): order and rollback
+
+Site only: no migration, no function change, no stored value. The backend it needs
+(`687a0c8`) is deployed and verified.
+
+1. Merge the #189 PR. Workers Builds publishes the site; nothing else is run.
+2. Verify: the footer shows the new build; an existing shared game shows "Voice at the
+   table" in its panel; the game plays as before. Writing a statement on the live site is
+   the owner's to try, with a friend's agreement or a disposable player.
+
+**Rollback.** Publish the previous site commit. That site asks for no statements and shows
+none; statements already written stay in the database and reappear with a site that shows
+them. Nothing typed and not sent is kept anywhere, so no site rollback loses saved text.
+
 ### Statements backend (#188): order and rollback
 
 One additive migration (`20261224120000_game_statements.sql`: a new table and two triggers; no
