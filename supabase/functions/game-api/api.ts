@@ -18,6 +18,7 @@ import {
 } from './challenges.ts';
 import { newErrorId, unexpectedErrorLine } from './diagnostics.ts';
 import { deleteProfile, previewProfileDeletion } from './profile.ts';
+import { statementsFor, writeStatement } from './statements.ts';
 import {
   adapterFor,
   clientReads,
@@ -262,7 +263,7 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
     // understands about how they are stored (a Yatzy table with a resigned seat, #135).
     const types = [...clientTypes(url), ...(level >= RESIGNATION_LEVEL ? [READS_RESIGNED_TABLES] : [])];
     const route = `${request.method} ${path.replace(/\/+$/, '') || '/'}`;
-    const gameMatch = path.match(/^\/games\/([^/]+)(\/actions|\/invitation|\/rematch|\/deletion|\/cancel)?\/?$/);
+    const gameMatch = path.match(/^\/games\/([^/]+)(\/actions|\/invitation|\/rematch|\/deletion|\/cancel|\/statement)?\/?$/);
     const challengeMatch = path.match(/^\/challenges\/([0-9a-fA-F-]{36})(\/accept|\/decline|\/cancel|\/link)?\/?$/);
     const noticeMatch = path.match(/^\/notices\/([^/]+)\/acknowledge\/?$/);
     // Everything about challenges is for clients that declared they know them.
@@ -283,7 +284,7 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
       // What this backend offers and whether the owner has cut over (#133). No sign-in: the site
       // reads it to choose how it starts games.
       return json(200, {
-        contract: { level: CONTRACT_LEVEL, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, wordDuel: true, legacyStarts: await legacyStarts(sql) },
+        contract: { level: CONTRACT_LEVEL, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, wordDuel: true, statements: true, legacyStarts: await legacyStarts(sql) },
       });
     }
     if (route === 'POST /challenges/link/preview') {
@@ -385,7 +386,11 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
     if (route === 'POST /invitations/redeem') return json(200, await redeemInvitation(sql, player, await readBody(request), types));
     if (gameMatch && !gameMatch[2] && request.method === 'GET') {
       const game = await loadView(sql, player.id, gameMatch[1], types);
-      return json(200, { game: level >= 2 ? withCancel(game, player.id) : game });
+      const shown = level >= 2 ? withCancel(game, player.id) : game;
+      // Statements (#188) come beside the game, and only to a site that asks: without the
+      // parameter the answer is exactly what it was before statements existed.
+      if (url.searchParams.get('statements') !== '1') return json(200, { game: shown });
+      return json(200, { game: shown, statements: await statementsFor(sql, player.id, gameMatch[1]) });
     }
     if (gameMatch && gameMatch[2] === '/cancel' && request.method === 'POST') {
       challengesOnly();
@@ -411,6 +416,9 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
     }
     if (gameMatch && gameMatch[2] === '/invitation' && request.method === 'POST') {
       return json(200, await regenerateInvitation(sql, player, gameMatch[1], types));
+    }
+    if (gameMatch && gameMatch[2] === '/statement' && request.method === 'POST') {
+      return json(200, await writeStatement(sql, player, gameMatch[1], await readBody(request), types));
     }
     if (gameMatch && gameMatch[2] === '/actions' && request.method === 'POST') {
       return json(200, await submitAction(sql, player, gameMatch[1], await readBody(request), types));

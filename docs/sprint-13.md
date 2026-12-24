@@ -190,6 +190,33 @@ The five seconds are a foreground convenience, not guaranteed by wall-clock
 scheduling while a browser is suspended. Suspension/hidden-page recovery cancels
 rather than sending late. Disclose this in help and tests.
 
+## As built in #188
+
+The backend, on the contract of [decision 0005](decisions/0005-game-statements.md): proposal
+and revision on the issue, approved by the owner on 2026-12-23 with two clarifications, both
+recorded there (how an exact repeat is recognised from the row, and reused-ID detection limited
+to the latest request; the visible Arabic and Syriac number signs kept, and what `error.at`
+counts).
+
+- One table, `game_statements`, and two triggers; no existing table or row changes. Reads are
+  opt-in (`?statements=1` on the game read), so every released site is answered as before.
+- Publish and clear always carry the version edited. Latest-write repeats are duplicates, also
+  after the game has ended; anything older is stale with the current state and is never
+  restored; an empty clear is refused without a new version.
+- After the end: no publishing, the author may clear.
+- Locks: player, game, own seat. Tested with two connections in both orders against a move, a
+  resignation, a finished game's deletion, the author's and another player's profile deletion,
+  the author's second device and another author; plus two game deletions over the same players
+  and a mixed burst, for acquisition order.
+- Statements add no rollback floor: the previous function (`a5faad9`) is rehearsed over
+  populated statements, deleting a game and a profile, and then rolled forward.
+- The released v0.9.0 site and backend are now part of the mixed-version tooling
+  (`tests/previous-release.ts`, `e2e-legacy/v0.9.0`), beside v0.6.0 and v0.8.0.
+
+Limits recorded with it are in the decision's section 7 and in
+[deployment.md](deployment.md#statements-backend-188-order-and-rollback). Not in #188: any
+screen; the profile-deletion sentence about statements (the site's, #189).
+
 ## Delivery and verification
 
 Baseline is released v0.9.0: tag/site release `eae2510`, release-record merge

@@ -55,12 +55,14 @@ describe('the releases the mixed-version tests use', () => {
     for (const commit of commits) expect(commit).toMatch(/^[0-9a-f]{40}$/);
     expect(RELEASES['v0.6.0'].site).not.toBe(RELEASES['v0.8.0'].site);
     expect(RELEASES['v0.6.0'].backend).not.toBe(RELEASES['v0.8.0'].backend);
+    expect(new Set(Object.values(RELEASES).map((release) => release.site)).size).toBe(Object.keys(RELEASES).length);
+    expect(new Set(Object.values(RELEASES).map((release) => release.backend)).size).toBe(Object.keys(RELEASES).length);
   });
 
   it('keep every release and part in a directory of its own', () => {
     const directories = (Object.keys(RELEASES) as Release[]).flatMap((version) => [releaseDirectory(version, 'site'), releaseDirectory(version, 'backend')]);
     expect(new Set(directories).size).toBe(directories.length);
-    for (const directory of directories) expect(directory).toMatch(/\.cache\/v0\.[68]\.0\/(site|backend)$/);
+    for (const directory of directories) expect(directory).toMatch(/\.cache\/v0\.[689]\.0\/(site|backend)$/);
   });
 
   it.each(Object.keys(RELEASES) as Release[])('%s: the tag is the site commit, and its function is the backend commit’s, byte for byte', (version) => {

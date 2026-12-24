@@ -6,7 +6,7 @@
 /** Path words the API itself defines. Anything else in a path is an ID or a token: shown as `:id`. */
 const ROUTE_WORDS = new Set([
   'health', 'players', 'me', 'games', 'history', 'opponents', 'invitations', 'redeem', 'actions', 'invitation',
-  'rematch', 'deletion', 'friend-invitations', 'preview', 'accept', 'replacement',
+  'rematch', 'deletion', 'friend-invitations', 'preview', 'accept', 'replacement', 'statement',
 ]); // prettier-ignore
 
 const METHODS = new Set(['GET', 'POST', 'DELETE', 'PUT', 'PATCH', 'OPTIONS', 'HEAD']);

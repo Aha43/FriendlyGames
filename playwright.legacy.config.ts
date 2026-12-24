@@ -7,6 +7,7 @@ import { defineConfig, devices } from '@playwright/test';
 //   backend's cutover switch, so everything here runs alone, one test at a time, and never
 //   against a deployed site (the specs refuse anything but a local API).
 // - v0.8.0 (#176): the last site before Word duel, with duels in the database.
+// - v0.9.0 (#188): the last site before statements, with statements in the database.
 //
 // Each release has its own build directory, its own port and its own tests.
 const desktop = { ...devices['Desktop Chrome'], viewport: { width: 1366, height: 850 } };
@@ -28,6 +29,7 @@ export default defineConfig({
   projects: [
     { name: 'v0.6.0-desktop', testDir: 'e2e-legacy/v0.6.0', use: { ...desktop, baseURL: 'http://localhost:4174' } },
     { name: 'v0.8.0-desktop', testDir: 'e2e-legacy/v0.8.0', use: { ...desktop, baseURL: 'http://localhost:4175' } },
+    { name: 'v0.9.0-desktop', testDir: 'e2e-legacy/v0.9.0', use: { ...desktop, baseURL: 'http://localhost:4176' } },
   ],
-  webServer: [site('v0.6.0', 4174), site('v0.8.0', 4175)],
+  webServer: [site('v0.6.0', 4174), site('v0.8.0', 4175), site('v0.9.0', 4176)],
 });

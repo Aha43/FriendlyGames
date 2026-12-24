@@ -996,6 +996,24 @@ Tested on the real stack in `tests/backend/wordduel*.test.ts` (both orders of ev
 requests that can meet, with the first held open until the second is waiting), in the
 migration rehearsal, and with the released v0.6.0 and v0.8.0 sites in `make e2e-legacy`.
 
+## Statements at a game (#188)
+
+One current written statement per seated player, beside the game and never in it. The contract,
+with the write decision table, the lock order, the text rules and their examples, is
+[decision 0005](decisions/0005-game-statements.md). In short:
+
+- `game_statements` holds the current text (null once cleared), a version and the ID of the
+  last accepted write for each seat that has written. No replaced text, no time.
+- `GET /games/:id?statements=1` adds `statements` beside `game`; without the parameter every
+  answer is unchanged. `POST /games/:id/statement` publishes or clears, always against the
+  version the author was editing. `GET /contract` says `statements: true`.
+- The database removes statements with their game (cascade through the seat) and with their
+  author's profile (a trigger on `players.deleted_at`), for any function version: statements add
+  no rollback floor.
+- A statement's text is never logged, echoed in an error, or stored anywhere but its row.
+
+**The site does not show statements yet** (#189).
+
 ## API
 
 Base URL: `<project>/functions/v1/game-api`. Requests and responses are JSON. All

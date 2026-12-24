@@ -118,6 +118,34 @@ Rollback: the function can return to `8d4e13c`; leave the migration in place. Fr
 connected only by invitation then leave *Play with* until rolled forward. Their connections,
 pending links and any games they started are kept.
 
+### Statements backend (#188): order and rollback
+
+One additive migration (`20261224120000_game_statements.sql`: a new table and two triggers; no
+existing row, check or trigger is changed) and the function. **The site does not change**: it
+does not ask for statements until #189.
+
+1. Back up as usual, and note the file's name and size for the record.
+2. Apply the migration, then deploy the function from the merge commit.
+3. Verify: `/health` reports the new commit; `/contract` shows `statements: true` with level 3
+   and legacy starts still refused; an existing game opens and plays as before on the live
+   site (which is unchanged).
+4. Only then may #189's screen be merged.
+
+**Rollback.** The function can go back to `a5faad9` at any time with the migration left in
+place: it does not know the table and need not. The database removes statements with a deleted
+game and with a deleted profile whatever function runs (rehearsed with `a5faad9` over populated
+statements, then rolled forward). **Statements add no rollback floor**; the floor stays
+`a5faad9`, from Word duel. The migration itself is not reversed once statements exist: they
+would be lost, and no function version needs it reversed.
+
+**Limits to know.**
+
+- Replaced text is not kept by the application. Backups taken while it was current still hold
+  it, and a reader's open page shows it until that page next asks.
+- A write whose answer is lost and which is then replaced cannot be told apart from one that
+  never arrived.
+- Whoever can enter a player's email can publish under their name: sign-in is unverified.
+
 ### Word duel backend (#176): order and rollback
 
 The PR holds a migration and the function. **The site is not changed and does not offer the

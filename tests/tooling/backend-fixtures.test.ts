@@ -309,6 +309,7 @@ describe('migration rehearsals', () => {
       'tests/backend/migrations/delete-finished-games.test.ts',
       'tests/backend/migrations/diagnostics.test.ts',
       'tests/backend/migrations/friend-connections.test.ts',
+      'tests/backend/migrations/game-statements.test.ts',
       'tests/backend/migrations/player-credentials.test.ts',
       'tests/backend/migrations/profile-deletion.test.ts',
       'tests/backend/migrations/unique-email.test.ts',
