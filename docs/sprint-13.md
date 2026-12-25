@@ -413,6 +413,80 @@ issue). One migration and the function; **the site is unchanged**.
 - **Rollback floor:** none new, on this evidence; provisional until CI on real Supabase has
   run the same tests.
 
+## As built in #191
+
+The site's half of Undo before sending, on the backend of #190 (deployed, `1b03274`). Site
+only: no migration, no function change.
+
+- **The choice.** Start a game offers "Undo before sending" for Chess and Fischer Random,
+  checked, only where `/contract` says `moveGrace: true` and games start by challenge.
+  Without that there is no choice and no field is sent. The choice is part of the pending
+  start (`sameIntent`): another choice is another request, and an unconfirmed start is only
+  ever retried as it was asked. It is shown on every chess challenge (to answer, waiting,
+  rematch) and on a challenge link before any sign-in, and under Game at the table.
+- **Unconfirmed.** A start that asked for a choice and got an answer that does not say the
+  same is shown as sent, with the doubt said in words and "Cancel this challenge" offered.
+  Nothing is made again. A game read without `moveGrace` is played with moves sent at once
+  and the table claims neither setting.
+- **The hold** (`src/shared/moveHold.ts`). A move made where the game read says
+  `moveGrace: true` is held on the page: drawn on the board as "not sent yet", named in the
+  status line once, with the seconds and Undo / Send now right under the board. One move at
+  most. It leaves the hold through one function (`take`), used by Undo, Send now, the
+  deadline and every cancellation, so none of them can act twice or after another. The
+  deadline is an absolute time; the request ID is made only when the move is sent.
+- **The send boundary** rechecks, for the move actually taken: the page is still there, the
+  browser is still this player's, the page is visible, the confirmed revision is the one the
+  move was made on, and the timer is not more than two seconds late (a suspended page). Any
+  of these failing gives the move up instead.
+- **Given up, never sent:** hidden, `pagehide`, `freeze`, leaving the game's page (also Back
+  and Forward), another game, a reload, logout or another player in this or another tab, a
+  newer revision from the server (a poll, a refusal, the game gone), and resigning with a
+  move still held. The same revision again, an older one arriving late, and statements do not
+  touch the countdown. Nothing is ever sent from `unload` or by `sendBeacon`.
+- **Once sent** there is no Undo. Retry with the same request, unconfirmed settlement and
+  stale-revision handling are the page's existing ones, unchanged; a retry is not held.
+- **Provisional end.** A mating or drawing move held is a preview: the status, the plates,
+  the move list, Review, Play again and Delete all follow the confirmed game.
+- **The notice** (`src/shared/unsentMove.ts`). "Your move Qd4 was not sent because you left
+  the page before it was sent." stays until OK is pressed; "It is still your turn." is added
+  only when a reading of the game made after the move was given up shows it. It is kept in
+  the tab's session storage, for the game and player it belongs to, and holds the move's
+  name, the reason and the time: never the action, a request ID or a credential. It is
+  cleared when the browser changes hands.
+  - *Reload:* `pagehide` runs, so the notice is there after the reload.
+  - *No event at all* (a crash, a discarded tab): a note is written the moment a move starts
+    waiting and removed when it is sent or undone, so a tab the browser restores says "the
+    page was closed or reloaded before it was sent".
+  - *Limit:* a tab closed for good, or a browser that does not restore session storage,
+    shows nothing afterwards. Nothing was sent, and nothing is lost on the server.
+- **Keyboard, touch, motion.** Undo and Send now follow the board in the tab order, at least
+  44 px tall. Undo puts focus on the square the piece came from; Send now, and a deadline
+  that fires while focus is on a button, put it on the move's square. The per-second number
+  is hidden from assistive technology; the status line says it once. With reduced motion
+  there is no moving bar. The bar is in the page's flow under the board (never fixed or
+  sticky), so it covers no control and does not move with a phone's toolbar; checked at
+  320 px.
+- **One-device play** is unchanged.
+
+### Evidence, and what it does not show
+
+- Unit and component, with the clock controlled: `moveHold.test.tsx` (17: timing, every
+  order of Undo / Send now / deadline in one turn of the event loop, stale buttons, each way
+  of leaving, a late timer, each boundary check), `unsentMove.test.tsx` (6),
+  `SharedGamePage.hold.test.tsx` (24: capture, en passant, both castles, promotion, Fischer
+  Random castles, a mating move, off and unconfirmed games, leaving and returning, reload and
+  a dead page, session change, a changed and a deleted game, identical polls, lost answer,
+  resignation), and the form, requests, challenges and links.
+- Browser journeys against the real API, desktop and phone
+  (`e2e/undo-before-sending.spec.ts`): the other player's own read is the witness that
+  nothing is sent before the deadline, after Undo or after leaving, and exactly one move
+  after the deadline or Send now; castle, promotion, mate and a lost answer; 320 px.
+- Journeys written before this turn the choice off where they start games in the form, and
+  say so in the fixture; they are about other things.
+- **Not shown by any of this:** real Safari on an iPhone (toolbar movement, app switching,
+  a locked phone, `pagehide` on a real reload). Chromium's hidden state is simulated by an
+  event in the journeys. The owner's iPhone trial is the acceptance gate for exactly that.
+
 ## Release gates and exclusions
 
 #192 collects actual owner observations: statements across two browsers and a

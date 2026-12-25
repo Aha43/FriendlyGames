@@ -517,7 +517,9 @@ test('a backend that does not say it knows Word duel: the game is not offered, a
     route.fulfill({ json: { contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, legacyStarts: 'refused' } } }),
   );
   await openLobby(a);
-  await startGame(a);
+  // That backend does not name the Undo choice either (#190), so the form offers none to turn off.
+  await startGame(a, { undo: 'as offered' });
+  await expect(a.getByRole('checkbox', { name: 'Undo before sending' })).toHaveCount(0);
   const games = a.getByRole('group', { name: 'Game' }).getByRole('radio');
   await expect(games).toHaveCount(2);
   expect(await games.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual(['Chess', 'Yatzy']);

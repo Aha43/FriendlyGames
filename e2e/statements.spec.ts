@@ -27,7 +27,9 @@ async function connect(api: Api, a: Player, b: Player) {
 }
 /** A game started by challenge: the host has the first seat (White, p1). */
 async function started(api: Api, host: Player, guests: Player[], body: Record<string, unknown>): Promise<string> {
-  const { challenge } = await api('POST', `/challenges${SITE}`, { credential: host.credential, data: { requestId: crypto.randomUUID(), ...body }, expect: 201 });
+  // These journeys are about statements: their chess games are played with moves sent at once (#191).
+  const chess = body.type === 'chess' || body.type === 'chess960' ? { moveGrace: false } : {};
+  const { challenge } = await api('POST', `/challenges${SITE}`, { credential: host.credential, data: { requestId: crypto.randomUUID(), ...body, ...chess }, expect: 201 });
   let id = '';
   for (const guest of guests) id = (await api('POST', `/challenges/${challenge.id}/accept${SITE}`, { credential: guest.credential, expect: 200 })).game?.id ?? id;
   return id;
