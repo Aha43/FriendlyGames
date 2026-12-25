@@ -209,7 +209,8 @@ test('turned off: said in the form, on the link before any sign-in and on the ta
   const mine = a.getByRole('list', { name: 'Rematch' });
   await expect(mine).toContainText(`Your Fischer Random challenge to ${harald.name}`);
   await expect(mine).toContainText('Moves are sent at once, without Undo.');
-  await expect(h.getByRole('list', { name: 'Rematch' })).toContainText('Moves are sent at once, without Undo.', SYNC);
+  // A finished game's page looks for a rematch every 15 s: allow for one full interval and the answer.
+  await expect(h.getByRole('list', { name: 'Rematch' })).toContainText('Moves are sent at once, without Undo.', { timeout: 30_000 });
   await h.getByRole('list', { name: 'Rematch' }).getByRole('button', { name: 'Accept' }).click();
   await expect(h.getByRole('status')).toHaveText('Your move', SYNC);
   const rematchId = h.url().split('/game/')[1];
@@ -330,7 +331,10 @@ test('the game changing while a move waits: the other player resigns, the move i
   await square(a, 'e4').click();
   await expect(holdBar(a)).toBeVisible();
   await act(api, harald, game.id, { type: 'resign' });
-  // Within the page's next look at the game, and before the five seconds could have sent it.
+  // The page looks at the game every 4 s, and whenever its window gets focus. So that the
+  // journey does not depend on where in those 4 s it happens to be, it is made to look now:
+  // the move is given up at that look, well before the five seconds could have sent it.
+  await a.evaluate(() => void window.dispatchEvent(new Event('focus')));
   await expect(unsent(a)).toHaveText(/^Your move e4 was not sent because the game changed before it was sent\. Here’s the latest position\.OK$/, { timeout: HOLD_MS });
   await expect(holdBar(a)).toHaveCount(0);
   await expect(a.getByRole('status')).toContainText(`${harald.name} resigned`);
