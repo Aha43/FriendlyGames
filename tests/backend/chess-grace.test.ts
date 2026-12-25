@@ -356,13 +356,44 @@ describe('a rematch', () => {
       expect((await post(p, `/games/${game.id}/actions${N}`, { requestId: randomUUID(), action: { type: 'word', word } })).status).toBe(200);
     }
     expect((await post(host, `/games/${game.id}/actions${N}`, { requestId: randomUUID(), action: { type: 'resign' } })).status).toBe(200);
-    for (const moveGrace of [true, false]) {
-      const r = await ask(guest, game.id, { moveGrace });
-      expect([r.status, r.body.error.code]).toEqual([400, 'bad_request']);
-    }
-    const again = await ask(guest, game.id);
+    const unrelated = [400, 'bad_request', '"moveGrace" is for Chess and Fischer Random, not this game type.'];
+    const named = async (p: TestPlayer, moveGrace: boolean, requestId?: string) => {
+      const r = await ask(p, game.id, { moveGrace }, requestId);
+      return [r.status, r.body.error?.code, r.body.error?.message];
+    };
+    for (const moveGrace of [true, false]) expect(await named(guest, moveGrace)).toEqual(unrelated);
+    const [mine, theirs] = [randomUUID(), randomUUID()];
+    const again = await ask(guest, game.id, {}, mine);
     expect(again.status).toBe(201);
     expect(again.body.challenge).not.toHaveProperty('moveGrace');
+    expect((await ask(host, game.id, {}, theirs)).body.challenge.id).toBe(again.body.challenge.id);
+    // A retry of either player's request is held to the same rule as a new one (review of #197):
+    // naming the setting is refused, by the type of the challenge the request led to, and
+    // leaving it out is the same request as before.
+    const retries = async () => {
+      for (const [p, id] of [[guest, mine], [host, theirs]] as const) {
+        for (const moveGrace of [true, false]) expect(await named(p, moveGrace, id), `${moveGrace}`).toEqual(unrelated);
+        const same = await ask(p, game.id, {}, id);
+        expect([same.status, same.body.duplicate, same.body.challenge.id]).toEqual([200, true, again.body.challenge.id]);
+      }
+    };
+    await retries();
+    // Also once the finished duel is gone: the challenge's own type decides.
+    await deleteGame(host, game.id);
+    await retries();
+    // And once the rematch itself was played and deleted, "deleted" comes first, whatever is named.
+    const rematch = (await accept(host, again.body.challenge.id)).body.game as { id: string };
+    for (const [p, word] of [[guest, 'PLANT'], [host, 'CRANE']] as const) {
+      expect((await post(p, `/games/${rematch.id}/actions${N}`, { requestId: randomUUID(), action: { type: 'word', word } })).status).toBe(200);
+    }
+    expect((await post(host, `/games/${rematch.id}/actions${N}`, { requestId: randomUUID(), action: { type: 'resign' } })).status).toBe(200);
+    await deleteGame(guest, rematch.id);
+    for (const [p, id] of [[guest, mine], [host, theirs]] as const) {
+      for (const extra of [{}, { moveGrace: true }, { moveGrace: false }]) {
+        const r = await ask(p, game.id, extra, id);
+        expect([r.status, r.body.error.code], JSON.stringify(extra)).toEqual([410, 'game_deleted']);
+      }
+    }
   });
 
   it('asked for by both players at once is one challenge with the inherited setting', async () => {
@@ -426,6 +457,8 @@ describe('what the database itself enforces, whatever function writes', () => {
         // The game's setting itself: refused directly, to either value.
         expect(await refusal(() => sql`update games set move_grace = ${!grace} where id = ${game.id}`), stage).toBe(CHECK);
         expect(await refusal(() => sql`update games set move_grace = move_grace where id = ${game.id}`), stage).toBe(stage === 'finished' ? CHECK : 'ok');
+        // Nor can the game be made unsettled again, to take a setting a second time.
+        expect(await refusal(() => sql`update games set move_grace_fixed = false where id = ${game.id}`), stage).toBe(CHECK);
         // Another challenge with the other setting cannot be pointed at the game.
         expect(
           await refusal(() => sql`insert into challenges (created_by, create_request_id, game_type, options, state, game_id)
@@ -437,6 +470,57 @@ describe('what the database itself enforces, whatever function writes', () => {
       }
       // Finished: the record is exactly as it ended.
       expect((await gameOf(host, game.id)).moveGrace).toBe(grace);
+    }
+  });
+
+  it('the first link is the only one that counts: the challenge cannot be unlinked from a living game, and with it tombstoned or deleted by hand no other can turn the setting (review of #197)', async () => {
+    const rollback = new Error('rolled back');
+    for (const grace of [false, true]) {
+      const { host, challengeId, game } = await started(grace);
+      const before = await rowOf(game.id);
+      expect((await sql`select move_grace_fixed, revision from games where id = ${game.id}`)[0]).toEqual({ move_grace_fixed: true, revision: 0 });
+      const { game: elsewhere } = await started(grace);
+      const withChoice = (off: boolean) => sql.json((off ? { via: 'player', grace: false } : { via: 'player' }) as never);
+
+      // Cancelled and unlinked, unlinked as if its game were deleted while it lives, or moved to another game: refused.
+      expect(await refusal(() => sql`update challenges set state = 'cancelled', game_id = null where id = ${challengeId}`)).toBe(CHECK);
+      expect(await refusal(() => sql`update challenges set game_id = null, game_deleted_at = now() where id = ${challengeId}`)).toBe(CHECK);
+      expect(await refusal(() => sql`update challenges set game_id = ${elsewhere.id} where id = ${challengeId}`)).toBe(CHECK);
+      expect((await sql`select state, game_id from challenges where id = ${challengeId}`)[0]).toEqual({ state: 'started', game_id: game.id });
+
+      // Taken out of the way all the same, in the two ways plain SQL still can: reduced to a
+      // tombstone as a deletion would, or the row deleted. The game remembers that it is settled.
+      for (const removed of ['tombstoned', 'deleted'] as const) {
+        await expect(
+          sql.begin(async (tx) => {
+            if (removed === 'tombstoned') {
+              await tx`update challenges set game_deleted_at = now(), game_id = null, game_type = null, options = null, rematch_of = null, rematch_source = null where id = ${challengeId}`;
+            } else {
+              await tx`delete from challenges where id = ${challengeId}`;
+            }
+            expect(await tx`select 1 from challenges where game_id = ${game.id}`).toHaveLength(0);
+            const link = (off: boolean) =>
+              refusal(() =>
+                tx.savepoint(async (inner) => {
+                  const [made] = await inner`insert into challenges (created_by, create_request_id, game_type, options) values (${host.id}, ${randomUUID()}, 'chess', ${withChoice(off)}) returning id`;
+                  await inner`update challenges set state = 'started', game_id = ${game.id} where id = ${made.id}`;
+                }),
+              );
+            // Another challenge with the other choice is refused the link; the game is as it was.
+            expect(await link(grace), removed).toBe(CHECK);
+            expect((await tx`select g::text as row from games g where id = ${game.id}`)[0].row, removed).toBe(before);
+            // Nor can the game be turned or reopened directly.
+            expect(await refusal(() => tx.savepoint((inner) => inner`update games set move_grace = ${!grace} where id = ${game.id}`)), removed).toBe(CHECK);
+            expect(await refusal(() => tx.savepoint((inner) => inner`update games set move_grace_fixed = false where id = ${game.id}`)), removed).toBe(CHECK);
+            // One with the same choice may name it: nothing changes.
+            expect(await link(!grace), removed).toBe('ok');
+            expect((await tx`select g::text as row from games g where id = ${game.id}`)[0].row, removed).toBe(before);
+            throw rollback;
+          }),
+        ).rejects.toBe(rollback);
+      }
+      expect(await rowOf(game.id)).toBe(before);
+      expect(await columnOf(game.id)).toBe(grace);
     }
   });
 

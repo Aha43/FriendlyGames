@@ -47,6 +47,7 @@ const BEFORE = `
   create index challenges_game on public.challenges (game_id) where game_id is not null;
   alter table public.games drop constraint game_grace_off_for_chess_only;
   alter table public.games drop column move_grace;
+  alter table public.games drop column move_grace_fixed;
   alter table public.challenges drop constraint challenge_grace_off_for_chess_only;
   update public.challenges set options = options - 'grace' where options ? 'grace';
 `;
@@ -77,12 +78,12 @@ function apiOn(tx: TransactionSql, handler: Handler) {
 }
 
 /**
- * A hash of every row that existed before the setting, with the new column left out of the
+ * A hash of every row that existed before the setting, with the two new columns left out of the
  * comparison, and of where each game's row physically is (`ctid`): a rewritten row would move.
  */
 async function snapshot(tx: TransactionSql) {
   const [row] = await tx`
-    select md5(coalesce((select string_agg((to_jsonb(g) - 'move_grace')::text, '|' order by id) from games g), '')) as games,
+    select md5(coalesce((select string_agg((to_jsonb(g) - 'move_grace' - 'move_grace_fixed')::text, '|' order by id) from games g), '')) as games,
            md5(coalesce((select string_agg(g.id::text || g.ctid::text, '|' order by id) from games g), '')) as game_places,
            md5(coalesce((select string_agg(p::text, '|' order by game_id, seat) from game_participants p), '')) as seats,
            md5(coalesce((select string_agg(a::text, '|' order by id) from game_actions a), '')) as actions,
@@ -199,10 +200,10 @@ describe('the chess grace migration', () => {
 
         // ---- The migration ----
         await tx.unsafe(migration);
-        // No existing row changed (the new column aside) or moved.
+        // No existing row changed (the two new columns aside) or moved.
         expect(await snapshot(tx)).toEqual(before);
         // Every game from before is "on", of every type; no challenge holds a setting.
-        expect(await tx`select 1 from games where not move_grace`).toHaveLength(0);
+        expect(await tx`select 1 from games where not move_grace or not move_grace_fixed`).toHaveLength(0);
         expect(await tx`select 1 from challenges where options ? 'grace'`).toHaveLength(0);
         // The earlier function answers what it answered. Today's answers the same, and names the
         // setting, as on, with every chess-family game and challenge and with nothing else.
@@ -316,6 +317,9 @@ describe('the chess grace migration', () => {
         // Every started challenge and its game agree, and every rematch and the game it follows.
         expect(await tx`select c.id from challenges c join games g on g.id = c.game_id where coalesce((c.options ->> 'grace')::boolean, true) <> g.move_grace`).toHaveLength(0);
         expect(await tx`select r.id from games r join games s on s.id = r.rematch_of where r.move_grace <> s.move_grace`).toHaveLength(0);
+        // Every game a challenge names is settled, whichever function started it.
+        expect(await tx`select g.id from games g join challenges c on c.game_id = g.id where not g.move_grace_fixed`).toHaveLength(0);
+        expect(await tx`select 1 from games where rematch_of is not null and not move_grace_fixed`).toHaveLength(0);
         // No game of another type is "off".
         expect(await tx`select 1 from games where not move_grace and game_type not in ('chess', 'chess960')`).toHaveLength(0);
 

@@ -319,6 +319,18 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
       // A used request ID never creates anything again: not after the game it led to was
       // deleted, and not after the challenge was declined or cancelled.
       if (earlier.game_deleted_at) throw GAME_DELETED();
+      // A rematch request that names the grace setting is judged by the type of the challenge it
+      // already led to, as a new request is judged by its finished game's: for anything but
+      // chess the field is refused. The stored type is still there when that game is not.
+      if (
+        asked.via === 'rematch' &&
+        (asked as RematchAsked).grace !== undefined &&
+        earlier.options?.via === 'rematch' &&
+        earlier.rematch_source === asked.rematchOf &&
+        !hasGrace(earlier.game_type)
+      ) {
+        throw new ApiError(400, 'bad_request', '"moveGrace" is for Chess and Fischer Random, not this game type.');
+      }
       if (!sameRequest(earlier, asked, player.id)) throw REQUEST_ID_REUSED();
       if (!types.includes(earlier.game_type!)) throw UNSUPPORTED();
       if (earlier.state === 'declined' || earlier.state === 'cancelled') {

@@ -134,8 +134,8 @@ them. Nothing typed and not sent is kept anywhere, so no site rollback loses sav
 
 ### Chess grace setting backend (#190): order and rollback
 
-One additive migration (`20261225120000_chess_move_grace.sql`: a column with a constant
-default, two checks, one index made unique, five triggers) and the function. **The site does
+One additive migration (`20261225120000_chess_move_grace.sql`: two columns with constant
+defaults, two checks, one index made unique, five triggers) and the function. **The site does
 not change**: it offers no setting and holds no move until #191. Contract:
 [decision 0006](decisions/0006-chess-grace-setting.md).
 

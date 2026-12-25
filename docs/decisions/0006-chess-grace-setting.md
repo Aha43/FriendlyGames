@@ -26,19 +26,31 @@ Yatzy, Word duel and one-device games have no such setting.
 - **Game:** `games.move_grace boolean not null default true`, false only for the two chess
   types (a check). It is not in the chess record: no save format changes. The default is
   constant, so adding the column rewrote no existing row; every game from before is on.
-- **One challenge per game:** the index on `challenges (game_id)` is unique. The migration
+- **Settled or not:** `games.move_grace_fixed boolean not null default true` says that the
+  game's choice is settled for good. True for every game from before; a new game is made
+  unsettled and is settled by the one transfer from its challenge, or at once if it is a
+  rematch. The game remembers this itself (added after the review of #197, see 3.2).
+- **One challenge per game at a time:** the index on `challenges (game_id)` is unique. The migration
   checks this first and stops, changing nothing and cleaning nothing up, if two challenges
   name one game.
 
 ## 3. What the database enforces, for every function version
 
 1. **Transfer, once.** When a challenge is first linked to the game it started (`game_id`
-   from null to a game), that game takes the challenge's choice. Every function version makes
-   that same update when the last guest accepts; today's function writes nothing else for it.
-2. **A game's choice is fixed.** It may only become the choice of the one challenge that names
-   the game, and only while the game is unfinished and at revision 0. That challenge's own
-   choice cannot change and there is only one, so no later update of any challenge, and
-   nothing else, changes it: not after a move, not after the end.
+   from null to a game), that game, if unsettled, takes the challenge's choice and becomes
+   settled. Every function version makes that same update when the last guest accepts;
+   today's function writes nothing else for it. A settled game takes nothing: a challenge
+   with the same choice may name it (a rematch's own challenge does); one with the other
+   choice is refused the link.
+2. **A game's choice is fixed.** The only change there can ever be is that transfer: an
+   unsettled game, unfinished and at revision 0, takes the choice of the challenge that names
+   it and is settled in the same step. A settled game's choice never changes and it never
+   becomes unsettled, whatever happens to any challenge afterwards. The first version of this
+   rule tied the game to "the one challenge that names it" alone; the review of #197 showed
+   that plain SQL could take that challenge away from a game not yet moved in and link
+   another with the other choice. So the game now remembers that it is settled, and a
+   challenge's link is protected too: it is never moved to another game, and it is only
+   taken away with the game itself (the tombstone of a deleted game, or the game row gone).
    `keep_finished_games_unchanged` is as it was, with its one existing exception (a finished
    game's `rematch_of` going to null when the game it follows is deleted). No exception was
    added for the setting.
@@ -65,7 +77,8 @@ The server derives the choice from the finished game. A request that names none 
 accepted. One that names the other is `409 rematch_setting_fixed` (with `moveGrace`, the
 inherited value); nothing is created, joined or answered with an existing rematch. Both
 players' requests converge on one pending challenge as before. For a Word duel the field is
-`400 bad_request`.
+`400 bad_request`, on a new request (by the finished game's type) and on a retry alike (by
+the type of the challenge the request led to, which is still there when the game is not).
 
 ## 6. Retries
 

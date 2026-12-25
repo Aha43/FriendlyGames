@@ -1026,8 +1026,9 @@ inherited by a rematch. The contract, with what an earlier function and an earli
   backend answers an explicit `moveGrace` with every chess-family challenge, link preview,
   notice and `game`; other types never carry it. `GET /contract` says `moveGrace: true`.
 - The challenge keeps it as `options.grace = false` (no key for on), the game as
-  `games.move_grace`. The database carries it from the challenge to its game, once, and from a
-  finished game to its rematch, and refuses every later change: for any function version, so
+  `games.move_grace`, settled for good once `games.move_grace_fixed` is true. The database
+  carries it from the challenge to its game, once, and from a finished game to its rematch,
+  and refuses every later change, also when the challenge is later taken away or replaced: for any function version, so
   the setting adds no rollback floor.
 - A rematch request that names the other setting is `409 rematch_setting_fixed`; a reused
   request ID with another setting is `409 request_id_reused`.
@@ -1247,7 +1248,7 @@ Migrations live in `supabase/migrations/`.
 | `players` | id, display name, `credential_hash` (the first browser's; kept for compatibility with the previous function version, not used for authentication); `deleted_at` and, for 24 hours, the deletion proof on the anonymous record of a deleted profile (#137) |
 | `player_credentials` | one SHA-256 credential hash per browser that entered the player's email |
 | `player_contacts` | private email per player |
-| `games` | envelope: type, schema version, status, result, termination, revision, timestamps, `move_grace` (chess types: whether moves wait with Undo before they are sent, #190; fixed once the game has started), `payload` (chess family: `{ initialFen, moves }`; Yatzy: `{ mode, players, log }`; Word duel: `{ schemaVersion, language, log }`, the one place its words are kept), `create_request_id`, `rematch_of` |
+| `games` | envelope: type, schema version, status, result, termination, revision, timestamps, `move_grace` and `move_grace_fixed` (chess types: whether moves wait with Undo before they are sent, #190, and that this is settled for good, which it is once the game has started), `payload` (chess family: `{ initialFen, moves }`; Yatzy: `{ mode, players, log }`; Word duel: `{ schemaVersion, language, log }`, the one place its words are kept), `create_request_id`, `rematch_of` |
 | `game_participants` | game, player, seat (`white`/`black`, `p1`–`p4` at a table, `p1`/`p2` in a duel; unique per game and per player) |
 | `game_invitations` | token hash, seat, invited email, redemption; `recipient_removed_at` when the invited address was removed because its player deleted their profile (#137) |
 | `game_actions` | every accepted move, castle, resignation, throw and score with request ID and resulting revision; for a Word duel the kind (`word`, `guess`, `leave`, `resign`) and a guess's number, never a word |

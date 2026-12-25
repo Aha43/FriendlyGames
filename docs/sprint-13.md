@@ -350,11 +350,13 @@ The backend of the chess grace setting, on the contract in
 issue). One migration and the function; **the site is unchanged**.
 
 - **Stored** as `options.grace = false` on a challenge (no key for on; gone with a tombstone)
-  and `games.move_grace` on a game (constant default true: no existing row rewritten). Not in
-  the chess record.
+  and `games.move_grace` on a game, with `games.move_grace_fixed` saying it is settled for
+  good (constant defaults true: no existing row rewritten). Not in the chess record.
 - **Carried and kept by the database**, for every function version: transferred once when the
-  challenge is linked to its game; fixed from then on (only ever to its one challenge's value,
-  only at revision 0, unfinished); inherited by a rematch challenge and a rematch game. The
+  challenge is linked to its game, which settles the game; a settled game never changes and
+  never becomes unsettled, whatever later happens to the challenge; inherited, settled, by a
+  rematch challenge and a rematch game. A challenge's link is never moved, and only taken
+  away with the game itself. The
   index on `challenges (game_id)` is unique; the migration stops, changing nothing, if two
   challenges name one game. The finished-game guard is untouched, existing `rematch_of`
   exception included.
@@ -380,7 +382,7 @@ issue). One migration and the function; **the site is unchanged**.
 
 ### Evidence
 
-- `tests/backend/chess-grace.test.ts` (25, real stack): validation and views; the link
+- `tests/backend/chess-grace.test.ts` (26, real stack): validation and views; the link
   preview signed out; notices; the game's setting on every read and to a v0.6.0-style client;
   no hold on the server; retry comparison including deleted-game and removed-recipient order;
   rematch inheritance from either player, chains, the refused other value, retries answered
@@ -400,6 +402,14 @@ issue). One migration and the function; **the site is unchanged**.
   v0.6.0 and v0.8.0 journeys pass unchanged with the extra field in what they are sent.
 - Five existing tests that compare today's function with an earlier one to the letter now
   leave `moveGrace` out of that comparison (`tests/backend/grace-kit.ts`), and say so.
+- **Review of #197 at `20d8d93`, two findings, both fixed.** (1) By plain SQL the first
+  challenge could be cancelled and unlinked from a game not yet moved in and another, with
+  the other choice, linked: the transfer then turned the game. The game now remembers that it
+  is settled (`move_grace_fixed`) and the link is protected; regressions unlink, tombstone by
+  hand and delete the first challenge, then try to link another. (2) A retry of a Word duel
+  rematch request naming `moveGrace` was answered `200`; it is now `400 bad_request` by the
+  stored challenge's type, with "deleted" still first and recovery after the finished game's
+  deletion unchanged.
 - **Rollback floor:** none new, on this evidence; provisional until CI on real Supabase has
   run the same tests.
 
