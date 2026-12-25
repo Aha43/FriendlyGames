@@ -126,7 +126,8 @@ test('v0.8.0 beside Word duels: its own games play on, it is sent nothing of a d
   const kept = await api('GET', `/notices${DUEL}`, { credential: arne.identity.credential, expect: 200 });
   expect(kept.notices.map((n: { type: string }) => n.type).sort()).toEqual(['chess960', 'wordduel']);
   // Someone met in duels can be played with, like anyone else.
-  await startGame(page);
+  // The released site knows no Undo choice (#191): there is none to turn off.
+  await startGame(page, { undo: 'as offered' });
   await expect(page.getByRole('group', { name: 'Play with' }).getByRole('radio', { name: ingrid.name, exact: true })).toBeVisible();
   await expect(page.locator('main')).not.toContainText(LEAK);
 
