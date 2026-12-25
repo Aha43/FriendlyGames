@@ -234,7 +234,7 @@ export async function finishedWith(page: Page, title: string) {
 }
 
 /** Start a game opens in place of the lists (#157). Opens it, loaded, unless it is already open. */
-export async function startGame(page: Page) {
+export async function startGame(page: Page, { undo = 'off' }: { undo?: 'off' | 'as offered' } = {}) {
   const heading = page.getByRole('heading', { name: 'Start a game' });
   if (!(await heading.isVisible())) {
     await ensureLists(page);
@@ -242,6 +242,19 @@ export async function startGame(page: Page) {
   }
   await expect(heading).toBeVisible();
   await expect(page.getByText('Looking for people you can play with…')).toHaveCount(0);
+  // Undo before sending (#191) is on unless turned off, and holds every chess move for five
+  // seconds. The journeys written before it are about other things and play with moves sent
+  // at once, as they always did: they turn it off here. e2e/undo-before-sending.spec.ts plays
+  // with it as offered. The form asks the backend what it offers when it opens; the choice
+  // appears once that is answered.
+  // Only where the form itself is shown with a chess game chosen: a start that is still
+  // unanswered is read back instead, and Yatzy and Word duel have no such choice.
+  const chess = page.getByRole('radio', { name: 'Chess', exact: true });
+  if (undo === 'off' && (await chess.count()) > 0 && (await chess.isChecked())) {
+    const choice = page.getByRole('checkbox', { name: 'Undo before sending' });
+    await expect(choice).toBeVisible();
+    await choice.uncheck();
+  }
 }
 
 /** Invite a friend, the same way. */

@@ -119,7 +119,8 @@ test('by keyboard at 320px: Fischer Random with a connected friend, described be
   await expect(page.getByRole('button', { name: 'Send challenge' })).toBeDisabled();
   await picker.getByRole('radio', { name: LONG, exact: true }).focus();
   await page.keyboard.press('Space');
-  await expect(page.getByText(`You play White and ${LONG} plays Black. The game starts when ${LONG} accepts your challenge.`)).toBeVisible();
+  // This journey keeps the form as it opens: Undo before sending is on, and the summary says so (#191).
+  await expect(page.getByText(`You play White and ${LONG} plays Black. Moves wait 5 seconds before they are sent, with Undo. The game starts when ${LONG} accepts your challenge.`)).toBeVisible();
   await fits(page);
   await page.keyboard.press('Enter');
 
