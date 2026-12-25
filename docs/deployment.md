@@ -132,6 +132,45 @@ Site only: no migration, no function change, no stored value. The backend it nee
 none; statements already written stay in the database and reappear with a site that shows
 them. Nothing typed and not sent is kept anywhere, so no site rollback loses saved text.
 
+### Chess grace setting backend (#190): order and rollback
+
+One additive migration (`20261225120000_chess_move_grace.sql`: two columns with constant
+defaults, two checks, one index made unique, five triggers) and the function. **The site does
+not change**: it offers no setting and holds no move until #191. Contract:
+[decision 0006](decisions/0006-chess-grace-setting.md).
+
+1. Merge the #190 PR. The site rebuilds and behaves as before.
+2. Run `make deploy-backend` from `main`: back up as usual (note the files' names and sizes
+   for the record), apply the migration, then deploy the function.
+   - The migration's first statement checks that no game is named by two challenges. If one
+     is, it **stops there and changes nothing**; nothing is cleaned up automatically. Report
+     it instead of repairing by hand.
+   - No existing row is rewritten. Every existing game and challenge is "on".
+   - Between the two steps the live function runs on the new schema, which is rehearsed with
+     `a5faad9` (whose challenge code the live `687a0c8` shares) and changes nothing for it.
+3. Verify: `/health` reports the new commit; `GET /contract` shows `moveGrace: true` with
+   level 3, `statements: true` and `legacyStarts` still `refused`; an existing chess game
+   opens and a move in it is made as before; Voice at the table still works. The site shows
+   no setting yet.
+4. Only then may #191's screen be merged.
+
+**Rollback.** The function can go back to `687a0c8` or `a5faad9` at any time with the
+migration left in place. Those functions do not know the setting and need not: the database
+gives a game its challenge's setting and a rematch its finished game's, and keeps both fixed,
+whatever function runs. **The setting adds no rollback floor**; the floor stays `a5faad9`,
+from Word duel. Rehearsed with `a5faad9`, then rolled forward. The migration is not reversed
+once an "off" game exists: its setting would be lost.
+
+**Limits to know.**
+
+- The setting is told, not enforced: the server processes a move the moment it is sent. A
+  site from before the setting, or a tab not reloaded, sends at once and shows no setting.
+- A rolled-back function that is sent "off" for a new start (only a tab that learned the
+  setting before the rollback would send it) makes the challenge "on" and does not say so.
+  The database cannot see a field the function drops. This is why #191 must treat an answer
+  without `moveGrace` as unconfirmed.
+- While the function is rolled back, no site holds a move at all.
+
 ### Statements backend (#188): order and rollback
 
 One additive migration (`20261224120000_game_statements.sql`: a new table and two triggers; no

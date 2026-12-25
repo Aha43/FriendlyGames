@@ -18,6 +18,7 @@ import { handleRequest } from '../../../supabase/functions/game-api/api';
 import { replay, viewFor } from '../../../supabase/functions/_shared/wordduel/rules';
 import { RELEASES, releaseFunction } from '../../previous-release';
 import { db, uniqueSuffix } from '../client';
+import { withoutGrace } from '../grace-kit';
 
 const sql = db();
 afterAll(() => sql.end());
@@ -197,15 +198,16 @@ describe('the Word duel migration', () => {
         // What it does hold is read by today's site as before.
         expect((await api('GET', `/games?${SITE_NOW}`, { credential: arne.credential })).body.games).toHaveLength(4);
         // Today's function, before its own migration: for a site that asks for no duel it answers
-        // what the v0.8.0 function answers, to the letter.
-        expect(await reads(now)).toEqual(readsBefore);
+        // what the v0.8.0 function answers, to the letter (but for the chess grace setting it has
+        // named since #190, which is left out of the comparison).
+        expect(withoutGrace(await reads(now))).toEqual(readsBefore);
 
         // ---- The migration rewrites none of them, and every client reads what it read ----
         const before = await snapshot(tx);
         await tx.unsafe(migration);
         expect(await snapshot(tx)).toEqual(before);
         expect(await reads(api)).toEqual(readsBefore);
-        expect(await reads(now)).toEqual(readsBefore);
+        expect(withoutGrace(await reads(now))).toEqual(readsBefore);
         // And the old types still play on the widened checks.
         await act(harald, runningId, { type: 'move', from: 'd7', to: 'd5' });
         await act(arne, tableId, { type: 'throw', keep: [] });

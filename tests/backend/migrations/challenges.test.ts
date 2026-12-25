@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { handleRequest } from '../../../supabase/functions/game-api/api';
 import { PREVIOUS_VERSION, previousFunction } from '../../previous-release';
 import { db, uniqueSuffix } from '../client';
+import { withoutGrace } from '../grace-kit';
 
 const sql = db();
 afterAll(() => sql.end());
@@ -40,6 +41,18 @@ const LATER = `
     for each row execute function public.refuse_deleted_player_id();
   create trigger refuse_deleted_creator before insert on public.challenges
     for each row execute function public.refuse_deleted_creator();
+  -- And what the chess grace migration (#190) adds to them.
+  alter table public.challenges add constraint challenge_grace_off_for_chess_only
+    check (options is null or not (options ? 'grace') or (options -> 'grace' = 'false'::jsonb and game_type in ('chess', 'chess960')));
+  drop index public.challenges_game;
+  create unique index challenges_one_per_game on public.challenges (game_id) where game_id is not null;
+  create trigger keep_challenge_grace before update on public.challenges
+    for each row execute function public.keep_challenge_grace();
+  create trigger inherit_challenge_grace before insert on public.challenges
+    for each row execute function public.inherit_challenge_grace();
+  create trigger transfer_challenge_grace after update on public.challenges
+    for each row when (old.game_id is null and new.game_id is not null)
+    execute function public.transfer_challenge_grace();
 `;
 
 type Handler = typeof handleRequest;
@@ -128,14 +141,15 @@ describe('the challenge migration', () => {
         expect(await tx`select key, value from api_settings`).toEqual([{ key: 'legacy_starts', value: 'allowed' }]);
         expect((await tx`select (select count(*) from challenges)::int as c, (select count(*) from challenge_seats)::int as s,
                                 (select count(*) from challenge_links)::int as l, (select count(*) from player_notices)::int as n`)[0]).toEqual({ c: 0, s: 0, l: 0, n: 0 });
-        expect((await now('GET', '/contract')).body).toEqual({ contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, wordDuel: true, statements: true, legacyStarts: 'allowed' } });
+        expect((await now('GET', '/contract')).body).toEqual({ contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, wordDuel: true, statements: true, moveGrace: true, legacyStarts: 'allowed' } });
 
         // Old site on the new backend: every answer about the existing records is what it was.
         // (Everything here happens at one instant. Games that last changed at the same instant had
         // no defined order before #176 and are ordered by ID since: the same games, each exactly
         // as answered, in any order.)
         const anyOrder = (answer: typeof gamesBefore) => ({ ...answer, body: { ...answer.body, games: [...answer.body.games].sort((a: { id: string }, b: { id: string }) => a.id.localeCompare(b.id)) } });
-        expect(anyOrder(await now('GET', `/games?${OLD}`, { credential: arne.credential }))).toEqual(anyOrder(gamesBefore));
+        // (Today's function also names the chess grace setting, #190: compared without it.)
+        expect(anyOrder(withoutGrace(await now('GET', `/games?${OLD}`, { credential: arne.credential })))).toEqual(anyOrder(gamesBefore));
         expect(await now('GET', `/history?${OLD}`, { credential: arne.credential })).toEqual(historyBefore);
         expect(await now('GET', '/opponents?friends=1', { credential: arne.credential })).toEqual(opponentsBefore);
         // A rollback: the previous function on the migrated schema answers the same too.
