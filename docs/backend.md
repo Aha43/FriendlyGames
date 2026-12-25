@@ -389,6 +389,7 @@ before the limit is counted.
 | The same request ID for another type, target, mode or roster | `409 request_id_reused`; nothing changes |
 | A link already answered by someone else | `409 invitation_used`; a preview of it is `404`, as for an unknown link |
 | A rematch requested or accepted when that game's rematch already exists | `409 rematch_exists` with the game; a pending challenge for it ends as cancelled |
+| A rematch requested with the other Undo setting than the finished game's (#190) | `409 rematch_setting_fixed` with `moveGrace`, the inherited value; nothing made or joined, and checked before an existing rematch is answered |
 | Not a participant, or an unknown ID | `404 challenge_not_found` |
 
 ### After the game is deleted
@@ -1014,6 +1015,25 @@ with the write decision table, the lock order, the text rules and their examples
 
 The site shows them as "Voice at the table" from #189 on, only while the contract says so.
 
+## Chess grace setting (#190)
+
+Whether a shared Chess or Fischer Random game offers five seconds of Undo before a move is
+sent. Chosen with the challenge (default on), shown before it is accepted, fixed from then on,
+inherited by a rematch. The contract, with what an earlier function and an earlier site do, is
+[decision 0006](decisions/0006-chess-grace-setting.md). In short:
+
+- `POST /challenges` for a chess type takes an optional boolean `moveGrace`. A supporting
+  backend answers an explicit `moveGrace` with every chess-family challenge, link preview,
+  notice and `game`; other types never carry it. `GET /contract` says `moveGrace: true`.
+- The challenge keeps it as `options.grace = false` (no key for on), the game as
+  `games.move_grace`. The database carries it from the challenge to its game, once, and from a
+  finished game to its rematch, and refuses every later change: for any function version, so
+  the setting adds no rollback floor.
+- A rematch request that names the other setting is `409 rematch_setting_fixed`; a reused
+  request ID with another setting is `409 request_id_reused`.
+- **The server never waits.** A move sent is a move made. The hold is the site's (#191), and
+  only where the game read says `moveGrace: true`; a missing field means unconfirmed.
+
 ## API
 
 Base URL: `<project>/functions/v1/game-api`. Requests and responses are JSON. All
@@ -1082,17 +1102,17 @@ Challenge routes (#133; all need `contract=2`, see "Challenges"):
 
 | Method and path | Body | Success |
 |---|---|---|
-| `GET /contract` | | `200 { contract: { level, challenges, yatzyResignation, profileDeletion, logout, wordDuel, legacyStarts } }` (no credential) |
+| `GET /contract` | | `200 { contract: { level, challenges, yatzyResignation, profileDeletion, logout, wordDuel, statements, moveGrace, legacyStarts } }` (no credential) |
 | `POST /logout` | | `200 { loggedOut: true }`: ends the credential the request was sent with (#174); a repeat is `401` |
-| `POST /challenges` | `{ requestId, type?, friendPlayerId \| friendEmail \| friendPlayerIds + mode \| rematchOf }`; with `type: "wordduel"` also `language` | `201 { challenge, link: { token } \| null, duplicate: false }`; a retry `200 { …, duplicate: true }` |
+| `POST /challenges` | `{ requestId, type?, friendPlayerId \| friendEmail \| friendPlayerIds + mode \| rematchOf }`; with `type: "wordduel"` also `language`; for a chess type optionally `moveGrace` (#190; with `rematchOf` only the inherited value, else `409 rematch_setting_fixed`) | `201 { challenge, link: { token } \| null, duplicate: false }`; a retry `200 { …, duplicate: true }` |
 | `GET /challenges` | | `200 { incoming, outgoing, limit }`: pending challenges awaiting the caller, and ones they host or have accepted |
 | `GET /challenges/:id` | | `200 { challenge }` (participants only) |
 | `POST /challenges/:id/accept` | | `200 { challenge, game \| null }` |
 | `POST /challenges/:id/decline` | `{ preset? \| text? }` | `200 { challenge }` |
 | `POST /challenges/:id/cancel` | | `200 { challenge }` (host) |
-| `POST /challenges/link/preview` | `{ token }` | `200 { challenge: { host: { displayName }, type, state } }` (credential optional) |
+| `POST /challenges/link/preview` | `{ token }` | `200 { challenge: { host: { displayName }, type, state } }` (credential optional); `moveGrace` for a chess type (#190) |
 | `POST /challenges/link/accept`, `.../decline` | `{ token, preset? \| text? }` | as accept and decline |
-| `GET /notices` | | `200 { notices: [{ id, kind, createdAt, challengeId, type, mode, actor, reason }] }`, for the game types the client declared (#176); `language` on a notice about a Word duel |
+| `GET /notices` | | `200 { notices: [{ id, kind, createdAt, challengeId, type, mode, actor, reason }] }`, for the game types the client declared (#176); `language` on a notice about a Word duel; `moveGrace` on one about a chess type (#190) |
 | `POST /notices/:id/acknowledge` | | `200 { acknowledged: true }` |
 | `POST /games/:id/cancel` | | `200 { cancelled: true, gameId }` (creator of a waiting chess-family game) |
 | `POST /challenges/:id/link` (#137) | | `200 { challenge, link: { token } }` (host of a pending challenge by link that nobody has taken) |
@@ -1108,7 +1128,7 @@ Errors are `{ "error": { "code", "message", … } }`:
 | 401 | `unauthenticated` (missing or unknown credential) |
 | 403 | `not_creator`, `not_host` |
 | 404 | `not_found`, `player_not_found`, `game_not_found`, `invitation_not_found`, `friend_invitation_unavailable`, `friend_invitation_not_found`, `challenge_not_found`, `notice_not_found` |
-| 409 | `stale_revision` (includes `game`), `not_your_turn`, `not_started`, `not_finished`, `deletion_changed` (includes `deletion`), `game_finished`, `invitation_used`, `already_participant`, `request_id_reused`, `friend_invitation_limit` (includes `limit`), `friend_invitation_accepted`, `own_friend_invitation`, `challenge_closed`, `challenge_started`, `challenge_limit`, `host_cancels`, `own_challenge`, `rematch_exists`, `already_joined` (all #133), `impact_changed` (includes `deletion`), `invitation_recipient_removed` (includes the creator's `game` or `challenge`, or `gameId`), `no_link` (all #137) |
+| 409 | `stale_revision` (includes `game`), `not_your_turn`, `not_started`, `not_finished`, `deletion_changed` (includes `deletion`), `game_finished`, `invitation_used`, `already_participant`, `request_id_reused`, `friend_invitation_limit` (includes `limit`), `friend_invitation_accepted`, `own_friend_invitation`, `challenge_closed`, `challenge_started`, `challenge_limit`, `host_cancels`, `own_challenge`, `rematch_exists`, `already_joined` (all #133), `rematch_setting_fixed` (includes `moveGrace`, #190), `impact_changed` (includes `deletion`), `invitation_recipient_removed` (includes the creator's `game` or `challenge`, or `gameId`), `no_link` (all #137) |
 | 410 | `game_deleted` (a creation retry for a game that has been deleted, #93), `friend_invitation_expired` (a creation retry for a friend link that has expired, #110), `challenge_closed` (a creation retry for a challenge that was declined or cancelled, #133) |
 | 413 | `too_large` |
 | 500 | `internal` (a failure the API did not expect; includes `errorId`, eight hex digits that match the function's log line for it, #120; nothing else about the error) |
@@ -1227,14 +1247,14 @@ Migrations live in `supabase/migrations/`.
 | `players` | id, display name, `credential_hash` (the first browser's; kept for compatibility with the previous function version, not used for authentication); `deleted_at` and, for 24 hours, the deletion proof on the anonymous record of a deleted profile (#137) |
 | `player_credentials` | one SHA-256 credential hash per browser that entered the player's email |
 | `player_contacts` | private email per player |
-| `games` | envelope: type, schema version, status, result, termination, revision, timestamps, `payload` (chess family: `{ initialFen, moves }`; Yatzy: `{ mode, players, log }`; Word duel: `{ schemaVersion, language, log }`, the one place its words are kept), `create_request_id`, `rematch_of` |
+| `games` | envelope: type, schema version, status, result, termination, revision, timestamps, `move_grace` (chess types: whether moves wait with Undo before they are sent, #190; fixed once the game has started), `payload` (chess family: `{ initialFen, moves }`; Yatzy: `{ mode, players, log }`; Word duel: `{ schemaVersion, language, log }`, the one place its words are kept), `create_request_id`, `rematch_of` |
 | `game_participants` | game, player, seat (`white`/`black`, `p1`–`p4` at a table, `p1`/`p2` in a duel; unique per game and per player) |
 | `game_invitations` | token hash, seat, invited email, redemption; `recipient_removed_at` when the invited address was removed because its player deleted their profile (#137) |
 | `game_actions` | every accepted move, castle, resignation, throw and score with request ID and resulting revision; for a Word duel the kind (`word`, `guess`, `leave`, `resign`) and a guess's number, never a word |
 | `deleted_game_requests` | creator and creation request ID of each deleted game, with the deletion time (#93); nothing else about the game |
 | `friend_invitations` | a friend link: creator, creation request ID, token hash, created and expiry times, who accepted and when (#110); no recipient |
 | `player_connections` | a lasting connection between two players, one row per pair (#110) |
-| `challenges` | a challenge: creator and request ID, type, options, the rematch source as asked, state, the game once started, or the record that its game was deleted (#133) |
+| `challenges` | a challenge: creator and request ID, type, options (for a chess type also `grace: false` when Undo before sending is off, #190), the rematch source as asked, state, the game once started, or the record that its game was deleted (#133) |
 | `challenge_request_aliases` | the request ID of a player whose rematch request joined the other player's challenge |
 | `challenge_seats` | its seats in turn order: the seat in the game to be, the player (none for an open link seat), when they accepted |
 | `challenge_links` | the link of a challenge by email: token hash, the invited email (host only), who took it; `recipient_removed_at` as above |

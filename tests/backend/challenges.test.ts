@@ -15,7 +15,7 @@ const notices = async (p: TestPlayer) => (await get(p, `/notices${C}`)).body.not
 
 describe('the contract a client declares', () => {
   it('says what this backend offers, to anyone', async () => {
-    expect(await get(undefined, '/contract')).toEqual({ status: 200, body: { contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, wordDuel: true, statements: true, legacyStarts: 'allowed' } } });
+    expect(await get(undefined, '/contract')).toEqual({ status: 200, body: { contract: { level: 3, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, wordDuel: true, statements: true, moveGrace: true, legacyStarts: 'allowed' } } });
   });
 
   it('keeps every challenge route from a client that has not declared level 2, with the reload message', async () => {
@@ -54,6 +54,7 @@ describe('a chess challenge to someone you may play with', () => {
         id,
         type: 'chess960',
         mode: null,
+        moveGrace: true,
         state: 'pending',
         revision: 0,
         createdAt: expect.any(String),
@@ -389,10 +390,10 @@ describe('a chess challenge by email: a link the host sends', () => {
     expect(stored.bytes).toBe(32);
     expect(String(stored.hash)).not.toContain(token);
 
-    const open = { status: 200, body: { challenge: { host: { displayName: host.name }, type: 'chess960', state: 'open' } } };
+    const open = { status: 200, body: { challenge: { host: { displayName: host.name }, type: 'chess960', moveGrace: true, state: 'open' } } };
     expect(await post(undefined, `/challenges/link/preview${C}`, { token })).toEqual(open);
     expect(await post(friend, `/challenges/link/preview${C}`, { token })).toEqual(open);
-    expect((await post(host, `/challenges/link/preview${C}`, { token })).body.challenge).toEqual({ host: { displayName: host.name }, type: 'chess960', state: 'own', challengeId: id });
+    expect((await post(host, `/challenges/link/preview${C}`, { token })).body.challenge).toEqual({ host: { displayName: host.name }, type: 'chess960', moveGrace: true, state: 'own', challengeId: id });
     // The preview answers nobody anything about the address, and nothing is taken by looking.
     expect(JSON.stringify((await post(friend, `/challenges/link/preview${C}`, { token })).body)).not.toContain('@');
     expect((await get(host, `/challenges/${id}${C}`)).body.challenge.seats[1].player).toBeNull();

@@ -343,6 +343,66 @@ Known limits, recorded rather than hidden:
   asked for before the backend's contract had answered; the area asks once itself to keep
   that short.
 
+## As built in #190
+
+The backend of the chess grace setting, on the contract in
+[decision 0006](decisions/0006-chess-grace-setting.md) (proposed, revised and approved on the
+issue). One migration and the function; **the site is unchanged**.
+
+- **Stored** as `options.grace = false` on a challenge (no key for on; gone with a tombstone)
+  and `games.move_grace` on a game (constant default true: no existing row rewritten). Not in
+  the chess record.
+- **Carried and kept by the database**, for every function version: transferred once when the
+  challenge is linked to its game; fixed from then on (only ever to its one challenge's value,
+  only at revision 0, unfinished); inherited by a rematch challenge and a rematch game. The
+  index on `challenges (game_id)` is unique; the migration stops, changing nothing, if two
+  challenges name one game. The finished-game guard is untouched, existing `rematch_of`
+  exception included.
+- **API:** optional boolean `moveGrace` on `POST /challenges` for chess types; explicit
+  `moveGrace` on every chess-family challenge view, link preview, notice and game read;
+  `moveGrace: true` in `/contract`. A rematch inherits; naming the other value is
+  `409 rematch_setting_fixed`. Retries compare the stored choice; another choice under a used
+  ID is `409 request_id_reused`; deleted-game and removed-recipient answers keep their order.
+- **No server timing.** Nothing waits, expires or queues.
+
+### What #191 must do with it
+
+- **A missing `moveGrace` means unconfirmed, not on.** An earlier function's rematch of an off
+  game is correctly off though its answer says nothing; its new start asked off is stored on
+  though its answer says nothing either.
+- No `moveGrace: true` in `/contract`: no chooser, no field sent, no hold.
+- Hold a move only when the game read itself says `moveGrace: true`. A chess game read without
+  the field is played with immediate sending, and neither setting is claimed for it.
+- Asked for off and not echoed `false`: the challenge exists. Keep it visible, say the
+  setting could not be confirmed and that the game may offer Undo before sending, offer to
+  cancel. Never silently create another.
+- Include the choice in the pending-intent comparison; a rematch request names no setting.
+
+### Evidence
+
+- `tests/backend/chess-grace.test.ts` (25, real stack): validation and views; the link
+  preview signed out; notices; the game's setting on every read and to a v0.6.0-style client;
+  no hold on the server; retry comparison including deleted-game and removed-recipient order;
+  rematch inheritance from either player, chains, the refused other value, retries answered
+  from the stored choice before and after the finished game is deleted, the direct "Play
+  again", both players at once; and by direct SQL: challenge and game immutability, one-time
+  transfer (fresh, after a move, finished), a second challenge refused, tombstoning, the
+  finished-game guard's `rematch_of` exception with nothing else changed, profile deletion.
+- `tests/backend/migrations/chess-move-grace.test.ts`: records made through `a5faad9` on the
+  schema as it was; a doubly linked game stops the migration with nothing changed; applied, no
+  existing row changed or moved (new column left out of the comparison); then `a5faad9` on the
+  new schema accepts an off challenge, rematches an off game both ways, ignores the field on a
+  rematch, plays, ends, deletes a game and a profile; the one loss (off sent to it for a new
+  start) is shown; rolled forward, every challenge agrees with its game and every rematch with
+  the game it follows.
+- `e2e-legacy/v0.9.0/chess-grace.spec.ts`: the released v0.9.0 site reads and plays an off
+  game, sends its move at once, accepts an off challenge unseen, and its rematch is off. The
+  v0.6.0 and v0.8.0 journeys pass unchanged with the extra field in what they are sent.
+- Five existing tests that compare today's function with an earlier one to the letter now
+  leave `moveGrace` out of that comparison (`tests/backend/grace-kit.ts`), and say so.
+- **Rollback floor:** none new, on this evidence; provisional until CI on real Supabase has
+  run the same tests.
+
 ## Release gates and exclusions
 
 #192 collects actual owner observations: statements across two browsers and a

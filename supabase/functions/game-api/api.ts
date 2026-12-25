@@ -80,6 +80,12 @@ export interface GameView {
   /** Whether this player may delete the game now (#93): any participant, once it is finished. */
   canDelete: boolean;
   /**
+   * Chess and Fischer Random only (#190): whether the site holds a move for five seconds, with
+   * Undo, before sending it. Fixed when the game's challenge was made; true for every game from
+   * before the setting existed. The server itself never waits: this is told, not enforced.
+   */
+  moveGrace?: boolean;
+  /**
    * Contract level 2 only (#133): whether this player may cancel the game now. Only its creator,
    * and only a chess-family game still waiting for someone to join.
    */
@@ -284,7 +290,7 @@ async function route(request: Request, raw: Sql, config: ApiConfig, lastAttempt:
       // What this backend offers and whether the owner has cut over (#133). No sign-in: the site
       // reads it to choose how it starts games.
       return json(200, {
-        contract: { level: CONTRACT_LEVEL, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, wordDuel: true, statements: true, legacyStarts: await legacyStarts(sql) },
+        contract: { level: CONTRACT_LEVEL, challenges: true, yatzyResignation: true, profileDeletion: true, logout: true, wordDuel: true, statements: true, moveGrace: true, legacyStarts: await legacyStarts(sql) },
       });
     }
     if (route === 'POST /challenges/link/preview') {
@@ -642,6 +648,7 @@ interface GameRow {
   your_seat: Seat;
   participants: { seat: Seat; id: string; displayName: string; deleted: boolean }[];
   rematch_id: string | null;
+  move_grace: boolean;
 }
 
 const seatsValid = (row: GameRow, adapter: GameTypeAdapter) =>
@@ -696,6 +703,7 @@ function toView(row: GameRow, adapter: GameTypeAdapter): GameView {
     // Any participant may delete a finished game (#93). Sent only by a backend that can, which
     // is how a client knows to offer it.
     canDelete: row.status === 'finished',
+    ...(adapter.family === 'chess' ? { moveGrace: row.move_grace } : {}),
   };
 }
 
@@ -708,7 +716,7 @@ async function loadRows(
 ): Promise<GameRow[]> {
   return await sql<GameRow[]>`
     select g.id, g.game_type, g.schema_version, g.status, g.result, g.termination, g.revision, g.payload,
-           g.created_at, g.updated_at, g.created_by, me.seat as your_seat,
+           g.created_at, g.updated_at, g.created_by, g.move_grace, me.seat as your_seat,
            (select json_agg(json_build_object('seat', p.seat, 'id', p.player_id, 'displayName', pl.display_name,
                                               'deleted', pl.deleted_at is not null))
               from game_participants p join players pl on pl.id = p.player_id

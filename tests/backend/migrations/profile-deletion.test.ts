@@ -9,6 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { handleRequest } from '../../../supabase/functions/game-api/api';
 import { PREVIOUS_VERSION, previousFunction } from '../../previous-release';
 import { db, uniqueSuffix } from '../client';
+import { withoutGrace } from '../grace-kit';
 
 const sql = db();
 afterAll(() => sql.end());
@@ -148,7 +149,8 @@ describe('the profile-deletion migration', () => {
         await tx.unsafe(migration);
         expect(await snapshot(tx)).toEqual(before.rows);
         expect((await tx`select count(*)::int as n from players where deleted_at is not null or deletion_proof is not null`)[0].n).toBe(0);
-        expect(await seen(now)).toEqual(before.answers);
+        // (Today's function also names the chess grace setting, #190: compared without it.)
+        expect(withoutGrace(await seen(now))).toEqual(before.answers);
         expect(await seen(then)).toEqual(before.answers);
         // The previous function still creates players, games and invitations on the migrated schema.
         const later = await enter('Sigrid');

@@ -46,7 +46,8 @@ interface ChallengeRow {
   created_by: string;
   create_request_id: string;
   game_type: string | null;
-  options: { via: Via; mode?: string; language?: string } | null;
+  /** `grace: false` is a chess-family challenge without Undo before sending (#190); no key means with. */
+  options: { via: Via; mode?: string; language?: string; grace?: false } | null;
   rematch_of: string | null;
   rematch_source: string | null;
   state: State;
@@ -71,6 +72,11 @@ export interface ChallengeView {
   mode: string | null;
   /** Word duel only (#176): the language both words and all guesses are in, "en" or "no". */
   language?: string;
+  /**
+   * Chess and Fischer Random only (#190): whether moves in the game wait five seconds, with
+   * Undo, before they are sent. Fixed when the challenge is made; always present for these types.
+   */
+  moveGrace?: boolean;
   state: State;
   revision: number;
   createdAt: string;
@@ -119,6 +125,11 @@ export async function readChallenge(tx: Sql | TransactionSql, id: string, lock: 
   return row ?? null;
 }
 
+/** Whether this is a chess-family type: the only games with the grace setting (#190). */
+const hasGrace = (type: string | null) => type === 'chess' || type === 'chess960';
+/** The grace setting as shown for a challenge: a boolean for chess-family, nothing for other types. */
+const graceShown = (type: string | null, options: { grace?: unknown } | null) => (hasGrace(type) ? { moveGrace: options?.grace !== false } : {});
+
 const seatOf = (row: ChallengeRow, playerId: string) => (row.seats ?? []).find((s) => s.playerId === playerId) ?? null;
 
 const shownPlayer = (s: SeatRow): Player => ({ id: s.playerId!, displayName: s.displayName!, ...(s.deleted ? { deleted: true as const } : {}) });
@@ -134,6 +145,7 @@ export function toView(row: ChallengeRow, viewerId: string): ChallengeView {
     type: row.game_type!,
     mode: row.options?.mode ?? null,
     ...(row.options?.language ? { language: row.options.language } : {}),
+    ...graceShown(row.game_type, row.options),
     state: row.state,
     revision: row.revision,
     createdAt: row.created_at.toISOString(),
@@ -175,6 +187,8 @@ interface Target {
   mode: string | null;
   /** Word duel: the language chosen; otherwise null. Fixed when the challenge is made. */
   language: string | null;
+  /** Chess family: whether moves wait, with Undo, before they are sent (#190). True for every other type. */
+  grace: boolean;
   /** Guests in turn order (player targets and tables). */
   guests: string[];
   email: string | null;
@@ -193,13 +207,15 @@ function playerId(value: unknown, field: string): string {
 }
 
 /** What is being asked for, from the request alone (a rematch's type and roster come from its game). */
-function targetOf(body: Record<string, unknown>, types: string[]): Target | { via: 'rematch'; rematchOf: string } {
+type RematchAsked = { via: 'rematch'; rematchOf: string; /** Only if the request named it: a rematch inherits. */ grace?: boolean };
+function targetOf(body: Record<string, unknown>, types: string[]): Target | RematchAsked {
+  if (body.moveGrace !== undefined && typeof body.moveGrace !== 'boolean') throw new ApiError(400, 'bad_request', '"moveGrace" must be true or false.');
   if (body.rematchOf !== undefined) {
     if (body.friendEmail !== undefined || body.friendPlayerId !== undefined || body.friendPlayerIds !== undefined || body.mode !== undefined || body.language !== undefined) {
       throw new ApiError(400, 'bad_request', 'A rematch takes "rematchOf" alone.');
     }
     if (typeof body.rematchOf !== 'string' || !UUID.test(body.rematchOf)) throw new ApiError(404, 'game_not_found', 'Game not found.');
-    return { via: 'rematch', rematchOf: body.rematchOf.toLowerCase() };
+    return { via: 'rematch', rematchOf: body.rematchOf.toLowerCase(), ...(typeof body.moveGrace === 'boolean' ? { grace: body.moveGrace } : {}) };
   }
   const type = body.type ?? 'chess';
   const adapter = typeof type === 'string' && types.includes(type) ? creatableAdapter(type) : null;
@@ -209,6 +225,10 @@ function targetOf(body: Record<string, unknown>, types: string[]): Target | { vi
   if (adapter.family === 'duel' && !duel) throw new ApiError(400, 'bad_request', '"language" must be "en" or "no".');
   if (adapter.family !== 'duel' && body.language !== undefined) throw new ApiError(400, 'bad_request', '"language" is for Word duel, not this game type.');
   const language = duel?.language ?? null;
+  // The grace setting is chess's own: named for another type it is refused, whatever it says.
+  if (adapter.family !== 'chess' && body.moveGrace !== undefined) throw new ApiError(400, 'bad_request', '"moveGrace" is for Chess and Fischer Random, not this game type.');
+  // Left out, it is on.
+  const grace = body.moveGrace !== false;
   if (adapter.family === 'table') {
     if (body.friendEmail !== undefined || body.friendPlayerId !== undefined) {
       throw new ApiError(400, 'bad_request', 'A table takes "friendPlayerIds", not "friendEmail" or "friendPlayerId".');
@@ -221,7 +241,7 @@ function targetOf(body: Record<string, unknown>, types: string[]): Target | { vi
     if (new Set(guests).size !== guests.length) throw new ApiError(400, 'bad_request', '"friendPlayerIds" must name each player once.');
     const options = yatzyOptions(body.mode, guests.length + 1);
     if (!options) throw new ApiError(400, 'bad_request', '"mode" must be "forced" or "free".');
-    return { via: 'table', adapter, mode: options.mode, language, guests, email: null, rematchOf: null };
+    return { via: 'table', adapter, mode: options.mode, language, grace, guests, email: null, rematchOf: null };
   }
   if (body.friendPlayerIds !== undefined || body.mode !== undefined) {
     throw new ApiError(400, 'bad_request', '"friendPlayerIds" and "mode" are for tables, not this game type.');
@@ -230,9 +250,9 @@ function targetOf(body: Record<string, unknown>, types: string[]): Target | { vi
     throw new ApiError(400, 'bad_request', 'Give either "friendEmail" or "friendPlayerId", not both.');
   }
   if (body.friendPlayerId !== undefined) {
-    return { via: 'player', adapter, mode: null, language, guests: [playerId(body.friendPlayerId, 'friendPlayerId')], email: null, rematchOf: null };
+    return { via: 'player', adapter, mode: null, language, grace, guests: [playerId(body.friendPlayerId, 'friendPlayerId')], email: null, rematchOf: null };
   }
-  return { via: 'email', adapter, mode: null, language, guests: [], email: requireEmail(body, 'friendEmail'), rematchOf: null };
+  return { via: 'email', adapter, mode: null, language, grace, guests: [], email: requireEmail(body, 'friendEmail'), rematchOf: null };
 }
 
 /**
@@ -240,14 +260,24 @@ function targetOf(body: Record<string, unknown>, types: string[]): Target | { vi
  * the game it was asked of, as recorded when asked: that stays when the game is deleted, so
  * another game under the same request ID is still a different request. For any other challenge
  * the request is the creator's own, with its type, mode or language, and people.
+ *
+ * The grace setting (#190) is part of what was asked. For a new start, left out and `true` are
+ * the same request and `false` is another. A rematch inherits, so one that names no setting
+ * matches whatever the challenge holds; one that names a setting must name the challenge's own.
+ * The challenge's stored choice decides, which is still there when the finished game is not.
  */
-function sameRequest(earlier: ChallengeRow, asked: Target | { via: 'rematch'; rematchOf: string }, playerId: string): boolean {
+function sameRequest(earlier: ChallengeRow, asked: Target | RematchAsked, playerId: string): boolean {
   if (earlier.options?.via !== asked.via) return false;
-  if (asked.via === 'rematch') return earlier.rematch_source === asked.rematchOf;
+  const stored = earlier.options?.grace !== false;
+  if (asked.via === 'rematch') {
+    const rematch = asked as RematchAsked;
+    return earlier.rematch_source === rematch.rematchOf && (rematch.grace === undefined || rematch.grace === stored);
+  }
   if (earlier.created_by !== playerId) return false;
   const target = asked as Target;
   if (earlier.game_type !== target.adapter.type || (earlier.options?.mode ?? null) !== target.mode) return false;
   if ((earlier.options?.language ?? null) !== target.language) return false;
+  if (stored !== target.grace) return false;
   // An address that was removed (#137) cannot be compared: `recover` answers that case itself.
   if (target.via === 'email') return earlier.has_link && (earlier.recipient_removed_at !== null || earlier.invited_email?.toLowerCase() === target.email);
   const roster = (earlier.seats ?? []).map((s) => s.playerId).join();
@@ -319,7 +349,7 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
     if (asked.via === 'rematch') {
       // The source is held against deletion until the challenge exists, as for a legacy rematch.
       const [source] = await tx`
-        select g.status, g.game_type, g.schema_version, g.payload, g.created_by,
+        select g.status, g.game_type, g.schema_version, g.payload, g.created_by, g.move_grace,
                (select json_agg(json_build_object('seat', p.seat, 'playerId', p.player_id)) from game_participants p where p.game_id = g.id) as roster
           from games g join game_participants me on me.game_id = g.id and me.player_id = ${player.id}
          where g.id = ${asked.rematchOf}
@@ -339,6 +369,17 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
       const roster = (source.roster ?? []) as { seat: string; playerId: string }[];
       if (!stored.seatsValid(source.payload, roster, source.created_by, 'finished') || roster.length !== 2) {
         throw new ApiError(409, 'invalid_seats', 'This game’s players are not set up correctly.');
+      }
+      // The rematch is played as the finished game was (#190): with or without Undo before
+      // sending. A request need not say so; one that asks for the other is refused before
+      // anything is made, joined or answered with an existing rematch.
+      const inherited = adapter.family === 'chess' ? (source.move_grace as boolean) : true;
+      const named = (asked as RematchAsked).grace;
+      if (named !== undefined && adapter.family !== 'chess') {
+        throw new ApiError(400, 'bad_request', '"moveGrace" is for Chess and Fischer Random, not this game type.');
+      }
+      if (named !== undefined && named !== inherited) {
+        throw new ApiError(409, 'rematch_setting_fixed', 'A rematch is played with the same Undo setting as the game it follows.', { moveGrace: inherited });
       }
       const [existing] = await tx`select id from games where rematch_of = ${asked.rematchOf}`;
       if (existing) return { rematchGame: existing.id as string };
@@ -363,7 +404,7 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
               { seat: swapped(roster.find((r) => r.playerId === player.id)!.seat), playerId: player.id },
               { seat: swapped(other.seat), playerId: other.playerId },
             ];
-      target = { via: 'rematch', adapter, mode: null, language: again?.language ?? null, guests: [other.playerId], email: null, rematchOf: asked.rematchOf };
+      target = { via: 'rematch', adapter, mode: null, language: again?.language ?? null, grace: inherited, guests: [other.playerId], email: null, rematchOf: asked.rematchOf };
     } else {
       target = asked as Target;
       if (target.via !== 'email') {
@@ -391,7 +432,14 @@ export async function createChallenge(sql: Sql, player: Player, body: Record<str
       throw new ApiError(409, 'challenge_limit', `You have ${PENDING_CHALLENGE_LIMIT} challenges waiting. Cancel one, or wait for an answer.`);
     }
 
-    const options = { via: target.via, ...(target.mode ? { mode: target.mode } : {}), ...(target.language ? { language: target.language } : {}) };
+    // Only "off" is written; no key means on. For a rematch the database sets it from the
+    // finished game whatever is written here (see `inherit_challenge_grace`).
+    const options = {
+      via: target.via,
+      ...(target.mode ? { mode: target.mode } : {}),
+      ...(target.language ? { language: target.language } : {}),
+      ...(target.grace ? {} : { grace: false }),
+    };
     const [challenge] = await tx`
       insert into challenges (created_by, create_request_id, game_type, options, rematch_of, rematch_source)
       values (${player.id}, ${requestId}, ${target.adapter.type}, ${tx.json(options as never)}, ${target.rematchOf}, ${target.rematchOf})
@@ -479,6 +527,10 @@ async function notify(
  * Everyone has accepted: make the game, exactly as a direct start or a table is made, with the
  * seats fixed when the challenge was created. Returns the game's ID, or the game that already is
  * the rematch of the same source (made by a legacy client meanwhile): then this challenge ends.
+ *
+ * The challenge's grace setting (#190) is not written here. The database gives it to the game
+ * when the challenge is linked to it below (`transfer_challenge_grace`), for this function and
+ * for every earlier one alike, and keeps it fixed from then on.
  */
 async function start(tx: TransactionSql, row: ChallengeRow): Promise<{ gameId: string } | { rematchGame: string }> {
   const adapter = creatableAdapter(row.game_type!);
@@ -629,7 +681,13 @@ export async function previewChallengeLink(sql: Sql, viewer: Player | null, body
   if (!current) throw NOT_FOUND();
   if (!types.includes(row.game_type!)) throw UNSUPPORTED();
   const host = row.seats!.find((s) => s.position === 0)!;
-  const shown = { host: { displayName: host.displayName! }, type: row.game_type!, ...(row.options?.language ? { language: row.options.language } : {}) };
+  const shown = {
+    host: { displayName: host.displayName! },
+    type: row.game_type!,
+    ...(row.options?.language ? { language: row.options.language } : {}),
+    // Seen before accepting, also signed out (#190).
+    ...graceShown(row.game_type, row.options),
+  };
   if (viewer && viewer.id === row.created_by && row.state === 'pending') return { ...shown, state: 'own' as const, challengeId: row.id };
   if (viewer && row.claimed_by === viewer.id) {
     // The player who answered through this link: where it stands now.
@@ -728,7 +786,7 @@ export async function renewChallengeLink(sql: Sql, player: Player, id: string, t
 export async function listNotices(sql: Sql, player: Player, types: string[]) {
   const rows = await sql`
     select n.id, n.kind, n.created_at, n.challenge_id, n.reason_preset, n.reason_text, c.game_type, c.options->>'mode' as mode,
-           c.options->>'language' as language,
+           c.options->>'language' as language, c.options->'grace' as grace,
            case when a.deleted_at is null then a.display_name else 'Deleted player' end as actor_name
       from player_notices n
       join challenges c on c.id = n.challenge_id
@@ -744,6 +802,7 @@ export async function listNotices(sql: Sql, player: Player, types: string[]) {
       type: n.game_type as string,
       mode: (n.mode as string | null) ?? null,
       ...(n.language ? { language: n.language as string } : {}),
+      ...graceShown(n.game_type as string, { grace: n.grace }),
       // Who declined or cancelled; null when the challenge ended without anyone doing so.
       actor: n.actor_name ? { displayName: n.actor_name as string } : null,
       reason: n.reason_preset || n.reason_text ? { preset: (n.reason_preset as string | null) ?? null, text: (n.reason_text as string | null) ?? null } : null,

@@ -221,7 +221,7 @@ describe('notices about a Word duel challenge', () => {
     // The older site: the chess notice, as before, and nothing of the other.
     const old = await get(arne, `/notices${V08}`);
     expect(old.body.notices).toMatchObject([{ type: 'chess', challengeId: chess.body.challenge.id }]);
-    expect(Object.keys(old.body.notices[0]).sort()).toEqual(['actor', 'challengeId', 'createdAt', 'id', 'kind', 'mode', 'reason', 'type']);
+    expect(Object.keys(old.body.notices[0]).sort()).toEqual(['actor', 'challengeId', 'createdAt', 'id', 'kind', 'mode', 'moveGrace', 'reason', 'type']);
     expect(text(old.body)).not.toContain('wordduel');
     // Not deleted and not marked read by that: the site that knows the type gets both.
     const both = await get(arne, `/notices${D}`);

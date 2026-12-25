@@ -3,8 +3,10 @@
 The [roadmap](roadmap.md) names version destinations. The active route is
 [Sprint 13](sprint-13.md), v0.10.0 — A voice at the table: one replaceable statement
 per player and Undo before sending for both shared chess types. The statement backend
-(#188, [decision 0005](decisions/0005-game-statements.md)) is deployed (`687a0c8`); its
-screen (#189) is next.
+(#188, [decision 0005](decisions/0005-game-statements.md)) is deployed (`687a0c8`) and its
+screen (#189) is merged (`b5d4cbe`). The chess grace setting's backend (#190,
+[decision 0006](decisions/0006-chess-grace-setting.md)) is in review; the owner deploys it
+before the Undo screen (#191).
 [Sprint 12](sprint-12.md) records released v0.9.0 (tag eae2510, backend a5faad9).
 [Sprint 11](sprint-11.md) records released v0.8.0 — Less scrolling, easier play.
 Sprint 10 records released v0.7.0

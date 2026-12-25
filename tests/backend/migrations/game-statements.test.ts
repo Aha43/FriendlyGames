@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { handleRequest } from '../../../supabase/functions/game-api/api';
 import { RELEASES, releaseFunction } from '../../previous-release';
 import { db, uniqueSuffix } from '../client';
+import { withoutGrace } from '../grace-kit';
 
 const sql = db();
 afterAll(() => sql.end());
@@ -149,7 +150,8 @@ describe('the statements migration', () => {
         expect(await tx`select 1 from game_statements`).toHaveLength(0);
         // The earlier function answers what it answered; today's, not asked for statements, answers the same.
         expect(await reads(old)).toEqual(readBefore);
-        expect(await reads(now)).toEqual(readBefore);
+        // (But for the chess grace setting, which today's function names since #190.)
+        expect(withoutGrace(await reads(now))).toEqual(readBefore);
 
         // ---- Statements, through today's function, at every game and seat ----
         const said = new Map<string, string>();
