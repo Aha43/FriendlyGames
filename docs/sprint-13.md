@@ -410,8 +410,30 @@ issue). One migration and the function; **the site is unchanged**.
   rematch request naming `moveGrace` was answered `200`; it is now `400 bad_request` by the
   stored challenge's type, with "deleted" still first and recovery after the finished game's
   deletion unchanged.
-- **Rollback floor:** none new, on this evidence; provisional until CI on real Supabase has
-  run the same tests.
+- **Rollback floor:** none new. The rehearsal with `a5faad9` passed on real Supabase in CI on
+  both reviewed heads and on `main@1b03274`; the floor stays `a5faad9`.
+
+### Deployed (#190)
+
+Merged from the owner's account on 2026-12-25 at 13:14 UTC as `1b03274`, from `2348804`; CI on
+that commit passed on real Supabase at the first attempt. Codex approved `2348804`,
+including the added `move_grace_fixed` column, in its review conversation with the owner
+before the merge (reported to the implementer on 2026-12-26).
+Reported on the owner's behalf: backups `20261225T160706Z-schema.sql` (38,615 bytes) and
+`-data.sql` (357,112 bytes); a first attempt that stopped at the secret-check preflight, the
+secret confirmed present, a retry that succeeded; the migration applied; backend `1b03274`
+with `moveGrace` and `statements` true and legacy starts refused; and that the owner confirms
+Voice works. A chess move after this deploy was not reported. Read at 16:10 UTC, changing
+nothing: `/health` `1b03274`, ok, pooled; `/contract` as reported; footer "v0.9.0 · Build
+1b03274". The preflight has now stopped the first attempt of two deploys in a row with the
+secret present; the cause is unexplained. The full record is in
+[deployment.md](deployment.md#deployed-versions).
+
+### Tried live (#189)
+
+Merged from the owner's account on 2026-12-24 at 22:23 UTC as `b5d4cbe`. On 2026-12-25 the
+owner reported that his first live try of Voice at the table worked. Which actions (publish,
+replace, clear, reading a friend's statement) and which device were not reported.
 
 ## Release gates and exclusions
 
