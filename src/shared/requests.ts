@@ -24,7 +24,12 @@ import { newRequestId } from './requestId';
 type With = { kind: 'player'; id: string; name: string } | { kind: 'email'; email: string };
 
 export type StartIntent =
-  | { game: GameType; with: With }
+  /**
+   * Chess and Fischer Random. `moveGrace` is the Undo-before-sending choice (#191), present only
+   * where the backend said it knows the setting when the form was filled in: without it nothing
+   * is asked and nothing is sent. Another choice is another request.
+   */
+  | { game: GameType; with: With; moveGrace?: boolean }
   | { game: 'yatzy'; mode: 'forced' | 'free'; guests: { id: string; name: string }[] }
   /** Word duel (#177): one opponent and a language. Another language is another request. */
   | { game: 'wordduel'; language: DuelLanguage; with: With };
@@ -36,6 +41,7 @@ export function sameIntent(a: StartIntent, b: StartIntent): boolean {
   }
   if (a.game !== b.game || a.with.kind !== b.with.kind) return false;
   if (a.game === 'wordduel' && b.game === 'wordduel' && a.language !== b.language) return false;
+  if (a.game !== 'wordduel' && b.game !== 'wordduel' && a.moveGrace !== b.moveGrace) return false;
   return a.with.kind === 'player' ? b.with.kind === 'player' && a.with.id === b.with.id : b.with.kind === 'email' && a.with.email === b.with.email;
 }
 
@@ -49,8 +55,13 @@ export function describeIntent(intent: StartIntent): string {
 // ---------- how it went ----------
 
 export type StartOutcome =
-  /** A challenge is waiting for the others; `token` is its link when it was sent by link. */
-  | { kind: 'sent'; token: string | null }
+  /**
+   * A challenge is waiting for the others; `token` is its link when it was sent by link.
+   * `unconfirmed` is set when an Undo choice was asked for and the answer did not say the same
+   * (#190: a missing setting means unconfirmed, not "on"): the challenge exists all the same,
+   * and is shown, explained and offered for cancelling. It is never quietly made again.
+   */
+  | { kind: 'sent'; token: string | null; challengeId: string; unconfirmed?: { asked: boolean } }
   /** The game is on: a backend from before challenges, or a retry that arrived after everyone accepted. */
   | { kind: 'started'; gameId: string }
   /** A game from a backend before challenges that waits for the friend to join by link. */
@@ -188,16 +199,21 @@ export function sendStart({ identity, onIdentityRejected }: Sender, intent: Star
               ? intent.with.kind === 'player'
                 ? { type: 'wordduel' as const, language: intent.language, friendPlayerId: intent.with.id }
                 : { type: 'wordduel' as const, language: intent.language, friendEmail: intent.with.email }
-              : intent.with.kind === 'player'
-                ? { type: intent.game, friendPlayerId: intent.with.id }
-                : { type: intent.game, friendEmail: intent.with.email };
+              : {
+                  type: intent.game,
+                  ...(intent.with.kind === 'player' ? { friendPlayerId: intent.with.id } : { friendEmail: intent.with.email }),
+                  // Only where the form offered the choice; otherwise the field is not sent at all.
+                  ...(intent.moveGrace === undefined ? {} : { moveGrace: intent.moveGrace }),
+                };
         const { challenge, link } = await gameApi.createChallenge(credential, requestId, target);
         if (!live()) return;
         // A retry that arrives after everyone has accepted: the game is already there.
         if (challenge.state === 'started' && challenge.gameId) return done({ kind: 'started', gameId: challenge.gameId });
         // Saved in this browser at once, so the link is there under Waiting whatever happens to the view.
         if (link) rememberInvitation(identity.credential, challenge.id, link.token);
-        return done({ kind: 'sent', token: link?.token ?? null });
+        const asked = intent.game !== 'yatzy' && intent.game !== 'wordduel' ? intent.moveGrace : undefined;
+        const unconfirmed = asked !== undefined && challenge.moveGrace !== asked ? { unconfirmed: { asked } } : {};
+        return done({ kind: 'sent', token: link?.token ?? null, challengeId: challenge.id, ...unconfirmed });
       }
       // A duel starts by a challenge and in no other way: a backend from before challenges cannot play it.
       if (intent.game === 'wordduel') return settle({ intent, requestId, state: 'refused', message: DUEL_UNAVAILABLE, seen: false });

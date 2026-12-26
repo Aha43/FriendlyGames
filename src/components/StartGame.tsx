@@ -6,9 +6,9 @@ import { CATALOGUE, familyOf, offeredFamilies, optionTitle, type CatalogueOption
 import { CHESS960_CASTLING, CHESS960_SUMMARY, typeLabel, type GameType } from '../games/registry';
 import { LANGUAGE_LABELS, RULES_SUMMARY, TRUST_SUMMARY } from '../games/wordduel';
 import { listNames, TOKENS_SUMMARY } from '../games/yatzy';
-import { useWordDuel, type Starts } from '../shared/contract';
+import { useMoveGrace, useWordDuel, type Starts } from '../shared/contract';
 import { ApiError, gameApi, type DuelLanguage, type PreviousOpponent } from '../shared/gameApi';
-import { challengeLink, type Identity } from '../shared/identity';
+import { challengeLink, forgetInvitation, type Identity } from '../shared/identity';
 import { describeIntent, discardStart, sendStart, startRequest, useStartRequest, type StartIntent, type StartRecord } from '../shared/requests';
 import { navigate } from '../shared/route';
 import { useStillHere } from '../shared/stillHere';
@@ -54,6 +54,12 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
   // Listed only where the backend says it knows the game, and only with challenges: nothing that
   // cannot be played is offered. A duel start already made here is still shown as it was asked.
   const duelOffered = useWordDuel() && starts !== 'legacy';
+  // Undo before sending (#191), for the chess games: offered only where the backend says it
+  // knows the setting and games start by challenge. Otherwise there is no choice, nothing is
+  // sent about it, and moves are sent at once as they always were. On unless turned off.
+  const opensWithGrace = opened && opened.game !== 'yatzy' && opened.game !== 'wordduel' ? opened.moveGrace : undefined;
+  const graceOffered = (useMoveGrace() && starts === 'challenges') || opensWithGrace !== undefined;
+  const [grace, setGrace] = useState(opensWithGrace ?? true);
   const families = offeredFamilies(duelOffered || opened?.game === 'wordduel');
   // What is sent and saved: the stored type, never the family.
   const game: GameType | 'yatzy' | 'wordduel' = family === 'chess' ? variant : family;
@@ -139,7 +145,8 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
           : null;
   // A duel is its language too: choosing the other language is another request, not this one again.
   function withGame(who: { kind: 'player'; id: string; name: string } | { kind: 'email'; email: string }): StartIntent {
-    return game === 'wordduel' ? { game, language, with: who } : { game: game as GameType, with: who };
+    if (game === 'wordduel') return { game, language, with: who };
+    return { game: game as GameType, with: who, ...(graceOffered ? { moveGrace: grace } : {}) };
   }
 
   function send(what: StartIntent) {
@@ -197,7 +204,7 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
         <PlayerDetails identity={identity} subject={{ kind: 'other', player: details }} onClose={() => setDetails(null)} onIdentityRejected={onIdentityRejected} />
       )}
       {record?.state === 'done' ? (
-        <Outcome record={record} onClose={onClose} onAnother={startAnother} />
+        <Outcome record={record} identity={identity} onClose={onClose} onAnother={startAnother} onIdentityRejected={onIdentityRejected} />
       ) : locked && record ? (
         <Unanswered record={record} viaChallenge={viaChallenge} onRetry={() => send(record.intent)} onDiscard={() => discardStart(identity.playerId)} />
       ) : (
@@ -226,6 +233,34 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
                 </p>
               )}
             </div>
+          )}
+
+          {family === 'chess' && graceOffered && (
+            <fieldset className="choice-cards move-grace-choice">
+              <legend>Sending moves</legend>
+              <label className="choice">
+                <input
+                  type="checkbox"
+                  name="move-grace"
+                  checked={grace}
+                  onChange={(e) => setGrace(e.target.checked)}
+                  aria-labelledby="move-grace-title"
+                  aria-describedby="move-grace-line"
+                />
+                <span className="choice-text">
+                  <span id="move-grace-title" className="choice-title">
+                    Undo before sending
+                  </span>
+                  <span id="move-grace-line" className="choice-desc">
+                    {grace
+                      ? 'Each move waits 5 seconds before it is sent, so a slip can be taken back with Undo, or sent at once with Send now. Leaving or hiding the page in that time cancels the move.'
+                      : 'Moves are sent the moment they are made. There is no Undo.'}{' '}
+                    This is set for the whole game and its rematches and can’t be changed later. Your friend sees it before accepting; on a
+                    version of the site from before this choice their moves are always sent at once.
+                  </span>
+                </span>
+              </label>
+            </fieldset>
           )}
 
           {game === 'chess960' && (
@@ -370,7 +405,7 @@ export default function StartGame({ identity, starts, askStarts, onClose, onInvi
                   {game === 'wordduel'
                     ? `A Word duel in ${LANGUAGE_LABELS[language]} with ${opponent.displayName}. It starts when ${opponent.displayName} accepts your challenge; then you each choose a word for the other.`
                     : viaChallenge
-                      ? `You play White and ${opponent.displayName} plays Black. The game starts when ${opponent.displayName} accepts your challenge.`
+                      ? `You play White and ${opponent.displayName} plays Black.${graceOffered ? (grace ? ' Moves wait 5 seconds before they are sent, with Undo.' : ' Moves are sent at once, without Undo.') : ''} The game starts when ${opponent.displayName} accepts your challenge.`
                       : `You play White. ${opponent.displayName} plays Black and sees the game in their lobby.`}
                 </p>
               )}
@@ -497,6 +532,12 @@ function Asked({ intent }: { intent: StartIntent }) {
               <dd>{optionTitle(intent.game)}</dd>
             </div>
           )}
+          {intent.game !== 'wordduel' && intent.moveGrace !== undefined && (
+            <div>
+              <dt>Undo before sending</dt>
+              <dd>{intent.moveGrace ? 'Yes, moves wait 5 seconds' : 'No, moves are sent at once'}</dd>
+            </div>
+          )}
           <div>
             <dt>With</dt>
             <dd>{intent.with.kind === 'player' ? intent.with.name : `Someone new, by a link you send (${intent.with.email})`}</dd>
@@ -561,8 +602,95 @@ function Unanswered({ record, viaChallenge, onRetry, onDiscard }: { record: Star
   );
 }
 
-function Outcome({ record, onClose, onAnother }: { record: StartRecord & { state: 'done' }; onClose: () => void; onAnother: () => void }) {
+/**
+ * The challenge was made, but the answer did not confirm the Undo choice that was asked for
+ * (#190, #191). That is not "nothing was made" and not "it is on": the challenge is there, the
+ * setting is not known, and the player decides whether to keep it. Nothing is made again here.
+ */
+function UnconfirmedSetting({
+  identity,
+  challengeId,
+  asked,
+  onCancelled,
+  onIdentityRejected,
+}: {
+  identity: Identity;
+  challengeId: string;
+  asked: boolean;
+  onCancelled: () => void;
+  onIdentityRejected: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const mark = useStillHere();
+  async function cancel() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    const here = mark();
+    try {
+      await gameApi.cancelChallenge(identity.credential, challengeId);
+      if (here()) onCancelled();
+    } catch (e) {
+      if (!here()) return;
+      if (e instanceof ApiError && e.status === 401) return onIdentityRejected();
+      setError(
+        e instanceof ApiError && e.status < 500
+          ? 'It could not be cancelled: it may already have been answered. Look under Waiting or among your games.'
+          : 'Couldn’t confirm that it was cancelled: the game server didn’t answer. Trying again is safe.',
+      );
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="banner banner-warning" role="alert">
+      <p>
+        The game server didn’t confirm the Undo setting for this challenge. You asked for {asked ? 'Undo before sending' : 'moves sent at once'}
+        ; the game may be played {asked ? 'with moves sent at once' : 'with Undo before sending'} instead. The challenge was sent and is under{' '}
+        <strong>Waiting</strong>. You can keep it, or cancel it and send a new one later.
+      </p>
+      <div className="button-row">
+        <button type="button" className="button" disabled={busy} onClick={cancel}>
+          {busy ? 'Cancelling…' : 'Cancel this challenge'}
+        </button>
+      </div>
+      {error && <p className="form-error">{error}</p>}
+    </div>
+  );
+}
+
+function Outcome({
+  record,
+  identity,
+  onClose,
+  onAnother,
+  onIdentityRejected,
+}: {
+  record: StartRecord & { state: 'done' };
+  identity: Identity;
+  onClose: () => void;
+  onAnother: () => void;
+  onIdentityRejected: () => void;
+}) {
   const { intent, outcome } = record;
+  const [cancelled, setCancelled] = useState(false);
+  if (cancelled) {
+    return (
+      <>
+        <p className="banner flash" role="status">
+          Challenge cancelled. No game was started.
+        </p>
+        <div className="button-row">
+          <button type="button" className="button button-primary" onClick={onClose}>
+            Back to Your games
+          </button>
+          <button type="button" className="button" onClick={onAnother}>
+            Start another
+          </button>
+        </div>
+      </>
+    );
+  }
   const label = gameLabel(intent);
   const names = intent.game === 'yatzy' ? listNames(intent.guests.map((g) => g.name)) : intent.with.kind === 'player' ? intent.with.name : null;
   return (
@@ -600,6 +728,18 @@ function Outcome({ record, onClose, onAnother }: { record: StartRecord & { state
           Challenge sent to {names}. The {label} {intent.game === 'wordduel' ? '' : 'game '}starts when {names} accepts; until then you’ll find
           it under <strong>Waiting</strong>.{intent.game === 'wordduel' ? ' Then you each choose your word.' : ' You play White.'}
         </p>
+      )}
+      {outcome.kind === 'sent' && outcome.unconfirmed && (
+        <UnconfirmedSetting
+          identity={identity}
+          challengeId={outcome.challengeId}
+          asked={outcome.unconfirmed.asked}
+          onCancelled={() => {
+            forgetInvitation(identity.credential, outcome.challengeId);
+            setCancelled(true);
+          }}
+          onIdentityRejected={onIdentityRejected}
+        />
       )}
       <div className="button-row">
         {outcome.kind !== 'sent' && (

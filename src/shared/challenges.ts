@@ -16,6 +16,17 @@ export function challengeGame(challenge: Pick<Challenge, 'type' | 'mode' | 'lang
   return challenge.mode ? `${typeLabel(challenge.type)} (${MODE_LABELS[challenge.mode]})` : typeLabel(challenge.type);
 }
 
+/**
+ * How moves are sent in the game a chess challenge is for (#191), as the server says: shown
+ * before anyone accepts. Nothing where the server does not say (another game type, or a backend
+ * from before the setting): a missing setting is unconfirmed, never guessed to be on.
+ */
+export function graceLine(challenge: { moveGrace?: boolean }): string {
+  if (challenge.moveGrace === true) return 'Each move waits 5 seconds before it is sent, with Undo.';
+  if (challenge.moveGrace === false) return 'Moves are sent at once, without Undo.';
+  return '';
+}
+
 /** What a Word duel is, where someone is asked to accept one. */
 export const DUEL_SETUP = 'You each choose a secret five-letter word for the other to find, then guess in your own time.';
 

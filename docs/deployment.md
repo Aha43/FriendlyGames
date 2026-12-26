@@ -132,6 +132,42 @@ Site only: no migration, no function change, no stored value. The backend it nee
 none; statements already written stay in the database and reappear with a site that shows
 them. Nothing typed and not sent is kept anywhere, so no site rollback loses saved text.
 
+### Undo before sending screen (#191): order and rollback
+
+Site only: no migration, no function change, no server-stored value. The backend it needs
+(`1b03274`, with `moveGrace: true` in `/contract`) is deployed and verified.
+
+1. Merge the #191 PR. Workers Builds publishes the site; nothing else is run.
+2. Verify: the footer shows the new build; Start a game offers "Undo before sending" for
+   Chess and Fischer Random, checked; an existing chess game says under Game how its moves
+   are sent; a move in it waits under the board with Undo and Send now.
+3. **Acceptance gate: the owner's trial on a real iPhone in Safari**, with a friend's
+   agreement or a disposable player: make a move and let it send; Undo one; Send now one;
+   make one, switch app or lock the phone, come back, read the notice and dismiss it; check
+   that the countdown and its buttons are not covered as Safari's toolbar moves. The
+   automated journeys run in Chromium only and cannot stand in for this.
+
+**Rollback.** Publish the previous site commit. That site offers no choice, shows none and
+sends every move at once, in "on" games too; the setting stays with each game and applies
+again with a site that knows it. A move waiting in an open tab is on that page only: no
+rollback, reload or closed tab can send or lose a saved move. The one thing kept in the
+browser is a notice in the tab's session storage (the move's name, the game, the player,
+a short fingerprint of the session and why it was not sent), never the credential or
+anything that could send the move; it goes with the tab and with the session.
+
+**Limits to know.**
+
+- The hold is the site's, on the device that makes the move: the server never waits. A tab
+  opened before this build, and the v0.9.0 and earlier sites, send at once.
+- Leaving, hiding, freezing or reloading the page while a move waits cancels it. A timer that
+  fires more than two seconds late (a sleeping laptop, a suspended phone) cancels it too
+  and does not send on waking.
+- After a crash, or a tab the browser discards and never restores, there is nothing to show:
+  the move was not sent, and no notice survives the tab.
+- If the backend is rolled back to one without the setting, games are read without it: the
+  site holds nothing and claims neither setting. A challenge made then with a choice is
+  shown as unconfirmed, with the offer to cancel it.
+
 ### Chess grace setting backend (#190): order and rollback
 
 One additive migration (`20261225120000_chess_move_grace.sql`: two columns with constant

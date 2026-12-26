@@ -23,6 +23,8 @@ let logout = false;
 let wordDuel = false;
 // Whether the backend keeps statements at games (#188). False until it says so.
 let statements = false;
+// Whether the backend knows the chess grace setting (#190). False until it says so.
+let moveGrace = false;
 const setStatements = (offered: boolean) => {
   statements = offered;
   offerStatements(offered);
@@ -36,6 +38,7 @@ export async function askStarts(): Promise<Starts> {
     profileDeletion = contract?.profileDeletion === true;
     logout = contract?.logout === true;
     wordDuel = contract?.wordDuel === true;
+    moveGrace = contract?.moveGrace === true;
     setStatements(contract?.statements === true);
   } catch (e) {
     // "No such route" is an answer: a backend from before challenges. Anything else is no answer.
@@ -45,6 +48,7 @@ export async function askStarts(): Promise<Starts> {
       profileDeletion = false;
       logout = false;
       wordDuel = false;
+      moveGrace = false;
       setStatements(false);
     } else return lastKnown;
   }
@@ -58,7 +62,17 @@ export function forgetStarts(): void {
   profileDeletion = false;
   logout = false;
   wordDuel = false;
+  moveGrace = false;
   setStatements(false);
+}
+
+/**
+ * Whether the deployed backend knows the chess grace setting (#190), asked the same way as the
+ * others. Until it has said yes, Start a game offers no choice and sends no setting: a backend
+ * that does not know the field would drop it without saying so.
+ */
+export function useMoveGrace(): boolean {
+  return useOffered(() => moveGrace);
 }
 
 /**

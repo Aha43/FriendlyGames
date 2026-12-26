@@ -2333,3 +2333,41 @@ main:focus { outline: none; }
 .voice-about > summary:focus-visible { outline: 3px solid #2f6fd6; outline-offset: 2px; }
 .voice-about p { margin: 0.4rem 0 0; }
 .voice .banner { margin: 0; }
+
+/* ---------- a chess move held before it is sent (#191) ---------- */
+/* Under the board, in the flow: nothing fixed or floating, so it covers no control and does not
+   move when a phone's toolbar does. Fits one line at 320px, or wraps. */
+.move-hold {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+  padding: 0.5rem 0.7rem 0.65rem;
+  border-radius: 10px;
+  background: rgba(251, 245, 233, 0.97);
+  border: 2px solid rgba(47, 111, 214, 0.75);
+  overflow: hidden;
+}
+.move-hold-text { margin: 0; flex: 1 1 9rem; min-width: 0; font-variant-numeric: tabular-nums; }
+.move-hold-name { font-size: 1.1rem; }
+.move-hold-actions { display: flex; gap: 0.5rem; flex: 0 0 auto; }
+.move-hold-actions .button { min-height: 2.75rem; }
+.move-hold-time { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(47, 111, 214, 0.18); }
+.move-hold-time-left {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: rgba(47, 111, 214, 0.85);
+  transform-origin: left center;
+  animation: move-hold-run linear forwards;
+}
+@keyframes move-hold-run {
+  to { transform: scaleX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No moving bar: the seconds are said in words. */
+  .move-hold-time { display: none; }
+}
+.unsent-move .button-row { margin-top: 0.5rem; }
+.move-grace-help { margin: 0 0 0.6rem; }

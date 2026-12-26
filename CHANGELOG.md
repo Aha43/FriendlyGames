@@ -19,6 +19,20 @@ versions live in `package.json`; actual deployments are recorded separately in
   write as you, because sign-in is not verified; a browser tab opened before this existed
   shows no statements until it is reloaded; deleting a game or your profile removes the
   statements that belong to it (#188, #189).
+- **Undo before sending** in Chess and Fischer Random games with friends: a move you make is
+  shown on your board at once and waits 5 seconds before it is sent. In that time **Undo**
+  takes it back and **Send now** sends it straight away. It is on unless you turn it off when
+  you start the game; your friend sees the choice before accepting, it cannot be changed
+  afterwards, and a rematch is played the same way. Things to know: once a move is sent it
+  cannot be taken back; if you leave the game, switch to another tab or app, lock your phone
+  or reload while a move is waiting, it is **not sent**, and when you are back the game tells
+  you so until you dismiss it (after a crash or a closed tab there may be nothing to tell
+  you, and the move was not sent either); if the game changes first, for example your friend
+  resigns, the waiting move is dropped and you are told; resigning is never held; a friend
+  whose browser still has an older version of the site open is not shown the choice and
+  always sends at once; games started before this existed have it on; the five seconds are a
+  convenience on your own device, not a rule the server enforces; playing on one device is
+  unchanged (#190, #191).
 
 ## v0.9.0 — Word duel with friends (2026-12-22)
 
