@@ -151,8 +151,9 @@ Site only: no migration, no function change, no server-stored value. The backend
 sends every move at once, in "on" games too; the setting stays with each game and applies
 again with a site that knows it. A move waiting in an open tab is on that page only: no
 rollback, reload or closed tab can send or lose a saved move. The one thing kept in the
-browser is a notice in the tab's session storage (the move's name, the game, the player
-and why it was not sent), never anything that could send it; it goes with the tab.
+browser is a notice in the tab's session storage (the move's name, the game, the player,
+a short fingerprint of the session and why it was not sent), never the credential or
+anything that could send the move; it goes with the tab and with the session.
 
 **Limits to know.**
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import { ApiError, gameApi, NetworkError, type SharedGame } from '../shared/gameApi';
 import { forgetIdentity, saveIdentity, type Identity } from '../shared/identity';
 import { HOLD_MS } from '../shared/moveHold';
-import { forgetUnsent } from '../shared/unsentMove';
+import { forgetUnsent, holdStarted } from '../shared/unsentMove';
 import SharedGamePage from './SharedGamePage';
 
 const identity: Identity = { playerId: 'p-arne', displayName: 'Arne', credential: 'C'.repeat(43) };
@@ -349,6 +349,58 @@ describe('leaving while a move waits', () => {
     expect(screen.queryByText(/still your turn/)).toBeNull();
   });
 
+  it('a poll already on its way when the move is given up does not make it "still your turn": only a reading begun afterwards does (review of #199)', async () => {
+    await open(game());
+    play('e2', 'e4');
+    // The page's poll at 4 s is asked for, and its answer is slow.
+    let answerOld!: (value: { game: SharedGame }) => void;
+    getGame.mockImplementationOnce(() => new Promise((resolve) => (answerOld = resolve)));
+    await tick(4_000);
+    expect(answerOld).toBeDefined();
+    // The move is given up while that poll is out. The reading made on return is slow too.
+    let answerFresh!: (value: { game: SharedGame }) => void;
+    getGame.mockImplementationOnce(() => new Promise((resolve) => (answerFresh = resolve)));
+    await tick(1);
+    act(() => visibility('hidden'));
+    await tick(1);
+    act(() => visibility('visible'));
+    expect(answerFresh).toBeDefined();
+    // The old poll answers now, after the move was given up, saying it is this player's move:
+    // true when it was asked, and no evidence of how things stand now.
+    await act(async () => answerOld({ game: game() }));
+    expect(notice()).toHaveTextContent(/^Your move e4 was not sent because you left the page before it was sent\.OK$/);
+    await tick(2_000);
+    expect(notice()).not.toHaveTextContent('still your turn');
+    // The reading begun after it answers: now it can be said.
+    await act(async () => answerFresh({ game: game() }));
+    expect(notice()).toHaveTextContent('Your move e4 was not sent because you left the page before it was sent. It is still your turn.');
+    expect(submit).not.toHaveBeenCalled();
+  });
+
+  it('the notice ends with the session: the same player signed in again, here or in another tab, is not shown it (review of #199)', async () => {
+    const again: Identity = { ...identity, credential: 'D'.repeat(43) };
+    // Signed in again in this tab, then back at the game.
+    const first = await open(game());
+    play('e2', 'e4');
+    first.unmount();
+    expect(sessionStorage.getItem('friendlygames.unsentMove')).not.toBeNull();
+    forgetIdentity(identity.credential);
+    saveIdentity(again);
+    expect(sessionStorage.getItem('friendlygames.unsentMove')).toBeNull();
+    const second = await open(game(), again);
+    expect(notice()).toBeNull();
+    // A logout in another tab while this page shows the notice: it goes, at once.
+    play('e2', 'e4');
+    act(() => visibility('hidden'));
+    act(() => visibility('visible'));
+    expect(notice()).toHaveTextContent('Your move e4 was not sent');
+    localStorage.removeItem('friendlygames.identity');
+    act(() => void window.dispatchEvent(new StorageEvent('storage', { key: 'friendlygames.identity' })));
+    expect(notice()).toBeNull();
+    expect(sessionStorage.getItem('friendlygames.unsentMove')).toBeNull();
+    second.unmount();
+  });
+
   it('going to another page and coming back: not sent, and the notice is there at the same game for the same player only', async () => {
     const first = await open(game());
     play('e2', 'e4');
@@ -357,7 +409,7 @@ describe('leaving while a move waits', () => {
     expect(submit).not.toHaveBeenCalled();
     // What the tab keeps is the notice and nothing that could send the move.
     const kept = sessionStorage.getItem('friendlygames.unsentMove')!;
-    expect(JSON.parse(kept)).toEqual({ playerId: 'p-arne', games: { [GAME_ID]: { state: 'unsent', name: 'e4', reason: 'left', at: expect.any(Number) } } });
+    expect(JSON.parse(kept)).toEqual({ session: expect.stringMatching(/^[0-9a-f]{8}$/), playerId: 'p-arne', games: { [GAME_ID]: { state: 'unsent', name: 'e4', reason: 'left', at: expect.any(Number) } } });
     expect(kept).not.toMatch(/e2|requestId|CCCCC|revision/);
 
     const back = await open(game());
@@ -388,7 +440,7 @@ describe('leaving while a move waits', () => {
     reloaded.unmount();
 
     // No event at all (a crash, a discarded tab that is restored): the note written while it waited speaks.
-    sessionStorage.setItem('friendlygames.unsentMove', JSON.stringify({ playerId: 'p-arne', games: { [GAME_ID]: { state: 'held', name: 'Qd4' } } }));
+    holdStarted(identity, GAME_ID, 'Qd4');
     await open(game());
     expect(notice()).toHaveTextContent('Your move Qd4 was not sent because the page was closed or reloaded before it was sent. It is still your turn.');
     await tick(60_000);
@@ -419,6 +471,10 @@ describe('the game changing while a move waits', () => {
     expect(bar()).toBeNull();
     expect(square('e2')).toHaveAccessibleName('e2, white pawn');
     expect(square('d4')).toHaveAccessibleName('d4, white pawn');
+    // The reading that showed the change was asked for before the move was given up: it is not
+    // the one to say whose turn it is. The next one is.
+    expect(notice()).toHaveTextContent(/^Your move e4 was not sent because the game changed before it was sent\. Here’s the latest position\.OK$/);
+    await tick(4_000);
     expect(notice()).toHaveTextContent('Your move e4 was not sent because the game changed before it was sent. Here’s the latest position. It is still your turn.');
     await tick(60_000);
     expect(submit).not.toHaveBeenCalled();

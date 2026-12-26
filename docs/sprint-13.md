@@ -449,10 +449,16 @@ only: no migration, no function change.
   the move list, Review, Play again and Delete all follow the confirmed game.
 - **The notice** (`src/shared/unsentMove.ts`). "Your move Qd4 was not sent because you left
   the page before it was sent." stays until OK is pressed; "It is still your turn." is added
-  only when a reading of the game made after the move was given up shows it. It is kept in
-  the tab's session storage, for the game and player it belongs to, and holds the move's
-  name, the reason and the time: never the action, a request ID or a credential. It is
-  cleared when the browser changes hands.
+  only when a reading of the game *begun* after the move was given up shows it (a poll that
+  was already on its way answers from before, whenever it arrives). It is kept in the tab's
+  session storage, for the game and the session it belongs to, and holds the move's name,
+  the reason and the time: never the action, a request ID or a credential.
+  - *Session, not player.* The note carries a 32-bit fingerprint of the session's credential
+    and is read only against the credential the browser holds now. A logout, another player,
+    or the same player signed in again ends it, in this tab (at once) and in another (on the
+    `storage` event); a tab that heard nothing, because it was reloading, still shows
+    nothing, since every reading checks. The credential cannot be recovered from the
+    fingerprint and is never written to session storage.
   - *Reload:* `pagehide` runs, so the notice is there after the reload.
   - *No event at all* (a crash, a discarded tab): a note is written the moment a move starts
     waiting and removed when it is sent or undone, so a tab the browser restores says "the
@@ -483,6 +489,11 @@ only: no migration, no function change.
   after the deadline or Send now; castle, promotion, mate and a lost answer; 320 px.
 - Journeys written before this turn the choice off where they start games in the form, and
   say so in the fixture; they are about other things.
+- **Review of #199 at `ddf805c`, two findings, both fixed.** (1) Notices were kept for the
+  player, so they outlived the session: the same player signing in again, or a logout in
+  another tab, left them. They now belong to the session, as above. (2) "Still your turn"
+  went by when a reading arrived, so a poll asked for before the move was given up could
+  trigger it; it now goes by when the reading was asked for. Regressions for both.
 - **Not shown by any of this:** real Safari on an iPhone (toolbar movement, app switching,
   a locked phone, `pagehide` on a real reload). Chromium's hidden state is simulated by an
   event in the journeys. The owner's iPhone trial is the acceptance gate for exactly that.
