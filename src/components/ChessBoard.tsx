@@ -12,6 +12,8 @@ interface ChessBoardProps {
   lastMove: { from: string; to: string } | null;
   /** A move shown on the board but not yet confirmed as saved. */
   pendingMove?: { from: string; to: string } | null;
+  /** What that move is called on its square: "not saved yet", or "not sent yet" while it is held (#191). */
+  pendingLabel?: string;
   checkSquare: string | null;
   /** The square that holds keyboard focus (roving tabindex). */
   focusSquare: string;
@@ -39,6 +41,7 @@ export default function ChessBoard({
   targets,
   lastMove,
   pendingMove = null,
+  pendingLabel = 'not saved yet',
   checkSquare,
   focusSquare,
   disabled = false,
@@ -104,7 +107,7 @@ export default function ChessBoard({
                 square === selected && 'selected',
                 isTarget && (piece ? 'capture' : 'legal move'),
                 square === checkSquare && 'in check',
-                square === pendingMove?.to && 'not saved yet',
+                square === pendingMove?.to && pendingLabel,
               ]
                 .filter(Boolean)
                 .join(', ');

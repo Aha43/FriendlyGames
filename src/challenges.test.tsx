@@ -463,6 +463,128 @@ describe('sending a challenge', () => {
   });
 });
 
+describe('Undo before sending, around a challenge (#191)', () => {
+  const OPPONENT = { ...HARALD, sharedGames: 3, lastSharedGameUpdatedAt: '2026-11-09T10:00:00Z' };
+  const withGrace = () => vi.mocked(gameApi.contract).mockResolvedValue({ contract: { level: 3, challenges: true, moveGrace: true, legacyStarts: 'refused' } });
+  const toStart = async () => {
+    vi.mocked(gameApi.listOpponents).mockResolvedValue({ opponents: [OPPONENT] });
+    const user = await lobby();
+    await user.click(screen.getByRole('button', { name: 'Start a game' }));
+    await user.click(await screen.findByRole('radio', { name: 'Harald' }));
+    return user;
+  };
+
+  it('is offered for Chess and Fischer Random, on by default, and sent as chosen', async () => {
+    withGrace();
+    const create = vi.spyOn(gameApi, 'createChallenge').mockResolvedValue({ challenge: mine({ moveGrace: true }), link: null, duplicate: false });
+    const user = await toStart();
+    const choice = screen.getByRole('checkbox', { name: 'Undo before sending' });
+    expect(choice).toBeChecked();
+    expect(choice).toHaveAccessibleDescription(/Each move waits 5 seconds before it is sent.*Leaving or hiding the page in that time cancels the move.*can’t be changed later.*always sent at once/);
+    expect(screen.getByText(/You play White and Harald plays Black\. Moves wait 5 seconds before they are sent, with Undo\. The game starts when Harald accepts/)).toBeInTheDocument();
+    // The same choice for the other variant, and none for the other games.
+    await user.click(screen.getByRole('radio', { name: 'Fischer Random (Chess960)' }));
+    expect(screen.getByRole('checkbox', { name: 'Undo before sending' })).toBeChecked();
+    await user.click(screen.getByRole('radio', { name: 'Yatzy' }));
+    expect(screen.queryByRole('checkbox', { name: 'Undo before sending' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: 'Chess' }));
+    await user.click(screen.getByRole('radio', { name: 'Standard' }));
+    await user.click(screen.getByRole('button', { name: 'Send challenge' }));
+    expect(create).toHaveBeenCalledWith(CREDENTIAL, UUID, { type: 'chess', friendPlayerId: HARALD.id, moveGrace: true });
+    expect(await screen.findByText(/Challenge sent to Harald/)).toBeInTheDocument();
+    expect(screen.queryByText(/didn’t confirm the Undo setting/)).not.toBeInTheDocument();
+  });
+
+  it('turned off, says moves are sent at once and sends that', async () => {
+    withGrace();
+    const create = vi.spyOn(gameApi, 'createChallenge').mockResolvedValue({ challenge: mine({ moveGrace: false }), link: null, duplicate: false });
+    const user = await toStart();
+    await user.click(screen.getByRole('checkbox', { name: 'Undo before sending' }));
+    expect(screen.getByRole('checkbox', { name: 'Undo before sending' })).toHaveAccessibleDescription(/Moves are sent the moment they are made\. There is no Undo\./);
+    expect(screen.getByText(/Moves are sent at once, without Undo\. The game starts when Harald accepts/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send challenge' }));
+    expect(create).toHaveBeenCalledWith(CREDENTIAL, UUID, { type: 'chess', friendPlayerId: HARALD.id, moveGrace: false });
+    expect(await screen.findByText(/Challenge sent to Harald/)).toBeInTheDocument();
+    expect(screen.queryByText(/didn’t confirm the Undo setting/)).not.toBeInTheDocument();
+  });
+
+  it('is not offered, and nothing is sent about it, where the backend does not say it knows the setting', async () => {
+    const create = vi.spyOn(gameApi, 'createChallenge').mockResolvedValue({ challenge: mine(), link: null, duplicate: false });
+    const user = await toStart();
+    expect(screen.queryByRole('checkbox', { name: 'Undo before sending' })).not.toBeInTheDocument();
+    expect(screen.getByText('You play White and Harald plays Black. The game starts when Harald accepts your challenge.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send challenge' }));
+    expect(create).toHaveBeenCalledWith(CREDENTIAL, UUID, { type: 'chess', friendPlayerId: HARALD.id });
+  });
+
+  it('an answer that does not confirm the choice: the challenge is kept and shown, the doubt is said, cancelling is offered, and nothing is made again', async () => {
+    withGrace();
+    // A backend that was rolled back after the form was opened: it makes the challenge and says nothing of the setting.
+    const create = vi.spyOn(gameApi, 'createChallenge').mockResolvedValue({ challenge: mine(), link: null, duplicate: false });
+    const cancel = vi.spyOn(gameApi, 'cancelChallenge').mockRejectedValueOnce(new NetworkError('lost')).mockResolvedValue({ challenge: mine({ state: 'cancelled' }) });
+    const user = await toStart();
+    await user.click(screen.getByRole('checkbox', { name: 'Undo before sending' }));
+    await user.click(screen.getByRole('button', { name: 'Send challenge' }));
+    expect(await screen.findByText(/Challenge sent to Harald/)).toBeInTheDocument();
+    const doubt = screen.getByText(/The game server didn’t confirm the Undo setting for this challenge\./).closest('[role="alert"]') as HTMLElement;
+    expect(doubt).toHaveTextContent('You asked for moves sent at once; the game may be played with Undo before sending instead. The challenge was sent and is under Waiting. You can keep it, or cancel it and send a new one later.');
+    expect(create).toHaveBeenCalledTimes(1);
+    // Cancelling is the player's to choose; a lost answer is said, and trying again is the same cancel.
+    await user.click(within(doubt).getByRole('button', { name: 'Cancel this challenge' }));
+    expect(await within(doubt).findByText(/Couldn’t confirm that it was cancelled/)).toBeInTheDocument();
+    await user.click(within(doubt).getByRole('button', { name: 'Cancel this challenge' }));
+    expect(await screen.findByText('Challenge cancelled. No game was started.')).toBeInTheDocument();
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(cancel).toHaveBeenLastCalledWith(CREDENTIAL, CHALLENGE_ID);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('the same doubt the other way round: asked with Undo, not confirmed', async () => {
+    withGrace();
+    vi.spyOn(gameApi, 'createChallenge').mockResolvedValue({ challenge: mine({ moveGrace: false }), link: null, duplicate: false });
+    const user = await toStart();
+    await user.click(screen.getByRole('button', { name: 'Send challenge' }));
+    expect(await screen.findByText(/You asked for Undo before sending; the game may be played with moves sent at once instead\./)).toBeInTheDocument();
+  });
+
+  it('is shown on a challenge before it is answered, to guest and host alike, and not where the server does not say', async () => {
+    signIn();
+    vi.mocked(gameApi.listChallenges).mockResolvedValue(
+      lists(
+        [challenge({ moveGrace: false }), challenge({ id: 'c-2', type: 'chess960', moveGrace: true }), challenge({ id: 'c-3' }), table({ id: 'c-4' })],
+        [mine({ id: 'c-5', moveGrace: false })],
+      ),
+    );
+    render(<App />);
+    const toAnswer = [...(await screen.findByRole('list', { name: 'Challenges to answer' })).querySelectorAll<HTMLElement>(':scope > li')];
+    expect(toAnswer[0]).toHaveTextContent('You play Black. Harald plays White. Moves are sent at once, without Undo.');
+    expect(toAnswer[1]).toHaveTextContent('You play Black. Harald plays White. Each move waits 5 seconds before it is sent, with Undo.');
+    // The chess challenge without the field, and the Yatzy table, say nothing of it.
+    expect(toAnswer.length).toBeGreaterThanOrEqual(3);
+    expect(toAnswer.filter((li) => /Undo|sent at once/.test(li.textContent ?? ''))).toHaveLength(2);
+    expect(outgoing()).toHaveTextContent(/You play White\. Harald plays Black\. Moves are sent at once, without Undo\./);
+  });
+
+  it('is shown on a challenge link before any sign-in', async () => {
+    const preview = (extra: object) => ({ challenge: { host: { displayName: 'Harald' }, type: 'chess', state: 'open', ...extra } }) as Awaited<ReturnType<typeof gameApi.previewChallengeLink>>;
+    for (const [extra, text] of [
+      [{ moveGrace: true }, /Harald plays White and you play Black\. Each move waits 5 seconds before it is sent, with Undo\. The game starts only if you accept\./],
+      [{ moveGrace: false }, /Harald plays White and you play Black\. Moves are sent at once, without Undo\. The game starts only if you accept\./],
+    ] as const) {
+      vi.spyOn(gameApi, 'previewChallengeLink').mockResolvedValue(preview(extra));
+      window.location.hash = `#/challenge/${TOKEN}`;
+      const view = render(<App />);
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      view.unmount();
+    }
+    // A backend that does not say: nothing is claimed.
+    vi.spyOn(gameApi, 'previewChallengeLink').mockResolvedValue(preview({}));
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Harald challenges you to Chess' })).toBeInTheDocument();
+    expect(screen.queryByText(/Undo|sent at once/)).not.toBeInTheDocument();
+  });
+});
+
 describe('a challenge link', () => {
   const open = () => {
     window.location.hash = `#/challenge/${TOKEN}`;

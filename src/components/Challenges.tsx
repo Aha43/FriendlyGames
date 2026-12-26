@@ -4,7 +4,7 @@
 import { useId, useRef, useState, type FormEvent, type Ref } from 'react';
 import { typeLabel } from '../games/registry';
 import { listNames } from '../games/yatzy';
-import { challengeGame, noticeHeadline, noticeText, PRESET_LABELS, readiness, REASON_MAX, setup } from '../shared/challenges';
+import { challengeGame, graceLine, noticeHeadline, noticeText, PRESET_LABELS, readiness, REASON_MAX, setup } from '../shared/challenges';
 import { ApiError, gameApi, NetworkError, type Challenge, type DeclinePreset, type DeclineReason, type Notice } from '../shared/gameApi';
 import { challengeLink, forgetInvitation, invitationFor, type Identity } from '../shared/identity';
 import { navigate } from '../shared/route';
@@ -172,7 +172,9 @@ export function GuestChallenge({ identity, challenge, onChanged, onIdentityRejec
   return (
     <li className="challenge">
       <p className="challenge-title">{accepted ? `${host}’s ${challengeGame(challenge)} challenge` : `${host} challenges you to ${challengeGame(challenge)}`}</p>
-      <p className="challenge-meta">{setup(challenge, identity.playerId)}</p>
+      <p className="challenge-meta">
+        {setup(challenge, identity.playerId)} {graceLine(challenge)}
+      </p>
       <p className="challenge-meta">
         {accepted ? 'You accepted. ' : ''}
         {readiness(challenge, identity.playerId)} The game starts when everyone has accepted.
@@ -241,7 +243,9 @@ export function HostChallenge({ identity, challenge, onChanged, onIdentityReject
       <p className="challenge-title">
         Your {challengeGame(challenge)} challenge to {listNames(names)}
       </p>
-      <p className="challenge-meta">{setup(challenge, identity.playerId)}</p>
+      <p className="challenge-meta">
+        {setup(challenge, identity.playerId)} {graceLine(challenge)}
+      </p>
       <p className="challenge-meta">{readiness(challenge, identity.playerId)} The game starts when everyone has accepted.</p>
       {challenge.invitedEmail && (
         <p className="invited-email">

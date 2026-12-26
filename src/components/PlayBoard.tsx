@@ -1,7 +1,7 @@
 // The interactive board: selection by tap or keyboard, legal-move hints, promotion choice,
 // Fischer Random castle controls and focus handling. Used by local and shared play, for every
 // chess-family type; the caller supplies the position and decides what an action does.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import type { Color } from '@shared/chess/board.ts';
 import { castleLabel, type BoardAction, type CastleOption, type Position, type PromotionPiece } from '../games/chessFamily';
 import ChessBoard from './ChessBoard';
@@ -14,6 +14,10 @@ interface PlayBoardProps {
   orientation?: Color;
   /** An action waiting for the server; shown on the board and highlighted as unsaved. */
   pendingMove?: { from: string; to: string } | null;
+  /** What it is called on its square; "not saved yet" unless said otherwise. */
+  pendingLabel?: string;
+  /** For the page to put keyboard focus on a square, e.g. after a held move is undone (#191). */
+  controls?: Ref<PlayBoardControls>;
   /** Called with a legal move, or a castle offered by the position. */
   onAction: (action: BoardAction) => void;
   /** Feedback for taps that do not make a move; null clears it. */
@@ -21,13 +25,18 @@ interface PlayBoardProps {
   /** Why a piece of this colour cannot be moved right now. */
   explainBlocked: (color: Color) => string;
 }
-
+export interface PlayBoardControls {
+  /** Move keyboard focus to this square, with nothing selected. */
+  focus: (square: string) => void;
+}
 
 export default function PlayBoard({
   position,
   movable,
   orientation = 'w',
   pendingMove = null,
+  pendingLabel,
+  controls,
   onAction,
   onNotice,
   explainBlocked,
@@ -45,6 +54,19 @@ export default function PlayBoard({
     boardFrameRef.current?.querySelector<HTMLElement>(`[data-square="${restoreFocusTo.current}"]`)?.focus();
     restoreFocusTo.current = null;
   }, [pendingPromotion, focusRequest]);
+
+  useImperativeHandle(
+    controls,
+    () => ({
+      focus(square: string) {
+        setSelected(null);
+        setFocusSquare(square);
+        restoreFocusTo.current = square;
+        setFocusRequest((n) => n + 1);
+      },
+    }),
+    [],
+  );
 
   const { status, turn } = position;
   const canMove = (color: Color) =>
@@ -116,6 +138,7 @@ export default function PlayBoard({
         targets={new Set(targets.keys())}
         lastMove={pendingMove ? null : position.lastMove}
         pendingMove={pendingMove}
+        pendingLabel={pendingLabel}
         checkSquare={checkSquare}
         focusSquare={focusSquare}
         disabled={status.kind !== 'playing' || movable === null}

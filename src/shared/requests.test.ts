@@ -72,6 +72,17 @@ describe('what counts as the same start', () => {
     expect(sameIntent(byEmail, { game: 'chess', with: { kind: 'email', email: 'other@example.test' } })).toBe(false);
   });
 
+  it('chess: the Undo choice is part of the request (#191), so another choice is another request', () => {
+    const on: StartIntent = { ...CHESS, moveGrace: true };
+    const off: StartIntent = { ...CHESS, moveGrace: false };
+    expect(sameIntent(on, { ...CHESS, moveGrace: true })).toBe(true);
+    expect(sameIntent(off, { ...CHESS, moveGrace: false })).toBe(true);
+    expect(sameIntent(on, off)).toBe(false);
+    // Asked where no choice was offered, and asked with one: not the same request either.
+    expect(sameIntent(CHESS, on)).toBe(false);
+    expect(sameIntent(CHESS, off)).toBe(false);
+  });
+
   it('Yatzy: the same mode and the same guests in the same order', () => {
     expect(sameIntent(TABLE, { ...TABLE, guests: [...TABLE.guests] })).toBe(true);
     expect(sameIntent(TABLE, { ...TABLE, mode: 'forced' })).toBe(false);
@@ -84,6 +95,62 @@ describe('what counts as the same start', () => {
     expect(describeIntent(CHESS)).toBe('Chess with Harald');
     expect(describeIntent({ game: 'chess960', with: { kind: 'email', email: 'friend@example.test' } })).toBe('Fischer Random with a friend you invite by link');
     expect(describeIntent(TABLE)).toBe('Yatzy (Free) with Harald and Ingrid');
+  });
+});
+
+describe('the Undo choice in a start (#191)', () => {
+  const targetOf = async (intent: StartIntent, answer = sentAnswer()) => {
+    forgetRequests();
+    const create = vi.spyOn(gameApi, 'createChallenge').mockResolvedValue(answer);
+    create.mockClear();
+    expect(start(intent)).toBe(true);
+    await settled();
+    return create.mock.calls.at(-1)![2];
+  };
+
+  it('is sent only where the form offered it: without it the request has no such field at all', async () => {
+    expect(await targetOf(CHESS)).toEqual({ type: 'chess', friendPlayerId: 'p-harald' });
+    expect(await targetOf({ ...CHESS, moveGrace: true }, sentAnswer({ moveGrace: true }))).toEqual({ type: 'chess', friendPlayerId: 'p-harald', moveGrace: true });
+    expect(await targetOf({ game: 'chess960', with: { kind: 'email', email: 'friend@example.test' }, moveGrace: false }, sentAnswer({ moveGrace: false }))).toEqual({
+      type: 'chess960',
+      friendEmail: 'friend@example.test',
+      moveGrace: false,
+    });
+    // Never for the other games.
+    expect(await targetOf(TABLE)).not.toHaveProperty('moveGrace');
+    expect(await targetOf({ game: 'wordduel', language: 'no', with: harald })).not.toHaveProperty('moveGrace');
+  });
+
+  it('an answer that says the same is a plain "sent"; one that does not is sent and unconfirmed, never made again', async () => {
+    for (const asked of [true, false]) {
+      await targetOf({ ...CHESS, moveGrace: asked }, sentAnswer({ moveGrace: asked }));
+      expect(startRequest('p-arne')).toMatchObject({ state: 'done', outcome: { kind: 'sent', token: null, challengeId: 'ch-1' } });
+      expect((startRequest('p-arne') as { outcome: object }).outcome).not.toHaveProperty('unconfirmed');
+      // An answer with no setting (a backend that dropped the field) or with the other one.
+      for (const echoed of [undefined, !asked]) {
+        await targetOf({ ...CHESS, moveGrace: asked }, sentAnswer(echoed === undefined ? {} : { moveGrace: echoed }));
+        expect(startRequest('p-arne')).toMatchObject({ state: 'done', outcome: { kind: 'sent', challengeId: 'ch-1', unconfirmed: { asked } } });
+        expect(vi.mocked(gameApi.createChallenge)).toHaveBeenCalledTimes(1);
+      }
+    }
+    // Nothing asked, nothing to confirm, whatever the answer says.
+    await targetOf(CHESS, sentAnswer({ moveGrace: true }));
+    expect((startRequest('p-arne') as { outcome: object }).outcome).not.toHaveProperty('unconfirmed');
+  });
+
+  it('a retry of an unconfirmed start is the same request with the same choice; another choice is refused until that one is settled', async () => {
+    const off: StartIntent = { ...CHESS, moveGrace: false };
+    const create = vi.spyOn(gameApi, 'createChallenge').mockRejectedValueOnce(new NetworkError('lost')).mockResolvedValue(sentAnswer({ moveGrace: false }));
+    expect(start(off)).toBe(true);
+    await settled();
+    expect(startRequest('p-arne')).toMatchObject({ state: 'unconfirmed' });
+    expect(start({ ...CHESS, moveGrace: true })).toBe(false);
+    expect(start(CHESS)).toBe(false);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(start(off)).toBe(true);
+    await settled();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[1].slice(1)).toEqual(create.mock.calls[0].slice(1));
   });
 });
 
@@ -101,7 +168,7 @@ describe('starting a game', () => {
     const [credential, requestId, target] = create.mock.calls[0];
     expect(credential).toBe(ARNE.credential);
     expect(target).toEqual({ type: 'yatzy', mode: 'free', friendPlayerIds: ['p-harald', 'p-ingrid'] });
-    expect(startRequest('p-arne')).toEqual({ intent: TABLE, requestId, state: 'done', outcome: { kind: 'sent', token: null }, seen: false });
+    expect(startRequest('p-arne')).toEqual({ intent: TABLE, requestId, state: 'done', outcome: { kind: 'sent', token: null, challengeId: 'ch-1' }, seen: false });
     expect(changes).toHaveBeenCalledTimes(2); // sending, then done
 
     markStartSeen('p-arne');

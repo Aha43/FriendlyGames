@@ -46,6 +46,12 @@ export interface SharedGame {
   canDelete?: boolean;
   /** Whether this player may cancel the game now (#133): its creator, while nobody has joined. */
   canCancel?: boolean;
+  /**
+   * Whether moves in this game wait five seconds, with Undo, before they are sent (#190, #191).
+   * Fixed when the game was set up. A backend from before the setting sends no such field:
+   * that means unconfirmed, not "on", and such a game is played with moves sent at once.
+   */
+  moveGrace?: boolean;
 }
 
 /** A seat at a table (Yatzy): turn order, `p1` being the host. */
@@ -280,6 +286,8 @@ export interface Challenge {
   mode: 'forced' | 'free' | null;
   /** Word duel only: the language both words and all guesses are in. */
   language?: DuelLanguage;
+  /** Chess and Fischer Random on a backend that knows the setting (#190): Undo before sending, or not. */
+  moveGrace?: boolean;
   state: 'pending' | 'started' | 'declined' | 'cancelled';
   revision: number;
   createdAt: string;
@@ -304,6 +312,8 @@ export interface ChallengeLinkPreview {
   type: string;
   /** Word duel only. */
   language?: DuelLanguage;
+  /** Chess and Fischer Random on a backend that knows the setting (#190). */
+  moveGrace?: boolean;
   /** `open`: can be answered. `own`: the viewer sent it. Otherwise where the viewer's own answer stands. */
   state: 'open' | 'own' | 'accepted' | 'started' | 'declined' | 'cancelled';
   challengeId?: string;
@@ -357,14 +367,17 @@ export interface Contract {
   wordDuel?: boolean;
   /** A backend that keeps statements at games (#188). Without it the site shows none and asks for none. */
   statements?: boolean;
+  /** A backend that knows the chess grace setting (#190). Without it the site offers no choice, sends none and holds no move. */
+  moveGrace?: boolean;
   /** `refused` once the owner has cut over: games then start through challenges only. */
   legacyStarts: 'allowed' | 'refused';
 }
 
 /** Who a challenge is for. */
 export type ChallengeTarget =
-  | { type: string; friendPlayerId: string }
-  | { type: string; friendEmail: string }
+  /** `moveGrace`: chess types only, and only to a backend whose contract names the setting (#190). */
+  | { type: string; friendPlayerId: string; moveGrace?: boolean }
+  | { type: string; friendEmail: string; moveGrace?: boolean }
   | { type: 'yatzy'; mode: 'forced' | 'free'; friendPlayerIds: string[] }
   | { type: 'wordduel'; language: DuelLanguage; friendPlayerId: string }
   | { type: 'wordduel'; language: DuelLanguage; friendEmail: string }

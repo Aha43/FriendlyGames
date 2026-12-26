@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useOwnSession } from '../shared/session';
 import { Answer } from '../components/Challenges';
-import { challengeGame, DUEL_SETUP } from '../shared/challenges';
+import { challengeGame, DUEL_SETUP, graceLine } from '../shared/challenges';
 import { ApiError, gameApi, NetworkError, type ChallengeLinkPreview } from '../shared/gameApi';
 import type { Identity } from '../shared/identity';
 import { navigate } from '../shared/route';
@@ -189,7 +189,7 @@ export default function ChallengePage({ identity, token, onIdentity, onIdentityR
           {page(
             `${name} challenges you to ${game}`,
             <p>
-              {type === 'wordduel' ? DUEL_SETUP : `${name} plays White and you play Black.`} The game starts only if you accept. If you’d
+              {type === 'wordduel' ? DUEL_SETUP : `${name} plays White and you play Black.`} {graceLine(loaded.challenge)} The game starts only if you accept. If you’d
               rather not, decline: {name} is told, and nothing is recorded as a loss.
             </p>,
           )}
