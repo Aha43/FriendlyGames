@@ -416,8 +416,9 @@ issue). One migration and the function; **the site is unchanged**.
 ### Deployed (#190)
 
 Merged from the owner's account on 2026-12-25 at 13:14 UTC as `1b03274`, from `2348804`; CI on
-that commit passed on real Supabase at the first attempt. Codex's verdict on `2348804`,
-including on the added `move_grace_fixed` column, was not reported to the implementer.
+that commit passed on real Supabase at the first attempt. Codex approved `2348804`,
+including the added `move_grace_fixed` column, in its review conversation with the owner
+before the merge (reported to the implementer on 2026-12-26).
 Reported on the owner's behalf: backups `20261225T160706Z-schema.sql` (38,615 bytes) and
 `-data.sql` (357,112 bytes); a first attempt that stopped at the secret-check preflight, the
 secret confirmed present, a retry that succeeded; the migration applied; backend `1b03274`
