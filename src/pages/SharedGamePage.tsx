@@ -115,11 +115,12 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
   const board = useRef<PlayBoardControls>(null);
   // A move of this player's that was held at this game and never sent: said until dismissed.
   // One left waiting by a page that is gone was not sent either.
-  useState(() => adoptOrphan(identity.playerId, gameId));
-  const unsent = useUnsentMove(identity.playerId, gameId);
-  // When the game was last read from the server, to say "still your turn" only if a reading
-  // made after the move was given up shows it.
-  const [readAt, setReadAt] = useState(0);
+  useState(() => adoptOrphan(identity, gameId));
+  const unsent = useUnsentMove(identity, gameId);
+  // When the latest reading of the game shown here was *asked for*, to say "still your turn"
+  // only if a reading begun after the move was given up shows it. When the answer arrived says
+  // nothing: a poll already on its way when the move was given up answers from before it.
+  const [readBegan, setReadBegan] = useState(0);
   const { gameIsAt, giveUp } = hold;
 
   // An unconfirmed action is resolved once the server's game (e.g. from polling) has moved past the
@@ -133,7 +134,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
 
   /** Accept a confirmed game from the server, never going back to an older revision. */
   const accept = useCallback(
-    (next: AnyGame) => {
+    (next: AnyGame, began = 0) => {
       if (isTable(next)) {
         if (tableView(next) && onTable) onTable(next);
         else setUnsupported(true);
@@ -151,16 +152,17 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
       // A move held on an older revision is never sent on a newer one: it is given up, and said.
       gameIsAt(next.revision);
       setGame((current) => (current && current.id === next.id && current.revision > next.revision ? current : next));
-      setReadAt(Date.now());
+      setReadBegan((latest) => Math.max(latest, began));
       if (next.status !== 'waiting') forgetInvitation(identity.credential, next.id);
     },
     [onTable, onDuel, identity.credential, gameIsAt],
   );
 
   const refresh = useCallback(async () => {
+    const began = Date.now();
     try {
       const { game } = await gameApi.getGame(identity.credential, gameId);
-      accept(game);
+      accept(game, began);
       setOffline(false);
     } catch (e) {
       if (e instanceof NetworkError || (e instanceof ApiError && e.status >= 500)) setOffline(true);
@@ -199,6 +201,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
     sending.current = true;
     setPending({ ...next, failure: null });
     setNotice(null);
+    const began = Date.now();
     try {
       const result = await gameApi.submitAction(
         identity.credential,
@@ -207,7 +210,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
         next.expectedRevision,
         next.action,
       );
-      accept(result.game);
+      accept(result.game, began);
       setPending(null);
       setOffline(false);
     } catch (e) {
@@ -222,7 +225,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
       } else {
         setPending(null);
         if (e instanceof ApiError && e.code === 'stale_revision' && e.game) {
-          accept(e.game);
+          accept(e.game, began);
           setNotice('The game changed before your move was saved. Here’s the latest position.');
         } else if (e instanceof ApiError && e.code === 'not_started') {
           // A game server without #33 refuses opening moves before the friend joins.
@@ -319,7 +322,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
           <h2>Game not found</h2>
           <p>This game doesn’t exist, was deleted, or isn’t one of yours.</p>
           {unsent && <p role="alert">Your move {unsent.name} was not sent.</p>}
-          <a className="button" href="#/" onClick={() => dismissUnsent(identity.playerId, gameId)}>
+          <a className="button" href="#/" onClick={() => dismissUnsent(identity, gameId)}>
             Your games
           </a>
         </section>
@@ -343,7 +346,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
   // While waiting, only the creator is seated, and may open on their own colour's turn (#33).
   const myTurn = game.status !== 'finished' && game.turn === me && !active && !held;
   // "Still your turn" is said only when a reading of the game made after the move was given up shows it.
-  const stillMyTurn = !!unsent && readAt > unsent.at && game.status !== 'finished' && game.turn === me && !active && !held;
+  const stillMyTurn = !!unsent && readBegan > unsent.at && game.status !== 'finished' && game.turn === me && !active && !held;
   const status = shownPosition.status;
   // Plates show the game's real state, even while an earlier position is being reviewed.
   const plateStatus = confirmedPosition.status;
@@ -412,7 +415,7 @@ export default function SharedGamePage({ identity, gameId, onIdentityRejected, o
           <div className="banner banner-warning unsent-move" role="alert">
             <p>{unsentText(unsent, stillMyTurn)}</p>
             <div className="button-row">
-              <button type="button" className="button" onClick={() => dismissUnsent(identity.playerId, gameId)}>
+              <button type="button" className="button" onClick={() => dismissUnsent(identity, gameId)}>
                 OK
               </button>
             </div>

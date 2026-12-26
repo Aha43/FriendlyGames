@@ -78,8 +78,8 @@ export function useMoveHold<T>({ credential, playerId, gameId, revision, onSend,
       const at = now.current;
       // Told to the player it was made by, at the game it was made in. A browser that has
       // changed hands is told nothing: the note goes with the session.
-      if (reason === 'session') holdEnded(at.playerId, at.gameId);
-      else holdUnsent(at.playerId, at.gameId, mine.name, reason, reason === 'changed' ? Date.now() - 1 : Date.now());
+      if (reason === 'session') holdEnded(at, at.gameId);
+      else holdUnsent(at, at.gameId, mine.name, reason);
       at.onUnsent?.(mine, reason);
     },
     [take],
@@ -104,7 +104,7 @@ export function useMoveHold<T>({ credential, playerId, gameId, revision, onSend,
                 : null;
       if (reason) return giveUp(reason, id);
       if (!take(id)) return;
-      holdEnded(at.playerId, at.gameId);
+      holdEnded(at, at.gameId);
       at.onSend(mine);
     },
     [giveUp, take],
@@ -116,7 +116,7 @@ export function useMoveHold<T>({ credential, playerId, gameId, revision, onSend,
       if (current.current || !alive.current) return false;
       const mine: HeldMove<T> = { id: nextId++, action, name, baseRevision, deadline: Date.now() + HOLD_MS, extra };
       current.current = mine;
-      holdStarted(now.current.playerId, now.current.gameId, name);
+      holdStarted(now.current, now.current.gameId, name);
       timer.current = setTimeout(() => release(mine.id, 'deadline'), HOLD_MS);
       setHeld(mine);
       return true;
@@ -128,7 +128,7 @@ export function useMoveHold<T>({ credential, playerId, gameId, revision, onSend,
   const undo = useCallback(
     (id?: number): HeldMove<T> | null => {
       const mine = take(id);
-      if (mine) holdEnded(now.current.playerId, now.current.gameId);
+      if (mine) holdEnded(now.current, now.current.gameId);
       return mine;
     },
     [take],

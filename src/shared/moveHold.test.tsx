@@ -9,7 +9,14 @@ import { adoptOrphan, forgetUnsent } from './unsentMove';
 const identity: Identity = { playerId: 'p-arne', displayName: 'Arne', credential: 'C'.repeat(43) };
 const GAME = 'g-1';
 const MOVE = { type: 'move', from: 'e2', to: 'e4' } as const;
-const stored = () => JSON.parse(sessionStorage.getItem('friendlygames.unsentMove') ?? 'null');
+/** What the tab keeps for the notice, without the session's fingerprint. */
+const stored = () => {
+  const raw = sessionStorage.getItem('friendlygames.unsentMove');
+  if (raw === null) return null;
+  const { session, ...rest } = JSON.parse(raw);
+  expect(session).toMatch(/^[0-9a-f]{8}$/);
+  return rest;
+};
 const visibility = (state: 'visible' | 'hidden') => {
   Object.defineProperty(document, 'visibilityState', { value: state, configurable: true });
   document.dispatchEvent(new Event('visibilitychange'));
@@ -232,7 +239,7 @@ describe('leaving while a move is held', () => {
     holdMove();
     expect(stored()).toEqual({ playerId: 'p-arne', games: { [GAME]: { state: 'held', name: 'e4' } } });
     // No event at all: the next page for this game finds the note.
-    adoptOrphan('p-arne', GAME);
+    adoptOrphan(identity, GAME);
     expect(stored().games[GAME]).toMatchObject({ state: 'unsent', name: 'e4', reason: 'closed' });
   });
 });
