@@ -524,7 +524,8 @@ only: no migration, no function change.
 
 Merged on the owner's word on 2026-12-26 at 23:23 UTC as `dd5797b`, from `67489b4`: the
 head Codex approved (`b9b3ac3`) rebased onto `main` after #198, with no difference in code
-or tests. Codex's re-review of the rebased head was not reported before the merge. CI on
+or tests. Codex explicitly re-reviewed and approved the rebased head `67489b4` in its
+conversation with the owner, confirming unchanged application and test code and green CI. CI on
 `main@dd5797b` passed on real Supabase at the first attempt. Read at 23:27 UTC, changing
 nothing: footer "v0.9.0 · Build dd5797b", contract unchanged.
 
