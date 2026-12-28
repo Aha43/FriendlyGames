@@ -520,6 +520,22 @@ only: no migration, no function change.
   a locked phone, `pagehide` on a real reload). Chromium's hidden state is simulated by an
   event in the journeys. The owner's iPhone trial is the acceptance gate for exactly that.
 
+### Published and accepted (#191)
+
+Merged on the owner's word on 2026-12-26 at 23:23 UTC as `dd5797b`, from `67489b4`: the
+head Codex approved (`b9b3ac3`) rebased onto `main` after #198, with no difference in code
+or tests. Codex's re-review of the rebased head was not reported before the merge. CI on
+`main@dd5797b` passed on real Supabase at the first attempt. Read at 23:27 UTC, changing
+nothing: footer "v0.9.0 · Build dd5797b", contract unchanged.
+
+**The owner's iPhone trial, reported on 2026-12-28, passed.** iPhone 14 Plus, iOS 27.2.1,
+Safari: a move sent after the 5 seconds, Undo, Send now, and leaving or locking the phone
+with a move waiting and then seeing the notice all worked; the countdown and its buttons
+stayed visible and uncovered as Safari's toolbar moved. Nothing odd was reported. Not
+reported: the game type, whether the game was new or existing, and the turned-off choice.
+With this the acceptance gate for #191 is met. The full record is in
+[deployment.md](deployment.md#deployed-versions).
+
 ## Release gates and exclusions
 
 #192 collects actual owner observations: statements across two browsers and a
