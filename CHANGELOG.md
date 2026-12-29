@@ -6,6 +6,17 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ## Unreleased
 
+### Added
+
+- **Face each player** in *Play on one device*, for Chess and Fischer Random: a choice by the
+  board that turns Black's pieces to face the player sitting at the top, for two people with a
+  tablet or phone laid flat between them. Only the pieces turn: the board stays with White at
+  the bottom and never flips, squares keep their names and places, and moving works as
+  before. When Black promotes, the four pieces to choose from are turned too. Things to know:
+  it is off until you turn it on, and a reload or the other game type starts with it off
+  again (a new game keeps it); words, square names and buttons still face White; captured
+  pieces by the players' names are not turned; games with friends are unchanged (#204).
+
 ## v0.10.0 — A voice at the table (2026-12-29)
 
 Sprint 13. The release date is when this version was prepared; the `v0.10.0` tag marks the

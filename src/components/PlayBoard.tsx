@@ -12,6 +12,8 @@ interface PlayBoardProps {
   /** Which side the person at this device may move now: both (local play), one, or none. */
   movable: Color | 'both' | null;
   orientation?: Color;
+  /** One-device play across a table: Black's artwork faces the player at the top (#204). */
+  facePlayers?: boolean;
   /** An action waiting for the server; shown on the board and highlighted as unsaved. */
   pendingMove?: { from: string; to: string } | null;
   /** What it is called on its square; "not saved yet" unless said otherwise. */
@@ -34,6 +36,7 @@ export default function PlayBoard({
   position,
   movable,
   orientation = 'w',
+  facePlayers = false,
   pendingMove = null,
   pendingLabel,
   controls,
@@ -142,6 +145,7 @@ export default function PlayBoard({
         checkSquare={checkSquare}
         focusSquare={focusSquare}
         disabled={status.kind !== 'playing' || movable === null}
+        facePlayers={facePlayers}
         onFocusSquare={setFocusSquare}
         onActivate={activate}
         onCancel={() => setSelected(null)}
@@ -168,6 +172,7 @@ export default function PlayBoard({
       {pendingPromotion && (
         <PromotionPicker
           color={turn}
+          facePlayers={facePlayers}
           onChoose={(piece) => {
             restoreFocusTo.current = pendingPromotion.to;
             move(pendingPromotion.from, pendingPromotion.to, piece);

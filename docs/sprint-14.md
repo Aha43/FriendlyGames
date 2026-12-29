@@ -109,6 +109,27 @@ third feature. A branch preview can support the iPad trial without a merge; its 
 saves belong to that preview origin and are separate from the live site's saves. Record
 which origin/build was tried. CI tablet viewports remain Chromium, not Safari evidence.
 
+## As built in #204
+
+- The choice is a checkbox, **Face each player**, in the one-device page's panel beside or
+  below the board. Its state lives in `LocalPage` (React state only): `App` keys that page
+  by game type, so a reload or the other type starts ordinary, and *New game*, which only
+  remounts the board, keeps it. Nothing is written to local or session storage for it.
+- It travels as one display prop, `facePlayers`, from `LocalPage` through `ChessTable` and
+  `PlayBoard` to `ChessBoard` and `PromotionPicker`. With it, a Black piece's image gets the
+  class `piece-turned` (`transform: rotate(180deg)`). No square, label, handler, rule or
+  record is involved, and no component is remounted by a change. The default is off, so the
+  shared game page, which passes nothing, is unchanged.
+- The promotion dialog is unchanged apart from the artwork: it stays modal, so the choice
+  cannot be changed while it is open. Captured-piece plates, coordinates, the square-name
+  bubble, target labels, castle buttons and all words face White.
+- Checked on the actual routes in Chromium (desktop and Pixel 7 projects, plus 820×1180,
+  1180×820 and 320×640 viewports): computed transforms, unchanged square and piece
+  positions, moves and captures by both colours, promotion by both sides with Cancel by key
+  and button, standard castling by both sides, Fischer Random castle controls for both
+  sides, selection kept across a change, keyboard directions, saves and separate histories.
+  **Not checked:** Safari, any real tablet, and a screen reader.
+
 ## Code boundary and evidence
 
 At released v0.10.0, LocalPage selects the rules and renders ChessTable, which owns the

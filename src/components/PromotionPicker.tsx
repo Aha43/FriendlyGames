@@ -12,11 +12,13 @@ const CHOICES: { type: PromotionPiece; name: string }[] = [
 
 interface PromotionPickerProps {
   color: Color;
+  /** The artwork faces the promoting side's player: Black's is turned (#204). The words are not. */
+  facePlayers?: boolean;
   onChoose: (piece: PromotionPiece) => void;
   onCancel: () => void;
 }
 
-export default function PromotionPicker({ color, onChoose, onCancel }: PromotionPickerProps) {
+export default function PromotionPicker({ color, facePlayers = false, onChoose, onCancel }: PromotionPickerProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const firstRef = useRef<HTMLButtonElement>(null);
 
@@ -79,7 +81,7 @@ export default function PromotionPicker({ color, onChoose, onCancel }: Promotion
               className="promotion-choice"
               onClick={() => onChoose(choice.type)}
             >
-              <img src={pieceImage({ color, type: choice.type })} alt="" />
+              <img className={facePlayers && color === 'b' ? 'piece-turned' : undefined} src={pieceImage({ color, type: choice.type })} alt="" />
               <span>{choice.name}</span>
             </button>
           ))}

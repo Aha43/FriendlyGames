@@ -342,6 +342,10 @@ h2 {
   pointer-events: none;
 }
 
+/* Face each player (#204): only Black's artwork turns, for the player at the top of a device
+   laid flat. The square, its name, its hit area and everything else stay as they are. */
+.piece-turned { transform: rotate(180deg); }
+
 .coord {
   position: absolute;
   font-size: clamp(0.66rem, 2.2vw, 0.82rem);
@@ -2371,3 +2375,21 @@ main:focus { outline: none; }
 }
 .unsent-move .button-row { margin-top: 0.5rem; }
 .move-grace-help { margin: 0 0 0.6rem; }
+
+/* ---------- Face each player (#204) ---------- */
+
+.face-choice {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+  margin: 0 0 0.7rem;
+  padding: 0.55rem 0.6rem;
+  min-height: 2.75rem;
+  border: 2px solid var(--paper-edge);
+  border-radius: 12px;
+  background: #fffaf0;
+  cursor: pointer;
+}
+.face-choice:has(input:checked) { border-color: var(--wood-dark); box-shadow: inset 0 0 0 1px var(--wood-dark); }
+.face-choice:has(input:focus-visible) { outline: 3px solid #2f6fd6; outline-offset: 2px; }
+.face-choice input { flex: none; width: 1.15rem; height: 1.15rem; margin: 0.2rem 0 0; }

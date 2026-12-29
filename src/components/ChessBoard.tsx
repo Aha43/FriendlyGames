@@ -18,6 +18,8 @@ interface ChessBoardProps {
   /** The square that holds keyboard focus (roving tabindex). */
   focusSquare: string;
   disabled?: boolean;
+  /** Black's artwork turned to face a player sitting at the top of the board (#204). Display only. */
+  facePlayers?: boolean;
   onFocusSquare: (square: string) => void;
   onActivate: (square: string) => void;
   onCancel: () => void;
@@ -45,6 +47,7 @@ export default function ChessBoard({
   checkSquare,
   focusSquare,
   disabled = false,
+  facePlayers = false,
   onFocusSquare,
   onActivate,
   onCancel,
@@ -156,7 +159,14 @@ export default function ChessBoard({
                       {FILES[c]}
                     </span>
                   )}
-                  {piece && <img className="piece" src={pieceImage(piece)} alt="" draggable={false} />}
+                  {piece && (
+                    <img
+                      className={facePlayers && piece.color === 'b' ? 'piece piece-turned' : 'piece'}
+                      src={pieceImage(piece)}
+                      alt=""
+                      draggable={false}
+                    />
+                  )}
                   {isTarget && (
                     // The destination's real name, whichever way the board faces. Accessible
                     // names already say "legal move", so this is visual only.
