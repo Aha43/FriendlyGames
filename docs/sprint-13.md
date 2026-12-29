@@ -752,20 +752,21 @@ milestone closed. Those are the owner's. #11 and #116 are untouched.
 
 ## Released as v0.10.0 (2026-12-29)
 
-Recorded after the fact, from git, GitHub, the live site and the handover; nothing here
-was done by the implementer.
+Recorded after the fact, from git, GitHub, the live site and what Codex confirmed in
+review; nothing here was done by the implementer.
 
-- **Merge.** The release PR #201 had one head, `0b741d4`. GitHub shows it merged from the
-  owner's account on 2026-12-29 at 12:49:54 UTC as `5d6640d`. GitHub holds no review on
-  the PR: Codex's exact-head review and the owner's acceptance happened in their
-  conversation and were not relayed to the implementer beyond the statement that the
-  release is published.
+- **Review and merge.** The release PR #201 had one head, `0b741d4`. Codex explicitly
+  approved it at that head and then merged it on the owner's instruction as `5d6640d`
+  (both as Codex confirmed from its conversation with the owner in its review of #202;
+  neither is on GitHub as a review or comment). GitHub shows the merge from the owner's
+  account on 2026-12-29 at 12:49:54 UTC.
 - **Tag and release.** Annotated tag `v0.10.0` on `5d6640d`, made at 13:23:38 UTC with the
   message "v0.10.0 — A voice at the table"; GitHub release of the same name published at
   13:23:41 UTC from the owner's account, the latest release, not a draft or prerelease,
-  with notes equal to the changelog section. The owner ran `make release`; its output was
-  not shown to the implementer and is not quoted. As relayed, it confirms the backend
-  healthy at `1b03274`.
+  with notes equal to the changelog section. The owner ran `make release`: his terminal
+  output, pasted to Codex, confirms that it tagged and published v0.10.0 at `5d6640d` with
+  the backend healthy at `1b03274` (as Codex confirmed in its review of #202; not seen by
+  the implementer and not quoted).
 - **CI on `main@5d6640d`.** [Run 52524212501](https://github.com/Aha43/FriendlyGames/actions/runs/52524212501)
   passed on real Supabase at the first attempt: 1301 unit, 413 backend and 25 migration
   rehearsals, 194 browser journeys and 9 with the v0.6.0, v0.8.0 and v0.9.0 sites; none
