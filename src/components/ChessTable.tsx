@@ -28,6 +28,8 @@ interface ChessTableProps {
   headTop?: ReactNode;
   /** Shown at the top of the side panel (e.g. what one-device play is). */
   panelTop?: ReactNode;
+  /** Black's pieces turned to face the player across the device (#204). Never part of the record. */
+  facePlayers?: boolean;
   /** Shown at the end of the side panel (e.g. a short explanation of the type). */
   panelEnd?: ReactNode;
 }
@@ -43,7 +45,7 @@ function statusText(status: GameStatus, players: Record<Color, string>): string 
   }
 }
 
-export default function ChessTable({ players, rules = chessRules, label = 'Chess', headTop, panelTop, panelEnd }: ChessTableProps) {
+export default function ChessTable({ players, rules = chessRules, label = 'Chess', headTop, panelTop, panelEnd, facePlayers = false }: ChessTableProps) {
   const [record, setRecord] = useState<ChessRecord>(() => loadGame(rules) ?? rules.newRecord());
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmingNewGame, setConfirmingNewGame] = useState(false);
@@ -79,6 +81,7 @@ export default function ChessTable({ players, rules = chessRules, label = 'Chess
           key={boardKey}
           position={position}
           movable="both"
+          facePlayers={facePlayers}
           onAction={(action) => {
             const next = rules.apply(record, action);
             if (next) setRecord(next);
