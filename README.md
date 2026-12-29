@@ -85,6 +85,7 @@ castle, select your king and use a castle button: king and rook end on g/f (king
 - [Sprint 11 — Less scrolling, easier play](docs/sprint-11.md) (v0.8.0, released)
 - [Sprint 12 — Word duel with friends](docs/sprint-12.md) (v0.9.0, released 2026-12-23; includes Log out)
 - [Sprint 13 — A voice at the table](docs/sprint-13.md) (v0.10.0, released; includes Undo before sending)
+- [Sprint 14 — Across the table](docs/sprint-14.md) (v0.11.0, proposed; one-device chess on a flat iPad)
 - [Game-type architecture plan](docs/game-types.md)
 - [How the app is opened, and where it starts](docs/launch-paths.md)
 - [Source publication](docs/source-publication.md)

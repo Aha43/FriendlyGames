@@ -1,0 +1,156 @@
+# Sprint 14 — Across the table
+
+[v0.11.0](https://github.com/Aha43/FriendlyGames/milestone/15), proposed under
+[#203](https://github.com/Aha43/FriendlyGames/issues/203). The owner wants to lay an iPad
+flat between two people in a pub or park and use it as their chessboard. The selected
+scope is two presentation improvements to **Play on one device**, for **Chess and Fischer
+Random**. Claude reviews this plan against the code before implementation; the owner
+then authorizes the plan merge. This PR changes planning documents only.
+
+## Ordered work
+
+| Order | Issue | Result and gate |
+| --- | --- | --- |
+| Plan | [#203](https://github.com/Aha43/FriendlyGames/issues/203) | This plan and acceptance criteria; Claude feasibility review, then owner merge. |
+| 1 | [#204](https://github.com/Aha43/FriendlyGames/issues/204) | Opt-in Face each player, fixed board and side-facing artwork; preserve local play and shared presentation. |
+| 2 | [#205](https://github.com/Aha43/FriendlyGames/issues/205) | Opt-in Board only, large complete board with essential controls and safe exit; owner real-iPad gate. |
+| 3 | [#206](https://github.com/Aha43/FriendlyGames/issues/206) | Integrated qualification, owner acceptance, version/changelog preparation and later release record. |
+
+One issue/branch/PR at a time from updated main. Claude implements/tests and stops;
+Codex reviews the exact head; the owner authorizes merges and release. An implementation
+PR may publish before the next is ready if the owner authorizes it. A live-build trial
+requires an explicitly authorized merge; otherwise arrange a branch preview or local build
+reachable by the owner's iPad. A passing Chromium run is not an iPad trial.
+
+## Owner-selected experience
+
+### Face each player
+
+Two players face one another across the iPad. White pieces face the player at the bottom;
+Black pieces face the player at the top. Only Black's piece artwork rotates 180 degrees.
+The board stays in its current standard White-bottom layout, including after a move.
+Square names, ranks/files, touch hit targets and keyboard arrow directions do not rotate.
+Every moved, captured or promoted piece retains its correct identity and facing.
+
+This is an optional presentation choice, off by default, available in both one-device
+chess types. It is independent of Board only. Shared boards and replay do not gain it.
+Promotion artwork follows the promoting side. Text, coordinates, status, square-name
+bubble and control labels stay upright facing White; dual-facing text is outside this
+sprint. Captured-piece plates keep their existing artwork. All four promotion choices and
+Cancel remain available from touch and keyboard. The Face each player toggle lives in
+normal view, reachable through Exit, and is inert while the promotion dialog is open.
+
+### Board only
+
+An explicit button expands the local board to the largest complete square that fits the
+visible viewport, after reserving space for the exit and essential controls. Hide the
+normal top bar, credits, background decoration, side panels, history and captured-piece
+plates. Keep minimal turn/check/result feedback, the existing notice line (including
+illegal-move and explicit-castling guidance), and a clearly named **Exit board only**
+control. Do not distort the board to fill a rectangular screen: unused margins are fine.
+
+This is an in-page view for iPad Safari. Native fullscreen is not implemented this sprint;
+there are no Fullscreen API or system-fullscreen exit states to manage. No orientation
+lock or wake-lock feature is selected. Browser/OS chrome may remain; maximize the usable
+page viewport rather than promise control of the entire physical display.
+
+Promotion, legal-move feedback and explicit castling remain usable in Board only. In
+particular Fischer Random must retain its existing unambiguous castling controls even
+when the king moves zero or one square. Reserve a fixed control strip in Fischer Random,
+even while no king is selected, so showing the castle buttons does not shrink or shift
+the board under a finger. Keep board geometry stable when ordinary notices or castle
+controls appear; reducing its size throughout is preferable to a sudden reflow. Show the
+finished result and let the player exit; never silently start over. New game, game-type choice and
+full history can remain in normal view, reachable through Exit. During a modal promotion,
+the visible exit and all other outside controls are inert until promotion is chosen or
+cancelled; Cancel is always reachable inside the dialog. Exiting never selects a piece.
+
+## Planning defaults for Claude to review
+
+- Both choices are opt-in and live in local-page memory, separate from game records. No
+  new storage format or preference persistence. Reload restores the saved game in normal
+  presentation. Navigating to another game type starts its normal view; changing either
+  display choice or starting a new game in the same view preserves the other choice.
+- Enter/exit Board only by its buttons preserves position, ordered history and selected
+  square. The modal promotion makes Enter, Exit and the Face each player toggle inert;
+  choose or cancel promotion before using them. An open promotion survives resize and
+  device rotation. Do not remount the stateful board/table to change layout. Existing saves
+  keep working separately for Chess and Fischer Random; moves use the current save path.
+- Entry moves focus deliberately into the expanded view (exit or board). Hidden normal
+  content cannot retain keyboard focus. Exit restores a visible control without moving a
+  piece. Escape performs exactly one step per press: cancel promotion, else clear the
+  current selection, else exit Board only. Consume the handled key so it cannot also exit
+  through a parent handler. Selection preservation applies to the Exit button; keyboard
+  Escape deliberately clears selection first. No focus trap that prevents leaving.
+- Exit is visible, plainly named and at least 44 px high/wide. Fit the board and controls
+  within the dynamic visible viewport, respecting safe areas and toolbar changes. Nothing
+  is cropped, horizontally scrollable or hidden by browser chrome; controls never cover
+  a square the player needs. At small sizes prioritize operability over a literal board
+  filling every pixel. Check reduced motion, readable focus and existing keyboard names.
+- Remove any shell/layout changes whenever local Board only is exited or its page is
+  replaced/unmounted, including navigation or external app/session events that replace
+  the page. Do not rely only on the Exit button; later routes get the usual app shell.
+- Local play remains immediate. Shared chess's five-second Undo and its setting do not
+  migrate into local play. No new local takeback feature, player accounts, network game,
+  voice statements, clocks, AI, automatic board flipping or game rule changes.
+
+Claude should challenge an infeasible interaction or scope change in the plan review,
+not improvise a new product decision in implementation. A compact sketch/screenshots in
+#205 are sufficient; no separate design-project issue is planned.
+
+## Clarifications after Claude review
+
+Claude reviewed plan head `f7b0a94` against `main@cd1916e` and found no feasibility blocker.
+The promotion-modal restriction, one-step Escape order, essential notice line and fixed
+Fischer Random castling strip above settle its four findings. Also accepted: White-facing
+text, ordinary captured plates, Face toggle in normal view, no native fullscreen, and
+cleanup when a page is replaced. These clarify the original criteria rather than add a
+third feature. A branch preview can support the iPad trial without a merge; its local
+saves belong to that preview origin and are separate from the live site's saves. Record
+which origin/build was tried. CI tablet viewports remain Chromium, not Safari evidence.
+
+## Code boundary and evidence
+
+At released v0.10.0, LocalPage selects the rules and renders ChessTable, which owns the
+record and saves. PlayBoard owns selection/promotion/castling and is shared with network
+play; ChessBoard owns artwork, hit targets and keyboard navigation. App owns the global
+shell. Prefer explicit local presentation props/state through this boundary, with current
+behaviour as the default, rather than globally rotating pieces or hiding every app route.
+No implementation strategy may change the rules, save records, full move history or API.
+
+Each feature PR exercises its claimed path through actual local routes. Cover both
+colours, both game types, legal moves, capture, promotion/Cancel and castling, with ordinary
+and facing pieces. Board-only tests cover entering/exiting, selection and promotion
+preservation, modal inertness, reload/save recovery, resize/rotation, one-step keyboard
+focus/Escape handling and navigation back to the normal shell. Check that castle controls
+appearing do not shift board squares, and that notices remain visible. A visual snapshot
+alone cannot prove a move or save survived.
+Inspect tablet portrait/landscape, desktop and 320 px; include screenshots. Check that
+shared boards, Undo, statements and other games are unaffected by shell/CSS changes.
+
+Existing check/backend/migration/browser and released-site checks remain intact on real
+Supabase CI. Stand-in results are supplementary and disclosed. Do not weaken assertions
+or add retries to make the new presentation pass; #116 remains separate. No production
+players or shared games are written by routine qualification.
+
+## Acceptance, release and deployment
+
+The owner tries the combined view on a real iPad laid flat, in Safari: both sides' pieces,
+a move by each side, enter/exit, portrait/landscape and moving toolbar, promotion, explicit
+Fischer Random castling, and reload resuming the same game. Record actual device, browser,
+build and observations, and leave untried cases explicit. This is the device gate for #205
+and release acceptance. A failed trial returns to implementation/review or to the owner
+for a documented scope decision; a code approval alone does not satisfy it.
+
+#206 prepares 0.11.0 only after integrated evidence and owner acceptance of any remaining
+limits. Keep user-visible implementation entries under Unreleased until that release PR.
+The owner authorizes its merge and runs make release; then a reviewed docs-only record
+captures the tag/release and actual live commits. Do not close milestones or #11/#116 by
+inference. Maxi Yatzy and other backlog work remain outside this sprint.
+
+This sprint is site-only: no backend deploy or migration is expected. Frontend merges
+auto-publish. Current released baseline is v0.10.0 at tag 5d6640d; the backend was last
+reported at 1b03274. Re-read actual live state when qualifying rather than infer it from
+local HEAD. Rollback republishes a previous site build, with existing local save records
+unchanged; no backend rollback is required. No tag, release or production change is made
+by this planning PR.

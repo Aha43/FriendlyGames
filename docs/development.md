@@ -1,13 +1,12 @@
 # Development workflow
 
-The [roadmap](roadmap.md) names version destinations. The active route is
-[Sprint 13](sprint-13.md), v0.10.0 — A voice at the table: one replaceable statement
-per player and Undo before sending for both shared chess types. The statement backend
-(#188, [decision 0005](decisions/0005-game-statements.md)) is deployed (`687a0c8`) and its
-screen (#189) is live (`b5d4cbe`). The chess grace setting's backend (#190,
-[decision 0006](decisions/0006-chess-grace-setting.md)) is deployed (`1b03274`) and the Undo
-screen (#191) is live (`dd5797b`), accepted after the owner's iPhone trial. Version
-0.10.0 is released (tag 5d6640d, backend 1b03274); closing its milestone is the owner's.
+The [roadmap](roadmap.md) names version destinations. The proposed active route is
+[Sprint 14](sprint-14.md), v0.11.0 — Across the table: side-facing pieces and a
+board-only view in Play on one device, Chess and Fischer Random. Claude reviews
+this plan before the owner authorizes its merge, then implements #204, #205 and
+#206 in order. The combined view needs the owner's real-iPad Safari acceptance.
+No backend change is planned. [Sprint 13](sprint-13.md) records released v0.10.0
+(tag 5d6640d, backend 1b03274), Voice at the table and shared-chess Undo.
 [Sprint 12](sprint-12.md) records released v0.9.0 (tag eae2510, backend a5faad9).
 [Sprint 11](sprint-11.md) records released v0.8.0 — Less scrolling, easier play.
 Sprint 10 records released v0.7.0
