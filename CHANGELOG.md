@@ -6,6 +6,15 @@ versions live in `package.json`; actual deployments are recorded separately in
 
 ## Unreleased
 
+## v0.10.0 — A voice at the table (2026-12-29)
+
+Sprint 13. The release date is when this version was prepared; the `v0.10.0` tag marks the
+accepted commit, published with `make release`. Everything in it is already live: the
+statements backend since 2026-12-24 (`687a0c8`, with one migration) and Voice at the table
+since the same day (site `b5d4cbe`); the chess grace setting's backend since 2026-12-25
+(`1b03274`, with one migration) and Undo before sending since 2026-12-26 (site `dd5797b`).
+The release itself deploys nothing and changes only the version in the footer.
+
 ### Added
 
 - **Voice at the table**: at every game you play with friends (Chess, Fischer Random, Yatzy,
@@ -33,6 +42,64 @@ versions live in `package.json`; actual deployments are recorded separately in
   always sends at once; games started before this existed have it on; the five seconds are a
   convenience on your own device, not a rule the server enforces; playing on one device is
   unchanged (#190, #191).
+
+### Known limitations
+
+- **A statement has no history in the app, but it is not unsaid.** FriendlyGames keeps only
+  the current statement of each player at each game. Replacing or clearing it does not call
+  back what others have already read: a page that was open shows the old text until it next
+  looks (a few seconds), someone may have copied it, and backups taken while it stood still
+  contain it. Backups are not edited.
+- **Anyone who enters your email can write as you.** Sign-in is still an unverified email, so
+  a statement under your name is only as sure as that. There is no reporting, blocking or
+  moderation; this is for people who know each other.
+- When the answer to publishing or clearing a statement is lost and the statement has been
+  replaced again before the page finds out, the page cannot tell whether the lost one was
+  ever shown to the others, and says so.
+- Statements are not a chat: no thread, no notification, no "seen", no typing indicator, and
+  nothing in *Your games* shows that one is new. There are none in one-device games.
+- **A move that has been sent is final.** Undo exists only in the five seconds before
+  sending. There is no takeback after that, by either player.
+- **A waiting move is cancelled, not sent, when you leave.** Switching tab or app, locking
+  the phone, reloading, going Back, or the page being suspended while a move waits means it
+  was never made, and it is still your turn. The game says so when you are back at it, until
+  you dismiss it. If the tab is closed, crashes, or the browser throws the page away, there
+  may be nothing to tell you; the move was not sent then either. A timer that wakes up more
+  than two seconds late cancels the move too.
+- **The five seconds are your own device's courtesy, not a rule.** The server makes every
+  move the moment it arrives. A friend whose browser still shows an older version of the
+  site is shown no choice before accepting a challenge, sees no countdown, and always sends
+  at once, in games set up with Undo too. Whether Undo is on is fixed when the game is
+  made and cannot be changed; a rematch is played the same way; games from before this
+  version have it on.
+- If the game server is ever rolled back to a version from before the setting, a challenge
+  made in that time may not keep the choice you made. The site then says that the setting
+  could not be confirmed, keeps the challenge visible and offers to cancel it. This has not
+  happened on the live site.
+- A browser tab from before this version that was never reloaded shows no statements, offers
+  no Undo choice and sends moves at once. Reloading gives the current version.
+- Accessibility of both features was checked by keyboard and by reading roles and names in
+  Chromium: the statement area and its notices, the countdown's buttons (44 px high, in the
+  tab order after the board), a status that is said once instead of every second, and no
+  moving bar with reduced motion. Neither was tried with a screen reader, switch, voice
+  control or magnifier, and contrast was not measured. No accessibility certification is
+  claimed.
+- Browser tests run in Chromium only; a hidden page is simulated in them. Real-browser use is
+  the owner's own trials, recorded in [Sprint 13](docs/sprint-13.md) exactly as reported:
+  Undo before sending on an iPhone 14 Plus in Safari on 2026-12-28, where all of it worked,
+  and Voice at the table reported as working, without the detailed checks the sprint asked
+  for (replace and clear seen in another browser, a statement at a Yatzy table, typing in a
+  Word duel, clearing after the end), which are **not reported** and so not claimed.
+- Neither feature adds a point the backend cannot go back behind: the limit stays
+  `a5faad9`, from Word duel. See [deployment.md](docs/deployment.md).
+- Everything listed for v0.9.0, v0.8.0 and v0.7.0 about words without a dictionary, the
+  200-game cap, request recovery, identity and Log out, deletion, backups, notices, seasons,
+  friend links and the footer version still holds.
+- In CI the local backend still fails now and then, with a cause that is not established
+  (tracked under #116): twice in this sprint its process crashed with a bus error, on pull
+  requests, never on `main`. What was seen is recorded in
+  [Sprint 13](docs/sprint-13.md). Nothing like it has been observed on the live site; #116
+  stays open.
 
 ## v0.9.0 — Word duel with friends (2026-12-22)
 

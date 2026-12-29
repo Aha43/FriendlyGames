@@ -537,6 +537,219 @@ reported: the game type, whether the game was new or existing, and the turned-of
 With this the acceptance gate for #191 is met. The full record is in
 [deployment.md](deployment.md#deployed-versions).
 
+## Integrated result (#192, prepared 2026-12-29)
+
+Delivered in order: the plan (PR #193), the statements backend #188 (PR #194, deployment
+record #195), Voice at the table #189 (PR #196), the chess grace setting's backend #190
+(PR #197, deployment record #198) and Undo before sending #191 (PR #199, publication and
+acceptance record #200). As-built notes for each are above and in decisions
+[0005](decisions/0005-game-statements.md) and [0006](decisions/0006-chess-grace-setting.md).
+
+**What runs live (read 2026-12-29 at 11:07 UTC, changing nothing):** the site footer reads
+"v0.9.0 · Build 725ef9a"; `/health` reports backend `1b03274`, ok, pooled; `/contract`
+reports level 3 with challenges, Yatzy resignation, profile deletion, `logout`, `wordDuel`,
+`statements` and `moveGrace`, and `legacyStarts: "refused"`. `725ef9a` is `main` and the
+commit this release is prepared from. The footer shows v0.10.0 once the release PR is merged
+and built.
+
+**The release deploys nothing.** Everything in v0.10.0 is already live under the v0.9.0
+number. `git diff 1b03274..725ef9a -- supabase` is empty: the function, the shared rules and
+the migrations are the ones deployed on 2026-12-25. The preparation changes the version in
+`package.json` and the lockfile, the changelog and these records. No production data was
+written by any check, and no real player or game was used for testing.
+
+| Step | Site | Backend | Migration | Backup, as reported |
+| --- | --- | --- | --- | --- |
+| Statements backend (#188), 2026-12-24 | `687a0c8`, nothing shown | `687a0c8` | `20261224120000_game_statements.sql` | `20261224T110208Z-schema.sql` (36,621 bytes), `-data.sql` (350,107 bytes) |
+| Voice at the table (#189), 2026-12-24 | `b5d4cbe` | unchanged | none | none belongs to it |
+| Chess grace setting backend (#190), 2026-12-25 | `1b03274`, no choice shown | `1b03274` | `20261225120000_chess_move_grace.sql` | `20261225T160706Z-schema.sql` (38,615 bytes), `-data.sql` (357,112 bytes) |
+| Undo before sending (#191), 2026-12-26 | `dd5797b` | unchanged | none | none belongs to it |
+
+Both backend steps were backend-first: migration and function deployed and verified before
+the site that uses them was merged. Each first deploy attempt stopped at the CLI's
+secret-check preflight with the secret present, and the retry succeeded; why is unexplained.
+The backups are on the owner's computer; their names and sizes are as reported, and their
+contents were not opened.
+
+**Rollback, and what it cannot do.**
+
+- **No new floor.** The backend can still go back as far as `a5faad9` (the first that knows
+  Word duels), with both migrations left in place.
+  - *Statements:* an earlier function shows and writes none; they stay stored, and deleting
+    a game or a profile through the earlier function still removes them, because the
+    database does that. Rehearsed with `a5faad9`.
+  - *The grace setting:* an earlier function knows nothing of it and need not. The database
+    gives a game its challenge's setting once, gives a rematch its finished game's, and
+    refuses every later change. Rehearsed with `a5faad9`: accepting an "off" challenge, both
+    kinds of rematch, play, end, deletion of a game and of a profile.
+  - **The one thing an earlier function gets wrong:** sent "off" for a new start (only a tab
+    that learned the setting before the rollback would send it), it makes the challenge "on"
+    and does not say so. The database cannot see a field the function drops. The site
+    therefore treats a missing setting as unconfirmed: the challenge is kept visible, the
+    doubt is said and cancelling is offered. While the function is rolled back no site holds
+    a move at all.
+- The migrations are not reversed: statements would be lost, and "off" games would lose
+  their setting.
+- The site can go back to any earlier build. Such a site shows no statements, offers no
+  choice and sends every move at once; statements and settings are untouched and reappear
+  with a site that knows them. A move waiting in an open tab is on that page only.
+- The older limits are unchanged: challenge-only starts since 2026-12-14, contract level 3
+  with profile deletion since `4317032`, Word duels since `a5faad9`.
+
+### What the checks cover
+
+Real-Supabase CI on `main@725ef9a`,
+[run 52503753457](https://github.com/Aha43/FriendlyGames/actions/runs/52503753457), first
+attempt: check 1301 unit and component tests with lint, types and build; backend 413 and
+migration rehearsal 25; browser journeys 194 on desktop and phone (Chromium), none flaky;
+the real v0.6.0, v0.8.0 and v0.9.0 sites against this backend 9; no unexpected backend error
+in either runtime log, and no retired-worker repeat in this run.
+
+All on disposable data:
+
+- **Statements (#188, #189).** Against the API: text rules (control, direction and
+  invisible characters refused by kind and position; ZWJ, ZWNJ, flags and Arabic and Syriac
+  number signs kept; line endings, NFC, trimming, 280 characters, two line breaks); the
+  write decision table with an expected version on every publish and clear, exact retries
+  recognised and a reused ID refused; clearing by the author after the end and nothing new
+  then; roster and saved-record validation before any write; cleanup with a deleted game
+  and a deleted profile by the database; races between two writes, a write and a
+  resignation, and a write and a profile deletion. In the browser, two players: publish,
+  replace and clear seen by the other; a three-player Yatzy table; a Word duel whose typing
+  is not disturbed; a replacement made from the version the editor opened on, so a change
+  elsewhere is a conflict and not an overwrite; a late older read that does not bring
+  cleared text back; a write whose answer is lost, kept across leaving and returning and
+  settled as arrived or "can't be told"; nothing kept across a session change.
+- **The grace setting (#190).** Against the API and by direct SQL: default on, off stored
+  only for the two chess types, shown on challenges, signed-out link previews, notices and
+  games; one-time transfer to the game; a settled game that never changes or reopens,
+  fresh, after a move and finished; a challenge's link that cannot be moved or removed while
+  its game lives; rematch inheritance from either player, chains, the refused other value;
+  retries answered from the stored choice, also after the finished game is deleted;
+  deleted-game and removed-recipient order kept; the finished-game guard unchanged.
+- **Undo before sending (#191).** With a controlled clock: nothing sent before five seconds
+  and exactly one request after; every order of Undo, Send now and the deadline in one turn
+  of the event loop; each way of leaving; a late timer; each check at the send boundary;
+  capture, en passant, both castles, promotion, Fischer Random castles and a mating move;
+  off and unconfirmed games; the notice and its session. In the browser against the real
+  API, on desktop and phone, with the other player's own read as witness: zero moves during
+  the hold, after Undo and after leaving by link, Back, reload and a hidden page; one move
+  after the deadline and after Send now; a castle, a promotion, a mate that is not a
+  finished game until saved, and a lost answer retried as the same request; 320 px with
+  reduced motion.
+- **Still intact:** chess, Fischer Random, Yatzy and Word duel play, resignation and
+  rematch; friend invitations and challenges; profile deletion and Log out; finished-game
+  deletion; one-device chess; launch, deep links, navigation and the seasons. No earlier
+  journey was removed. Changed: the start-form fixture turns the Undo choice off for
+  journeys that are about other things; one keyboard journey keeps the default and its
+  expected summary; the statements journeys make their chess games "off". Journeys that
+  make chess games by the older direct route play "on" games and are five seconds slower a
+  move.
+- **Earlier sites against this backend** (9 journeys). The real v0.6.0 site (5) and v0.8.0
+  site (2), unchanged: they are sent one more field with chess games and ignore it. The
+  real v0.9.0 site (2): at a game with statements it shows none and its moves, guesses and
+  deletions work; at an "off" chess game it sends at once, accepts an "off" challenge
+  without being shown the setting, and its rematch is "off" all the same.
+- **Today's site against an earlier backend.** In the migration rehearsals the real
+  `a5faad9` function runs on today's schema (above). In the browser only the contract answer
+  is stubbed: no statements area, no Undo choice. There is no browser run of today's site
+  against a whole earlier backend.
+
+**Stand-in runs** (this workspace cannot run real Supabase; supplementary only) on the code
+of `main@725ef9a`: backend 411 passed with 2 skipped (the two that need the Edge runtime),
+migration rehearsals 25, earlier sites 9, browser journeys 194 with none failed or flaky.
+
+**CI through the sprint.** 30 CI runs from the plan PR on, on `main` and on pull
+requests. 24 ended green at their first attempt. The other six, all disclosed where they
+happened:
+
+| Run | Head | What happened |
+| --- | --- | --- |
+| [51337998576](https://github.com/Aha43/FriendlyGames/actions/runs/51337998576) | `a3d383f`, plan PR #193 | Attempt 1: the backend job's process crashed, "Bus error (core dumped)". Re-run unchanged, attempt 2 passed. Who asked for the re-run was not reported to the implementer. **Cause not established; #116 evidence.** |
+| [51461402697](https://github.com/Aha43/FriendlyGames/actions/runs/51461402697) | `c13ae38`, #194 | Failed, and rightly: an older migration rehearsal could not drop a function the new statements trigger depends on. The implementer had run only the new rehearsal locally. Fixed in `aa1eb52`. |
+| [51465340082](https://github.com/Aha43/FriendlyGames/actions/runs/51465340082) | `aa1eb52`, #194 | Attempt 1: the browser job could not start (Docker networking on the runner) and one backend request was answered 503, "connection aborted". The owner asked for the two failed jobs to be re-run, unchanged; attempt 2 passed. Cause not confirmed. |
+| [51677708566](https://github.com/Aha43/FriendlyGames/actions/runs/51677708566) | `de91864`, `main` | Cancelled by GitHub when `b5d4cbe` was pushed seconds later; `b5d4cbe` contains it and passed. |
+| [51821662642](https://github.com/Aha43/FriendlyGames/actions/runs/51821662642) | `f50244e`, #199 | Failed twice over. Browser: a new journey waited 15 s for a 15 s rematch poll (the implementer's test; fixed). Backend: the process crashed, "Bus error (core dumped)", and 377 of 413 tests then failed on 502/503. The PR changed no backend file. **Not re-run**; the next head's backend job passed. **Cause not established; #116 evidence.** |
+| [51823748086](https://github.com/Aha43/FriendlyGames/actions/runs/51823748086) | `c0b6172`, #199 | Failed: an earlier-site journey used a fixture that now turned off a choice the released v0.8.0 form does not have. The implementer had not run those journeys locally after changing the fixture. Fixed in `ddf805c`. |
+
+Separately from those:
+
+- **Bus errors: two**, both in the backend job on pull requests, neither on `main`. They are
+  the same kind as in Sprint 11. Their cause is still not established; #116 stays open and
+  untouched.
+- **Retired-worker repeats: nine, in seven runs.** A request the local runtime refused
+  because "its worker had retired" was repeated once and then passed: the behaviour
+  introduced for #130. Counted, not explained further, and not the same thing as the bus
+  errors.
+- **Flaky browser journeys: two runs** (`a05169a` and `574a08a`, the latter documentation
+  only), the same journey both times: a Word duel journey from Sprint 12 typed before the
+  board took keys, lost its first letters and passed on Playwright's retry. The journey now
+  waits for the letter buttons (`4a769b2`), and a second journey with the same haste was
+  fixed the same way (`f4db398`). No flaky journey in any run since. **Not established:**
+  why keys pressed right after the board first appears can be lost, and whether a player
+  can lose first letters the same way. The owner's v0.9.0 trial noted unexplained friction
+  with focus; no link between the two is shown. It may deserve its own issue.
+
+**Review findings in the sprint,** each fixed before merge and kept as a regression test:
+#194, statement writes skipping roster and saved-record validation; #196, a replacement
+sent against the latest polled version, a late read restoring cleared text, navigation
+dropping an unanswered write, then a write's late answer dropped after a later-made poll
+and a late retry refusal losing its notice; #197, a game's setting changeable before its
+first move by unlinking and replacing the challenge, and Word duel rematch retries not
+validated; #199, notices outliving their session, and "still your turn" resting on an old
+read. Two contracts (statements, the grace setting) were reviewed and revised before any
+code.
+
+### Owner's trials
+
+Recorded exactly as reported; the friend he played with is not named here.
+
+- **2026-12-24, after the #188 backend deploy:** he took his turn in two existing chess
+  games with a friend and reported that everything looked right. No statement could be
+  written from the site then.
+- **2026-12-25, Voice at the table (#189) on the live site:** "First time tried voice,
+  works perfect." Which actions and which device were not reported.
+- **2026-12-25, after the #190 backend deploy:** reported that Voice works. A chess move
+  after that deploy was not reported.
+- **2026-12-28, Undo before sending (#191), the acceptance gate:** iPhone 14 Plus,
+  iOS 27.2.1, Safari. All worked: a move sent after the 5 seconds; Undo; Send now; leaving
+  or locking the phone with a move waiting, then seeing the notice; the countdown and its
+  two buttons stayed visible and uncovered as Safari's toolbar moved. Nothing odd was
+  reported.
+
+**"Voice works" is not the detailed check the sprint asked for.** These live gates from
+#192 are **not reported**, and so not recorded as done:
+
+- a statement replaced and cleared, each seen by the other player's browser;
+- a statement at a multiplayer Yatzy table;
+- no interference with typing in a Word duel;
+- the author clearing a statement after the game has ended;
+- Undo and Send now in Fischer Random specifically (the game type of the iPhone trial was
+  not reported);
+- a challenge with the setting off, accepted and played;
+- an existing game still correct after the Undo screen was published (the trial may have
+  been in one; it was not said);
+- on the iPhone, which of "switched app or tab" and "locked the phone" was tried: they were
+  reported together as one item;
+- whether disposable players were used.
+
+Each is covered by automated tests in Chromium against the real API. None of that is a
+person's report from the live site.
+
+### Limits
+
+The known limitations of the release are in the [changelog](../CHANGELOG.md). In short:
+statements have no history in the app, but open pages, copies and backups may still hold
+replaced text; an unverified email lets someone write as another; a sent move is final; a
+waiting move is cancelled, not sent, by leaving, hiding or suspending the page, and a
+closed tab may leave no notice; the five seconds are the moving device's courtesy, which a
+browser on an older site bypasses; a lost statement write that was replaced may be
+unknowable; no screen reader or other assistive technology was tried; browser tests are
+Chromium only.
+
+**Not done by this preparation:** no tag, no GitHub release, no deploy, no cutover, no
+milestone closed. Those are the owner's. #11 and #116 are untouched.
+
 ## Release gates and exclusions
 
 #192 collects actual owner observations: statements across two browsers and a
