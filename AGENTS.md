@@ -7,11 +7,11 @@
 - The owner decides product tradeoffs and approves shipping.
 
 Read README.md, docs/product-brief.md, docs/roadmap.md, docs/development.md and
-the active issue/sprint before implementation. The proposed active route is
-Sprint 14 in docs/sprint-14.md (v0.11.0): Face each player and Board only for
-Play on one device, Chess and Fischer Random. Claude reviews the plan before the
-owner authorizes its merge; then follow #204, #205, #206 in order. No implementation
-starts before that merge. Sprint 13 records released v0.10.0 (tag 5d6640d, backend
+the active issue/sprint before implementation. The active route is Sprint 14 in
+docs/sprint-14.md (v0.11.0): Face each player and Board only for Play on one device,
+Chess and Fischer Random. #204 is merged (`51ffb5d`). The owner-selected board-markings
+extension #209 comes next, then #205 and #206. Claude reviews the plan amendment and
+the owner authorizes its merge before #209 implementation starts. Sprint 13 records released v0.10.0 (tag 5d6640d, backend
 1b03274), including Voice at the table and shared-chess Undo before sending.
 Sprint 12 records released
 v0.9.0 (tag eae2510, backend a5faad9); its Word duel contract is

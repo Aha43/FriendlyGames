@@ -1,10 +1,11 @@
 # Development workflow
 
-The [roadmap](roadmap.md) names version destinations. The proposed active route is
+The [roadmap](roadmap.md) names version destinations. The active route is
 [Sprint 14](sprint-14.md), v0.11.0 — Across the table: side-facing pieces and a
-board-only view in Play on one device, Chess and Fischer Random. Claude reviews
-this plan before the owner authorizes its merge, then implements #204, #205 and
-#206 in order. The combined view needs the owner's real-iPad Safari acceptance.
+board-only view in Play on one device, Chess and Fischer Random. #204 is merged
+(`51ffb5d`); the owner-selected #209 board-markings extension comes before #205, then
+#206. Claude reviews the amendment before the owner authorizes its merge and #209 starts.
+The combined view needs the owner's real-iPad Safari acceptance.
 No backend change is planned. [Sprint 13](sprint-13.md) records released v0.10.0
 (tag 5d6640d, backend 1b03274), Voice at the table and shared-chess Undo.
 [Sprint 12](sprint-12.md) records released v0.9.0 (tag eae2510, backend a5faad9).
