@@ -7,7 +7,7 @@ per player and Undo before sending for both shared chess types. The statement ba
 screen (#189) is live (`b5d4cbe`). The chess grace setting's backend (#190,
 [decision 0006](decisions/0006-chess-grace-setting.md)) is deployed (`1b03274`) and the Undo
 screen (#191) is live (`dd5797b`), accepted after the owner's iPhone trial. Version
-0.10.0 is prepared (#192); tagging and publishing it are the owner's.
+0.10.0 is released (tag 5d6640d, backend 1b03274); closing its milestone is the owner's.
 [Sprint 12](sprint-12.md) records released v0.9.0 (tag eae2510, backend a5faad9).
 [Sprint 11](sprint-11.md) records released v0.8.0 — Less scrolling, easier play.
 Sprint 10 records released v0.7.0

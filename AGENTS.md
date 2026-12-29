@@ -14,8 +14,8 @@ the statement backend (#188, contract in docs/decisions/0005-game-statements.md)
 is deployed (`687a0c8`) and its screen (#189) is live (`b5d4cbe`); the chess grace
 setting's backend (#190, contract in docs/decisions/0006-chess-grace-setting.md) is
 deployed (`1b03274`) and its Undo screen (#191) is live (`dd5797b`) and accepted after
-the owner's iPhone trial. Version 0.10.0 is prepared (#192); tagging and publishing it
-are the owner's. No further issue is assigned. Sprint 12 records released
+the owner's iPhone trial. Version 0.10.0 is released (tag 5d6640d, backend 1b03274); closing its milestone
+is the owner's. No further issue is assigned. Sprint 12 records released
 v0.9.0 (tag eae2510, backend a5faad9); its Word duel contract is
 in docs/decisions/0004-word-duel.md. Sprint 11
 records released v0.8.0. Sprint 10 records released v0.7.0 and its completed

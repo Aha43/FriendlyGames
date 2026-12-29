@@ -750,6 +750,38 @@ Chromium only.
 **Not done by this preparation:** no tag, no GitHub release, no deploy, no cutover, no
 milestone closed. Those are the owner's. #11 and #116 are untouched.
 
+## Released as v0.10.0 (2026-12-29)
+
+Recorded after the fact, from git, GitHub, the live site and what Codex confirmed in
+review; nothing here was done by the implementer.
+
+- **Review and merge.** The release PR #201 had one head, `0b741d4`. Codex explicitly
+  approved it at that head and then merged it on the owner's instruction as `5d6640d`
+  (both as Codex confirmed from its conversation with the owner in its review of #202;
+  neither is on GitHub as a review or comment). GitHub shows the merge from the owner's
+  account on 2026-12-29 at 12:49:54 UTC.
+- **Tag and release.** Annotated tag `v0.10.0` on `5d6640d`, made at 13:23:38 UTC with the
+  message "v0.10.0 — A voice at the table"; GitHub release of the same name published at
+  13:23:41 UTC from the owner's account, the latest release, not a draft or prerelease,
+  with notes equal to the changelog section. The owner ran `make release`: his terminal
+  output, pasted to Codex, confirms that it tagged and published v0.10.0 at `5d6640d` with
+  the backend healthy at `1b03274` (as Codex confirmed in its review of #202; not seen by
+  the implementer and not quoted).
+- **CI on `main@5d6640d`.** [Run 52524212501](https://github.com/Aha43/FriendlyGames/actions/runs/52524212501)
+  passed on real Supabase at the first attempt: 1301 unit, 413 backend and 25 migration
+  rehearsals, 194 browser journeys and 9 with the v0.6.0, v0.8.0 and v0.9.0 sites; none
+  flaky, 0 unexpected backend errors, no bus error. The backend job logged one single
+  repeat after "worker had retired", the tenth of the sprint, in the eighth run.
+- **Live, read at 13:25:23 UTC, changing nothing.** Footer "v0.10.0 · Build 5d6640d";
+  backend `1b03274`, ok, pooled; contract level 3 with `statements` and `moveGrace` true and
+  legacy starts refused. No backend deploy, migration, backup or cutover was part of the
+  release.
+- **Acceptance.** The owner accepted and published the release with the live checks listed
+  under "Owner's trials" above still unreported. They stay unreported: none is recorded as
+  done, and the automated coverage named there is not a person's report from the live
+  site.
+- **Still open, and the owner's:** the v0.10.0 milestone; #11 and #116, untouched.
+
 ## Release gates and exclusions
 
 #192 collects actual owner observations: statements across two browsers and a
