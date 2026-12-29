@@ -34,29 +34,36 @@ Every moved, captured or promoted piece retains its correct identity and facing.
 
 This is an optional presentation choice, off by default, available in both one-device
 chess types. It is independent of Board only. Shared boards and replay do not gain it.
-Promotion artwork follows the promoting side while text and control labels remain
-readable; all four choices and Cancel must remain available from touch and keyboard.
+Promotion artwork follows the promoting side. Text, coordinates, status, square-name
+bubble and control labels stay upright facing White; dual-facing text is outside this
+sprint. Captured-piece plates keep their existing artwork. All four promotion choices and
+Cancel remain available from touch and keyboard. The Face each player toggle lives in
+normal view, reachable through Exit, and is inert while the promotion dialog is open.
 
 ### Board only
 
 An explicit button expands the local board to the largest complete square that fits the
 visible viewport, after reserving space for the exit and essential controls. Hide the
 normal top bar, credits, background decoration, side panels, history and captured-piece
-plates. Keep minimal turn/check/result feedback and a clearly named **Exit board only**
+plates. Keep minimal turn/check/result feedback, the existing notice line (including
+illegal-move and explicit-castling guidance), and a clearly named **Exit board only**
 control. Do not distort the board to fill a rectangular screen: unused margins are fine.
 
-This is an in-page view that must work on iPad Safari without requiring native fullscreen.
-Native fullscreen is optional progressive enhancement, never a dependency or a new gate.
-Unsupported/denied requests and system exit must not strand the player. No orientation
+This is an in-page view for iPad Safari. Native fullscreen is not implemented this sprint;
+there are no Fullscreen API or system-fullscreen exit states to manage. No orientation
 lock or wake-lock feature is selected. Browser/OS chrome may remain; maximize the usable
 page viewport rather than promise control of the entire physical display.
 
 Promotion, legal-move feedback and explicit castling remain usable in Board only. In
 particular Fischer Random must retain its existing unambiguous castling controls even
-when the king moves zero or one square. Reserve or reflow room when controls appear;
-reducing board size is preferable to obscuring actionable squares. Show the finished
-result and let the player exit; never silently start over. New game, game-type choice and
-full history can remain in normal view, reachable through the always-available exit.
+when the king moves zero or one square. Reserve a fixed control strip in Fischer Random,
+even while no king is selected, so showing the castle buttons does not shrink or shift
+the board under a finger. Keep board geometry stable when ordinary notices or castle
+controls appear; reducing its size throughout is preferable to a sudden reflow. Show the
+finished result and let the player exit; never silently start over. New game, game-type choice and
+full history can remain in normal view, reachable through Exit. During a modal promotion,
+the visible exit and all other outside controls are inert until promotion is chosen or
+cancelled; Cancel is always reachable inside the dialog. Exiting never selects a piece.
 
 ## Planning defaults for Claude to review
 
@@ -64,19 +71,25 @@ full history can remain in normal view, reachable through the always-available e
   new storage format or preference persistence. Reload restores the saved game in normal
   presentation. Navigating to another game type starts its normal view; changing either
   display choice or starting a new game in the same view preserves the other choice.
-- Enter/exit Board only must preserve position, ordered history, selected square and an
-  open promotion choice. Do not remount the stateful board/table to change layout. Resize
-  and device rotation do not reset the game or clear a selection. Existing saves keep
-  working, separately for Chess and Fischer Random; moves use the current save path.
+- Enter/exit Board only by its buttons preserves position, ordered history and selected
+  square. The modal promotion makes Enter, Exit and the Face each player toggle inert;
+  choose or cancel promotion before using them. An open promotion survives resize and
+  device rotation. Do not remount the stateful board/table to change layout. Existing saves
+  keep working separately for Chess and Fischer Random; moves use the current save path.
 - Entry moves focus deliberately into the expanded view (exit or board). Hidden normal
   content cannot retain keyboard focus. Exit restores a visible control without moving a
-  piece. Escape while promotion is open first cancels promotion; a later Escape exits
-  Board only. One key event must not do both. No focus trap that prevents leaving.
+  piece. Escape performs exactly one step per press: cancel promotion, else clear the
+  current selection, else exit Board only. Consume the handled key so it cannot also exit
+  through a parent handler. Selection preservation applies to the Exit button; keyboard
+  Escape deliberately clears selection first. No focus trap that prevents leaving.
 - Exit is visible, plainly named and at least 44 px high/wide. Fit the board and controls
   within the dynamic visible viewport, respecting safe areas and toolbar changes. Nothing
   is cropped, horizontally scrollable or hidden by browser chrome; controls never cover
   a square the player needs. At small sizes prioritize operability over a literal board
   filling every pixel. Check reduced motion, readable focus and existing keyboard names.
+- Remove any shell/layout changes whenever local Board only is exited or its page is
+  replaced/unmounted, including navigation or external app/session events that replace
+  the page. Do not rely only on the Exit button; later routes get the usual app shell.
 - Local play remains immediate. Shared chess's five-second Undo and its setting do not
   migrate into local play. No new local takeback feature, player accounts, network game,
   voice statements, clocks, AI, automatic board flipping or game rule changes.
@@ -84,6 +97,17 @@ full history can remain in normal view, reachable through the always-available e
 Claude should challenge an infeasible interaction or scope change in the plan review,
 not improvise a new product decision in implementation. A compact sketch/screenshots in
 #205 are sufficient; no separate design-project issue is planned.
+
+## Clarifications after Claude review
+
+Claude reviewed plan head `f7b0a94` against `main@cd1916e` and found no feasibility blocker.
+The promotion-modal restriction, one-step Escape order, essential notice line and fixed
+Fischer Random castling strip above settle its four findings. Also accepted: White-facing
+text, ordinary captured plates, Face toggle in normal view, no native fullscreen, and
+cleanup when a page is replaced. These clarify the original criteria rather than add a
+third feature. A branch preview can support the iPad trial without a merge; its local
+saves belong to that preview origin and are separate from the live site's saves. Record
+which origin/build was tried. CI tablet viewports remain Chromium, not Safari evidence.
 
 ## Code boundary and evidence
 
@@ -97,8 +121,10 @@ No implementation strategy may change the rules, save records, full move history
 Each feature PR exercises its claimed path through actual local routes. Cover both
 colours, both game types, legal moves, capture, promotion/Cancel and castling, with ordinary
 and facing pieces. Board-only tests cover entering/exiting, selection and promotion
-preservation, reload/save recovery, resize/rotation, keyboard focus/Escape and navigation
-back to the normal shell. A visual snapshot alone cannot prove a move or save survived.
+preservation, modal inertness, reload/save recovery, resize/rotation, one-step keyboard
+focus/Escape handling and navigation back to the normal shell. Check that castle controls
+appearing do not shift board squares, and that notices remain visible. A visual snapshot
+alone cannot prove a move or save survived.
 Inspect tablet portrait/landscape, desktop and 320 px; include screenshots. Check that
 shared boards, Undo, statements and other games are unaffected by shell/CSS changes.
 
