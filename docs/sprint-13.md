@@ -750,6 +750,37 @@ Chromium only.
 **Not done by this preparation:** no tag, no GitHub release, no deploy, no cutover, no
 milestone closed. Those are the owner's. #11 and #116 are untouched.
 
+## Released as v0.10.0 (2026-12-29)
+
+Recorded after the fact, from git, GitHub, the live site and the handover; nothing here
+was done by the implementer.
+
+- **Merge.** The release PR #201 had one head, `0b741d4`. GitHub shows it merged from the
+  owner's account on 2026-12-29 at 12:49:54 UTC as `5d6640d`. GitHub holds no review on
+  the PR: Codex's exact-head review and the owner's acceptance happened in their
+  conversation and were not relayed to the implementer beyond the statement that the
+  release is published.
+- **Tag and release.** Annotated tag `v0.10.0` on `5d6640d`, made at 13:23:38 UTC with the
+  message "v0.10.0 — A voice at the table"; GitHub release of the same name published at
+  13:23:41 UTC from the owner's account, the latest release, not a draft or prerelease,
+  with notes equal to the changelog section. The owner ran `make release`; its output was
+  not shown to the implementer and is not quoted. As relayed, it confirms the backend
+  healthy at `1b03274`.
+- **CI on `main@5d6640d`.** [Run 52524212501](https://github.com/Aha43/FriendlyGames/actions/runs/52524212501)
+  passed on real Supabase at the first attempt: 1301 unit, 413 backend and 25 migration
+  rehearsals, 194 browser journeys and 9 with the v0.6.0, v0.8.0 and v0.9.0 sites; none
+  flaky, 0 unexpected backend errors, no bus error. The backend job logged one single
+  repeat after "worker had retired", the tenth of the sprint, in the eighth run.
+- **Live, read at 13:25:23 UTC, changing nothing.** Footer "v0.10.0 · Build 5d6640d";
+  backend `1b03274`, ok, pooled; contract level 3 with `statements` and `moveGrace` true and
+  legacy starts refused. No backend deploy, migration, backup or cutover was part of the
+  release.
+- **Acceptance.** The owner accepted and published the release with the live checks listed
+  under "Owner's trials" above still unreported. They stay unreported: none is recorded as
+  done, and the automated coverage named there is not a person's report from the live
+  site.
+- **Still open, and the owner's:** the v0.10.0 milestone; #11 and #116, untouched.
+
 ## Release gates and exclusions
 
 #192 collects actual owner observations: statements across two browsers and a
