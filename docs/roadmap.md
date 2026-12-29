@@ -22,6 +22,7 @@ One issue still means one branch and one focused PR.
 | [v0.8.0 — Less scrolling, easier play](https://github.com/Aha43/FriendlyGames/milestone/12) | Shorter Your games, focused starts and board/dice-first layouts accommodating future game families. | Released 2026-12-19 through owner-run `make release`; [Sprint 11](sprint-11.md), tag `v0.8.0` at `efe16b7`, site only on backend `4317032`; actual deployments recorded [separately](deployment.md). |
 | [v0.9.0 — Word duel with friends](https://github.com/Aha43/FriendlyGames/milestone/13) | Head-to-head five-letter guessing in Norwegian and English, without dictionaries, plus Log out of this browser. | Released 2026-12-23; [Sprint 12](sprint-12.md), tag `v0.9.0` at `eae2510`, site on backend `a5faad9` (deployed 2026-12-20, with one migration); actual deployments recorded separately in [deployment.md](deployment.md). |
 | [v0.10.0 — A voice at the table](https://github.com/Aha43/FriendlyGames/milestone/14) | One current statement per participant and five-second Undo before sending in shared Chess/Fischer Random. | [Sprint 13](sprint-13.md) (#187–#192): all of it is live (statements on backend `687a0c8` and site `b5d4cbe` since 2026-12-24; the chess grace setting on backend `1b03274` since 2026-12-25 and Undo before sending on site `dd5797b` since 2026-12-26, two migrations). **Released 2026-12-29**: tag `v0.10.0` on `5d6640d`, site `5d6640d`, backend `1b03274`, no deploy with the release (#192); the owner accepted it with several live checks unreported, listed in the sprint record. The milestone is open; closing it is the owner's. Actual deployments are recorded in [deployment.md](deployment.md). |
+| [v0.11.0 — Across the table](https://github.com/Aha43/FriendlyGames/milestone/15) | Face each player and a board-only view for one-device Chess and Fischer Random, suited to an iPad laid flat between two people. | Proposed [Sprint 14](sprint-14.md), #203–#206; Claude reviews the plan before owner merge and implementation; real-iPad Safari trial before acceptance. Site only. |
 
 `package.json` is the source version; read it rather than maintaining a second
 current-version value here. It is not proof of a tag/release or first-game acceptance. Actual
@@ -39,7 +40,8 @@ The owner’s [roadmap input](https://docs.google.com/document/d/1EY5PiGce92GbPp
 names 1.0.0 as the friends-and-family readiness destination. After Sprint 10,
 the owner selected the shorter-page UI as 0.8.0 (Sprint 11). The owner then selected
 Word duel and Log out as 0.9.0 (Sprint 12), and then statements at the table plus
-Undo before sending as 0.10.0 (Sprint 13, released), superseding the provisional
+Undo before sending as 0.10.0 (Sprint 13, released), followed by one-device
+Across the table as 0.11.0 (proposed Sprint 14), superseding the provisional
 order of later releases. Chess colour/rematch choices and Maxi Yatzy remain
 deferred without promised versions. Setter-and-guesser and dictionary checking
 are later word-game variants/improvements. Plan and accept each release separately;
