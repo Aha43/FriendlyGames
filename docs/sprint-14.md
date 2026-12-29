@@ -50,20 +50,38 @@ With Face each player enabled, each player gets coordinates facing their edge of
 fixed board: White-facing files at the bottom and ranks on the left; Black-facing files
 at the top and ranks on the right, with Black-facing glyphs rotated 180 degrees. Every
 label names the actual file/rank at that edge, without renaming squares or changing their
-order. Both sets remain visible regardless of whose turn it is.
+order. Both sets remain visible regardless of whose turn it is. Mirror the coordinate
+positions, but separate the two labels sharing a corner at a8 and h1: put the Black-facing
+label beside the White-facing one along the edge. They must not overlap or cover pieces;
+prove legibility at 320 px rather than shrinking them into unreadable text.
 
 Square-name touch bubbles and textual legal-target/capture-square labels face the player
 whose turn the current position says it is: White upright, Black rotated 180 degrees.
 Use the position's turn, not the colour of a tapped piece. The facing updates with the
-turn. Rotate label content, never the square, event target or focus indicator. Symmetric
-legal-target dots, capture rings, check/last-move highlights need no rotation.
+turn. On Black's turn, put the square-name bubble below the touched square (towards
+White's edge), not above it under Black's hand; rotate its content. Move a capture-square
+label from top-right to bottom-left and rotate it. A centred legal-target label only
+rotates. Never rotate the square, event target or focus indicator. Symmetric legal-target
+dots, capture rings, check/last-move highlights need no rotation.
+
+After the game ends the position still identifies the side that was to move: a touch
+bubble faces that side, with no target labels. Pass the turn down as an explicit display
+prop from PlayBoard; the default/off path retains today's shared-game presentation.
+Tests can use touch-type pointer events on desktop and actual touch-capable Chromium
+contexts on phone; neither is Safari evidence.
 
 Coordinate copies and transient labels remain visual/aria-hidden. Accessible square
 names, keyboard arrows and real square identity are unchanged. Keep labels/bubbles
 legible and unclipped at tablet and 320 px sizes, without obscuring pieces or blocking
-taps. Off restores today's board markings. Shared games and replay are untouched.
+taps. #209 must keep these readable in the ordinary local view. For #205, bubbles can
+extend above rank 8 on White's turn and below rank 1 on Black's turn: reserve room at both
+edges or contain/reposition edge bubbles inside the visible board area without blocking
+actionable squares. Resolve that expanded-view layout in #205 and test both edges; do
+not defer or waive its no-clipping criterion. Off restores today's board markings. Shared games and replay are untouched.
 The Face choice's lifetime and modal restriction remain as shipped. This is one extension
-of the first feature, not a new presentation choice or a broader dual-facing UI.
+of the first feature, not a new presentation choice or a broader dual-facing UI. Claude
+reviewed amendment head `ae99844` as feasible; the corner separation, hand-aware placement
+and #205 edge allowance above settle its three follow-up findings.
 
 ### Board only
 
