@@ -4,8 +4,10 @@
 [#203](https://github.com/Aha43/FriendlyGames/issues/203). The owner wants to lay an iPad
 flat between two people in a pub or park and use it as their chessboard. The selected
 scope is two presentation improvements to **Play on one device**, for **Chess and Fischer
-Random**. Claude reviews this plan against the code before implementation; the owner
-then authorizes the plan merge. This PR changes planning documents only.
+Random**. The original plan merged in #207; #204 shipped as #208 (`51ffb5d`). After trying
+it, the owner selected the board-markings extension below, before #205. Claude reviews
+this amendment and the owner authorizes its merge before #209 starts. This amendment
+changes planning documents only.
 
 ## Ordered work
 
@@ -13,8 +15,9 @@ then authorizes the plan merge. This PR changes planning documents only.
 | --- | --- | --- |
 | Plan | [#203](https://github.com/Aha43/FriendlyGames/issues/203) | This plan and acceptance criteria; Claude feasibility review, then owner merge. |
 | 1 | [#204](https://github.com/Aha43/FriendlyGames/issues/204) | Opt-in Face each player, fixed board and side-facing artwork; preserve local play and shared presentation. |
-| 2 | [#205](https://github.com/Aha43/FriendlyGames/issues/205) | Opt-in Board only, large complete board with essential controls and safe exit; owner real-iPad gate. |
-| 3 | [#206](https://github.com/Aha43/FriendlyGames/issues/206) | Integrated qualification, owner acceptance, version/changelog preparation and later release record. |
+| 2 | [#209](https://github.com/Aha43/FriendlyGames/issues/209) | Extend Face each player to both players’ coordinate edges and turn-facing square/move text; owner-selected after trying #204. |
+| 3 | [#205](https://github.com/Aha43/FriendlyGames/issues/205) | Opt-in Board only, large complete board with essential controls and safe exit; owner real-iPad gate. |
+| 4 | [#206](https://github.com/Aha43/FriendlyGames/issues/206) | Integrated qualification, owner acceptance, version/changelog preparation and later release record. |
 
 One issue/branch/PR at a time from updated main. Claude implements/tests and stops;
 Codex reviews the exact head; the owner authorizes merges and release. An implementation
@@ -27,18 +30,58 @@ reachable by the owner's iPad. A passing Chromium run is not an iPad trial.
 ### Face each player
 
 Two players face one another across the iPad. White pieces face the player at the bottom;
-Black pieces face the player at the top. Only Black's piece artwork rotates 180 degrees.
+Black pieces face the player at the top. For the pieces, only Black's artwork rotates 180 degrees.
 The board stays in its current standard White-bottom layout, including after a move.
-Square names, ranks/files, touch hit targets and keyboard arrow directions do not rotate.
+Actual square names, rank/file values, hit targets and keyboard arrow directions never change.
 Every moved, captured or promoted piece retains its correct identity and facing.
 
 This is an optional presentation choice, off by default, available in both one-device
 chess types. It is independent of Board only. Shared boards and replay do not gain it.
-Promotion artwork follows the promoting side. Text, coordinates, status, square-name
-bubble and control labels stay upright facing White; dual-facing text is outside this
-sprint. Captured-piece plates keep their existing artwork. All four promotion choices and
+Promotion artwork follows the promoting side. After the owner's trial of #204, #209
+extends the visual board markings as specified below. Promotion text, status, notices,
+castle buttons and other controls still face White. Captured-piece plates keep their
+existing artwork. All four promotion choices and
 Cancel remain available from touch and keyboard. The Face each player toggle lives in
 normal view, reachable through Exit, and is inert while the promotion dialog is open.
+
+### Board markings — owner-selected extension (#209)
+
+With Face each player enabled, each player gets coordinates facing their edge of the
+fixed board: White-facing files at the bottom and ranks on the left; Black-facing files
+at the top and ranks on the right, with Black-facing glyphs rotated 180 degrees. Every
+label names the actual file/rank at that edge, without renaming squares or changing their
+order. Both sets remain visible regardless of whose turn it is. Mirror the coordinate
+positions, but separate the two labels sharing a corner at a8 and h1: put the Black-facing
+label beside the White-facing one along the edge. They must not overlap or cover pieces;
+prove legibility at 320 px rather than shrinking them into unreadable text.
+
+Square-name touch bubbles and textual legal-target/capture-square labels face the player
+whose turn the current position says it is: White upright, Black rotated 180 degrees.
+Use the position's turn, not the colour of a tapped piece. The facing updates with the
+turn. On Black's turn, put the square-name bubble below the touched square (towards
+White's edge), not above it under Black's hand; rotate its content. Move a capture-square
+label from top-right to bottom-left and rotate it. A centred legal-target label only
+rotates. Never rotate the square, event target or focus indicator. Symmetric legal-target
+dots, capture rings, check/last-move highlights need no rotation.
+
+After the game ends the position still identifies the side that was to move: a touch
+bubble faces that side, with no target labels. Pass the turn down as an explicit display
+prop from PlayBoard; the default/off path retains today's shared-game presentation.
+Tests can use touch-type pointer events on desktop and actual touch-capable Chromium
+contexts on phone; neither is Safari evidence.
+
+Coordinate copies and transient labels remain visual/aria-hidden. Accessible square
+names, keyboard arrows and real square identity are unchanged. Keep labels/bubbles
+legible and unclipped at tablet and 320 px sizes, without obscuring pieces or blocking
+taps. #209 must keep these readable in the ordinary local view. For #205, bubbles can
+extend above rank 8 on White's turn and below rank 1 on Black's turn: reserve room at both
+edges or contain/reposition edge bubbles inside the visible board area without blocking
+actionable squares. Resolve that expanded-view layout in #205 and test both edges; do
+not defer or waive its no-clipping criterion. Off restores today's board markings. Shared games and replay are untouched.
+The Face choice's lifetime and modal restriction remain as shipped. This is one extension
+of the first feature, not a new presentation choice or a broader dual-facing UI. Claude
+reviewed amendment head `ae99844` as feasible; the corner separation, hand-aware placement
+and #205 edge allowance above settle its three follow-up findings.
 
 ### Board only
 
@@ -104,12 +147,16 @@ Claude reviewed plan head `f7b0a94` against `main@cd1916e` and found no feasibil
 The promotion-modal restriction, one-step Escape order, essential notice line and fixed
 Fischer Random castling strip above settle its four findings. Also accepted: White-facing
 text, ordinary captured plates, Face toggle in normal view, no native fullscreen, and
-cleanup when a page is replaced. These clarify the original criteria rather than add a
-third feature. A branch preview can support the iPad trial without a merge; its local
+cleanup when a page is replaced. These clarified the original criteria rather than add a
+third feature. The earlier White-facing-board-text default was superseded only for the
+board markings by the owner's later #209 decision; other text remains White-facing. A branch preview can support the iPad trial without a merge; its local
 saves belong to that preview origin and are separate from the live site's saves. Record
 which origin/build was tried. CI tablet viewports remain Chromium, not Safari evidence.
 
 ## As built in #204
+
+This records the first shipped artwork-only step; #209 extends its White-facing markings
+rather than changing what was shipped or reopening #204.
 
 - The choice is a checkbox, **Face each player**, in the one-device page's panel beside or
   below the board. Its state lives in `LocalPage` (React state only): `App` keys that page
@@ -141,7 +188,9 @@ No implementation strategy may change the rules, save records, full move history
 
 Each feature PR exercises its claimed path through actual local routes. Cover both
 colours, both game types, legal moves, capture, promotion/Cancel and castling, with ordinary
-and facing pieces. Board-only tests cover entering/exiting, selection and promotion
+and facing pieces. #209 adds observed coordinates/transforms and touch/target text on
+both turns, turn changes, selection retained across toggling, saves and ordinary/shared
+defaults. Board-only tests retain the #209 markings and cover entering/exiting, selection and promotion
 preservation, modal inertness, reload/save recovery, resize/rotation, one-step keyboard
 focus/Escape handling and navigation back to the normal shell. Check that castle controls
 appearing do not shift board squares, and that notices remain visible. A visual snapshot
@@ -156,8 +205,8 @@ players or shared games are written by routine qualification.
 
 ## Acceptance, release and deployment
 
-The owner tries the combined view on a real iPad laid flat, in Safari: both sides' pieces,
-a move by each side, enter/exit, portrait/landscape and moving toolbar, promotion, explicit
+The owner tries the combined view on a real iPad laid flat, in Safari: both sides' pieces
+and edge coordinates, square/target labels facing the player on turn, a move by each side, enter/exit, portrait/landscape and moving toolbar, promotion, explicit
 Fischer Random castling, and reload resuming the same game. Record actual device, browser,
 build and observations, and leave untried cases explicit. This is the device gate for #205
 and release acceptance. A failed trial returns to implementation/review or to the owner
