@@ -1,6 +1,6 @@
 // Face each player (#204): on one device laid flat between two people, Black's artwork is turned
 // to face the player at the top. Display only: squares, names, moves and saves are as before.
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../App';
 import PlayBoard from '../components/PlayBoard';
@@ -203,6 +203,182 @@ describe('Face each player', () => {
   });
 });
 
+// Board markings (#209): with players facing each other, the far player gets their own copy of
+// the coordinates, and the names shown on legal squares and under a finger face whoever is to
+// move. Real square names, order, hit targets and keys are as before.
+describe('Face each player: board markings', () => {
+  const coords = (selector: string) =>
+    [...board().querySelectorAll<HTMLElement>(selector)].map((el) => `${el.closest<HTMLElement>('[data-square]')!.dataset.square}=${el.textContent}`);
+  const label = (name: string) => square(name).querySelector<HTMLElement>('.target-label');
+  const bubble = () => document.querySelector<HTMLElement>('.square-name');
+  const touch = (name: string) => fireEvent.pointerDown(square(name), { pointerType: 'touch' });
+  const NEAR_RANKS = ['a8=8', 'a7=7', 'a6=6', 'a5=5', 'a4=4', 'a3=3', 'a2=2', 'a1=1'];
+  const NEAR_FILES = ['a1=a', 'b1=b', 'c1=c', 'd1=d', 'e1=e', 'f1=f', 'g1=g', 'h1=h'];
+
+  for (const [type, hash] of [['Chess', '#/local'], ['Fischer Random', '#/local/chess960']] as const) {
+    it(`${type}: off, the coordinates are today's; on, the far edge gets the same real names, turned, and nothing is renamed`, async () => {
+      window.location.hash = hash;
+      const user = userEvent.setup();
+      render(<App />);
+      expect(coords('.coord-rank')).toEqual(NEAR_RANKS);
+      expect(coords('.coord-file')).toEqual(NEAR_FILES);
+      expect(board().querySelector('.coord-far')).toBeNull();
+      const before = names();
+
+      await user.click(choice());
+      // The near player's are untouched.
+      expect(coords('.coord-rank:not(.coord-far)')).toEqual(NEAR_RANKS);
+      expect(coords('.coord-file:not(.coord-far)')).toEqual(NEAR_FILES);
+      // The far player's: each file named on its own top square, each rank on its own right-hand square.
+      expect(coords('.coord-file.coord-far')).toEqual(['a8=a', 'b8=b', 'c8=c', 'd8=d', 'e8=e', 'f8=f', 'g8=g', 'h8=h']);
+      expect(coords('.coord-rank.coord-far')).toEqual(['h8=8', 'h7=7', 'h6=6', 'h5=5', 'h4=4', 'h3=3', 'h2=2', 'h1=1']);
+      // Only the two shared corners are set beside the near label.
+      expect(coords('.coord-beside')).toEqual(['a8=a', 'h1=1']);
+      expect([...board().querySelectorAll('.coord')].every((el) => el.getAttribute('aria-hidden') === 'true')).toBe(true);
+      expect(names()).toEqual(before);
+
+      await user.click(choice());
+      expect(board().querySelector('.coord-far')).toBeNull();
+      expect(board().querySelectorAll('.coord')).toHaveLength(16);
+    });
+  }
+
+  it('names on legal squares face the player to move, and a capture square’s name too; changing the choice keeps the selection', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(choice());
+    await user.click(square('e2'));
+    expect(label('e4')).toHaveTextContent('e4');
+    expect(label('e4')).not.toHaveClass('label-turned');
+    await user.click(square('e4'));
+
+    // Black to move: the same real names, turned.
+    await user.click(square('d7'));
+    expect(label('d5')).toHaveTextContent('d5');
+    expect(label('d5')).toHaveClass('label-turned');
+    expect(label('d6')).toHaveClass('label-turned');
+    expect(label('d5')).toHaveAttribute('aria-hidden', 'true');
+    expect(square('d5')).toHaveAccessibleName('d5, empty, legal move');
+    // Off: upright again, the piece still selected; on: turned again.
+    await user.click(choice());
+    expect(square('d7')).toHaveAttribute('aria-selected', 'true');
+    expect(label('d5')).not.toHaveClass('label-turned');
+    await user.click(choice());
+    expect(square('d7')).toHaveAttribute('aria-selected', 'true');
+    expect(label('d5')).toHaveClass('label-turned');
+    await user.click(square('d5'));
+
+    // White to move, with a capture on offer: upright, in the capture style.
+    await user.click(square('e4'));
+    expect(label('d5')).toHaveClass('target-label-capture');
+    expect(label('d5')).not.toHaveClass('label-turned');
+    expect(label('e5')).not.toHaveClass('label-turned');
+    await user.click(square('d5'));
+    // Black to move, capturing back: turned, in the capture style.
+    await user.click(square('d8'));
+    expect(label('d5')).toHaveClass('target-label-capture');
+    expect(label('d5')).toHaveClass('label-turned');
+    expect(square('d5')).toHaveAccessibleName('d5, white pawn, capture');
+    await user.click(square('d5'));
+    expect(square('d5')).toHaveAccessibleName('d5, black queen');
+    expect(JSON.parse(localStorage.getItem(CHESS_KEY)!).moves).toEqual(['e2e4', 'd7d5', 'e4d5', 'd8d5']);
+  });
+
+  it('the name under a finger faces the player to move, whichever colour is touched, and changes with the turn', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(choice());
+    // White to move: upright above the square, also on a Black piece.
+    touch('e7');
+    expect(bubble()).toHaveTextContent('e7');
+    expect(bubble()).not.toHaveClass('square-name-turned');
+    expect(bubble()).toHaveAttribute('aria-hidden', 'true');
+    touch('e2');
+    expect(bubble()).not.toHaveClass('square-name-turned');
+    fireEvent.pointerUp(square('e2'), { pointerType: 'touch' });
+
+    await clickMoves(user, 'e2e4');
+    // Black to move: turned, also on a White piece and on an empty square.
+    touch('e4');
+    expect(bubble()).toHaveTextContent('e4');
+    expect(bubble()).toHaveClass('square-name-turned');
+    touch('a5');
+    expect(bubble()).toHaveTextContent('a5');
+    expect(bubble()).toHaveClass('square-name-turned');
+    // A bubble still showing follows the choice and the turn.
+    await user.click(choice());
+    touch('e7');
+    expect(bubble()).not.toHaveClass('square-name-turned');
+    await user.click(choice());
+    touch('e7');
+    expect(bubble()).toHaveClass('square-name-turned');
+    await clickMoves(user, 'e7e5');
+    touch('e5');
+    expect(bubble()).not.toHaveClass('square-name-turned');
+    // A mouse still shows no bubble.
+    fireEvent.pointerUp(square('e5'), { pointerType: 'touch' });
+  });
+
+  it('without the choice nothing faces Black: labels and the bubble are as they were on Black’s turn', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await clickMoves(user, 'e2e4');
+    await user.click(square('d7'));
+    expect(label('d5')).not.toHaveClass('label-turned');
+    touch('d7');
+    expect(bubble()).toHaveTextContent('d7');
+    expect(bubble()).not.toHaveClass('square-name-turned');
+    expect(board().querySelector('.coord-far')).toBeNull();
+  });
+
+  it('after the game ends the bubble faces the side that was to move, and no square is named as a target', async () => {
+    // Fool's mate: White is mated and it is White's move. Then the mirror, with Black mated.
+    localStorage.setItem(CHESS_KEY, JSON.stringify({ ...newGame(), moves: ['f2f3', 'e7e5', 'g2g4', 'd8h4'] }));
+    const user = userEvent.setup();
+    const first = render(<App />);
+    await user.click(choice());
+    expect(screen.getByRole('status')).toHaveTextContent(/Checkmate/);
+    await user.click(square('e1'));
+    expect(board().querySelector('.target-label')).toBeNull();
+    touch('e1');
+    expect(bubble()).not.toHaveClass('square-name-turned');
+    first.unmount();
+
+    localStorage.setItem(CHESS_KEY, JSON.stringify({ ...newGame(), moves: ['e2e4', 'f7f6', 'd2d4', 'g7g5', 'd1h5'] }));
+    render(<App />);
+    await user.click(choice());
+    expect(screen.getByRole('status')).toHaveTextContent(/Checkmate/);
+    await user.click(square('e8'));
+    expect(board().querySelector('.target-label')).toBeNull();
+    touch('e8');
+    expect(bubble()).toHaveTextContent('e8');
+    expect(bubble()).toHaveClass('square-name-turned');
+  });
+
+  it('Fischer Random, both turns: labels and bubble face the mover, and the castle controls are as they were', async () => {
+    window.location.hash = '#/local/chess960';
+    const fen = '1r3kr1/pppppppp/8/8/8/8/PPPPPPPP/1R3KR1 w GBgb - 0 1';
+    localStorage.setItem(FISCHER_KEY, JSON.stringify({ schemaVersion: 1, initialFen: fen, moves: [] }));
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(choice());
+    await user.click(square('e2'));
+    expect(label('e4')).not.toHaveClass('label-turned');
+    touch('e2');
+    expect(bubble()).not.toHaveClass('square-name-turned');
+    await user.click(square('e4'));
+    await user.click(square('f8'));
+    expect(label('e8')).toHaveClass('label-turned');
+    touch('f8');
+    expect(bubble()).toHaveClass('square-name-turned');
+    const castle = screen.getByRole('button', { name: 'Castle kingside: king to g8, rook to f8' });
+    expect(castle).toHaveTextContent('Castle kingside');
+    await user.click(castle);
+    expect(square('g8')).toHaveAccessibleName('g8, black king');
+    expect(JSON.parse(localStorage.getItem(FISCHER_KEY)!).moves).toEqual(['e2e4', 'f8g8']);
+  });
+});
+
 describe('boards that are not one-device play', () => {
   it('a board that is not told to face players turns nothing, whichever side is at the bottom', () => {
     const position = chessRules.position(newGame());
@@ -212,6 +388,8 @@ describe('boards that are not one-device play', () => {
       );
       expect(container.querySelectorAll('img.piece')).toHaveLength(32);
       expect(container.querySelector('.piece-turned')).toBeNull();
+      expect(container.querySelector('.coord-far, .label-turned, .square-name-turned')).toBeNull();
+      expect(container.querySelectorAll('.coord')).toHaveLength(16);
       unmount();
     }
   });

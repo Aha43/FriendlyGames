@@ -63,6 +63,9 @@ test('at 320 by 640: status, both plates and the whole board on the first screen
   // A game with a friend has no Face each player (#204): nothing is turned and nothing offers it.
   await expect(page.locator('img.piece')).toHaveCount(30); // two were captured in the opening above
   await expect(page.locator('.piece-turned')).toHaveCount(0);
+  // Nor the far player's coordinates (#209): the sixteen it always had.
+  await expect(page.locator('.board .coord')).toHaveCount(16);
+  await expect(page.locator('.coord-far, .label-turned')).toHaveCount(0);
   await expect(page.getByRole('checkbox', { name: 'Face each player' })).toHaveCount(0);
 
   // In reading order: what this is and whose move, the opponent, the board, you. All on the first screen.

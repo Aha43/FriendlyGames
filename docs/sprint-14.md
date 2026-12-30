@@ -177,6 +177,32 @@ rather than changing what was shipped or reopening #204.
   sides, selection kept across a change, keyboard directions, saves and separate histories.
   **Not checked:** Safari, any real tablet, and a screen reader.
 
+## As built in #209
+
+- `PlayBoard` passes the position's turn to `ChessBoard` as a display prop, `turn`, beside
+  `facePlayers`. Without `facePlayers` it has no effect, so shared boards are unchanged.
+- **Coordinates.** With `facePlayers`, the top row's squares also carry their file letter
+  and the right-hand file's squares their rank number (`coord-far`, turned 180°, still
+  `aria-hidden`). They are a point mirror of the near labels: far files top-left, far ranks
+  bottom-right. In a8 and h1, where that is the near label's own corner, the far label has
+  `coord-beside` and sits 1.15em further along the edge. Same size and colour as the near
+  labels; nothing was shrunk.
+- **Names on legal squares.** On Black's turn the label gets `label-turned`: the centred one
+  turns in place; a capture square's moves from the top-right to the bottom-left corner and
+  turns. **The touch bubble** gets `square-name-turned`: drawn 6px below the touched square
+  instead of above it, turned. Both follow the turn at render, not the touched piece.
+- No square, handler, focus ring, highlight, rule or record changed.
+- Checked in Chromium on the actual routes, both types and both turns, at the desktop and
+  Pixel 7 projects and at 820×1180, 1180×820 and 320×640: every coordinate's text, square,
+  facing and corner; all 32 inside their squares, at least 10.5px, none overlapping
+  another; label and bubble facing, side and position; bubbles on screen at a8, h8, a1 and
+  h1; selection kept across the choice; taps and keys landing on the same squares; saves.
+- **Limits.** Coordinate labels overlay the corner of a piece standing on their square, as
+  the near ones always have; at 320px a file letter drawn over a back-rank piece is
+  hard to read until the piece has moved. A bubble for rank 1 on Black's turn extends below the board, over
+  White's plate, the mirror of rank 8 on White's turn; #205 must keep both visible in
+  Board only. **Not checked:** Safari, a real tablet, a real finger, a screen reader.
+
 ## Code boundary and evidence
 
 At released v0.10.0, LocalPage selects the rules and renders ChessTable, which owns the

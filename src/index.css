@@ -321,6 +321,11 @@ h2 {
   font-size: clamp(0.55rem, 2.1vw, 0.78rem);
 }
 
+/* The far player's turn (#209): the name faces them; a capture's name moves to their
+   top-right, which is the square's bottom-left. Only the label turns, never the square. */
+.target-label.label-turned { transform: translate(-50%, -50%) rotate(180deg); }
+.target-label-capture.label-turned { top: auto; right: auto; left: 2px; bottom: 2px; transform: rotate(180deg); }
+
 .square-capture::after {
   content: '';
   position: absolute;
@@ -357,6 +362,16 @@ h2 {
 
 .coord-rank { top: 3px; left: 4px; }
 .coord-file { bottom: 2px; right: 4px; }
+/* Face each player (#209): the far player's copy of the coordinates, turned to face them.
+   A point mirror of the near player's: files in the top-left of the top row, ranks in the
+   bottom-right of the right-hand file. In the two corners where that is the near label's
+   own place (a8 and h1 with White at the bottom) it sits beside it, along the edge. */
+.coord-far { transform: rotate(180deg); }
+.coord-file.coord-far { top: 3px; left: 4px; bottom: auto; right: auto; }
+.coord-rank.coord-far { bottom: 2px; right: 4px; top: auto; left: auto; }
+.coord-file.coord-far.coord-beside { left: calc(4px + 1.15em); }
+.coord-rank.coord-far.coord-beside { right: calc(4px + 1.15em); }
+
 /* One deep brown on every square: ≥ 5.2:1 contrast on light, dark, last-move, selected
    and check squares (WCAG AA for small text; the previous colours were 2.3:1). */
 .coord { color: #2e1a0b; }
@@ -380,6 +395,10 @@ h2 {
   pointer-events: none;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
 }
+
+/* On the far player's turn the name is turned to face them and shown on the other side of
+   the square, away from their hand (#209). */
+.square-name-turned { transform: translate(-50%, 6px) rotate(180deg); }
 
 /* ---------- players ---------- */
 
