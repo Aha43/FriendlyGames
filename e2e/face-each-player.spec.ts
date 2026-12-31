@@ -284,9 +284,29 @@ const coordinates = (page: Page) =>
         inside: r.left >= c.left && r.right <= c.right && r.top >= c.top && r.bottom <= c.bottom,
         box: [r.left, r.top, r.right, r.bottom],
         size: parseFloat(getComputedStyle(el).fontSize),
+        // What makes it readable over a piece: its own plate, drawn above the artwork.
+        ink: getComputedStyle(el).color,
+        plate: getComputedStyle(el).backgroundColor,
+        above: getComputedStyle(el).position === 'absolute' && Number(getComputedStyle(el).zIndex) >= 1 && getComputedStyle(cell.querySelector('img.piece') ?? el).zIndex !== '2',
+        onPiece: cell.querySelector('img.piece') !== null,
+        // How much of its square the label takes.
+        share: (r.width * r.height) / (c.width * c.height),
       };
     }),
   );
+/** WCAG contrast of a label's letter against its own plate, and how solid the plate is. */
+function readable(ink: string, plate: string) {
+  const parse = (css: string) => (css.match(/[\d.]+/g) ?? []).map(Number);
+  const [pr, pg, pb, pa = 1] = parse(plate);
+  const lum = ([r, g, b]: number[]) => {
+    const f = (v: number) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  // The worst thing under the plate is a black piece: blend the plate over black.
+  const overBlack = [pr, pg, pb].map((v) => v * pa);
+  const [a, b] = [lum(parse(ink)), lum(overBlack)].sort((x, y) => y - x);
+  return { contrast: (a + 0.05) / (b + 0.05), solid: pa };
+}
 const overlap = (a: number[], b: number[]) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 const labelOf = (page: Page, name: string) => square(page, name).locator('.target-label');
 /** How a label sits in its square: which way it faces and where its middle is. */
@@ -338,6 +358,8 @@ for (const [type, route, key] of [
     const off = await coordinates(page);
     expect(off).toHaveLength(16);
     expect(off.some((c) => c.turned)).toBe(false);
+    // Without the choice the labels have no plate: they are as they always were.
+    expect(off.every((c) => readable(c.ink, c.plate).solid === 0)).toBe(true);
     const names = await page.locator('[data-square]').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
     const before = await geometry(page);
 
@@ -354,8 +376,17 @@ for (const [type, route, key] of [
       expect(c.hidden, `${c.square} ${c.text}`).toBe('true');
       expect(c.inside, `${c.square} ${c.text} inside its square`).toBe(true);
       expect(c.size, `${c.square} ${c.text} size`).toBeGreaterThanOrEqual(10.5);
+      const read = readable(c.ink, c.plate);
+      expect(read.solid, `${c.square} ${c.text} plate`).toBeGreaterThanOrEqual(0.9);
+      expect(read.contrast, `${c.square} ${c.text} contrast over a black piece`).toBeGreaterThanOrEqual(7);
+      expect(c.above, `${c.square} ${c.text} drawn above the piece`).toBe(true);
+      expect(c.share, `${c.square} ${c.text} share of its square`).toBeLessThan(0.2);
       // A point mirror: near ranks top-left and files bottom-right; far files top-left, far ranks bottom-right.
-      expect(c.corner, `${c.square} ${c.text}`).toBe(c.kind === 'rank' ? (c.turned ? 'bottom-right' : 'top-left') : c.turned ? 'top-left' : 'bottom-right');
+      const corner = c.kind === 'rank' ? (c.turned ? 'bottom-right' : 'top-left') : c.turned ? 'top-left' : 'bottom-right';
+      // In a8 and h1 the far label is set beside the near one: the same edge, further along it.
+      const beside = c.turned && ((c.square === 'a8' && c.kind === 'file') || (c.square === 'h1' && c.kind === 'rank'));
+      if (beside) expect(c.corner.split('-')[0], `${c.square} ${c.text} edge`).toBe(corner.split('-')[0]);
+      else expect(c.corner, `${c.square} ${c.text}`).toBe(corner);
     }
     // No two labels overlap anywhere, also in the two corners where both players' labels meet.
     for (let i = 0; i < on.length; i++) for (let j = i + 1; j < on.length; j++) expect(overlap(on[i].box, on[j].box), `${on[i].square}:${on[i].text} over ${on[j].square}:${on[j].text}`).toBe(false);
@@ -464,7 +495,16 @@ for (const [name, viewport] of [
     for (const c of all) {
       expect(c.inside, `${c.square} ${c.text} inside its square`).toBe(true);
       expect(c.size, `${c.square} ${c.text} size`).toBeGreaterThanOrEqual(10.5);
+      const read = readable(c.ink, c.plate);
+      expect(read.solid, `${c.square} ${c.text} plate`).toBeGreaterThanOrEqual(0.9);
+      expect(read.contrast, `${c.square} ${c.text} contrast over a black piece`).toBeGreaterThanOrEqual(7);
+      expect(c.above, `${c.square} ${c.text} drawn above the piece`).toBe(true);
+      expect(c.share, `${c.square} ${c.text} share of its square`).toBeLessThan(0.2);
     }
+    // The starting position is the hard case: every back-rank and a-/h-file label lies on a piece.
+    expect(all.filter((c) => c.onPiece).map((c) => `${c.square}=${c.text}`).sort()).toEqual(
+      ['a1=1', 'a1=a', 'a2=2', 'a7=7', 'a8=8', 'a8=a', 'b1=b', 'b8=b', 'c1=c', 'c8=c', 'd1=d', 'd8=d', 'e1=e', 'e8=e', 'f1=f', 'f8=f', 'g1=g', 'g8=g', 'h1=1', 'h1=h', 'h2=2', 'h7=7', 'h8=8', 'h8=h'].sort(),
+    );
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(overlap(all[i].box, all[j].box), `${all[i].square}:${all[i].text} over ${all[j].square}:${all[j].text}`).toBe(false);
     await testInfo.attach(`markings-${viewport.width}x${viewport.height}`, { path: await shot(page, testInfo.outputPath(`markings-${viewport.width}x${viewport.height}.png`)), contentType: 'image/png' });
 

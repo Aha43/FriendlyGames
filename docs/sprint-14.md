@@ -185,8 +185,15 @@ rather than changing what was shipped or reopening #204.
   and the right-hand file's squares their rank number (`coord-far`, turned 180°, still
   `aria-hidden`). They are a point mirror of the near labels: far files top-left, far ranks
   bottom-right. In a8 and h1, where that is the near label's own corner, the far label has
-  `coord-beside` and sits 1.15em further along the edge. Same size and colour as the near
-  labels; nothing was shrunk.
+  `coord-beside` and sits further along the edge, past the near label. Same size and
+  colour as the near labels; nothing was shrunk.
+- **Legibility over pieces (review of `cf44f72`, P2).** Black's turned back rank has its
+  bases along the top edge, exactly where the far file letters are, and at 320px the bare
+  letters were hard to read there. With the choice on, the board has the class
+  `board-facing` and every coordinate label, near and far, gets a small light plate
+  (94% opaque paper colour, hairline edge) drawn above the artwork: the same dark letter on
+  the same ground over a piece as over an empty square. Both sets get it so neither player
+  reads worse. Without the choice the labels have no plate, as before.
 - **Names on legal squares.** On Black's turn the label gets `label-turned`: the centred one
   turns in place; a capture square's moves from the top-right to the bottom-left corner and
   turns. **The touch bubble** gets `square-name-turned`: drawn 6px below the touched square
@@ -195,11 +202,14 @@ rather than changing what was shipped or reopening #204.
 - Checked in Chromium on the actual routes, both types and both turns, at the desktop and
   Pixel 7 projects and at 820×1180, 1180×820 and 320×640: every coordinate's text, square,
   facing and corner; all 32 inside their squares, at least 10.5px, none overlapping
-  another; label and bubble facing, side and position; bubbles on screen at a8, h8, a1 and
+  another, each on a plate at least 90% solid with contrast of at least 7:1 even over a
+  black piece, drawn above the artwork, in the occupied starting position (24 of the 32
+  labels lie on a piece there); label and bubble facing, side and position; bubbles on screen at a8, h8, a1 and
   h1; selection kept across the choice; taps and keys landing on the same squares; saves.
-- **Limits.** Coordinate labels overlay the corner of a piece standing on their square, as
-  the near ones always have; at 320px a file letter drawn over a back-rank piece is
-  hard to read until the piece has moved. A bubble for rank 1 on Black's turn extends below the board, over
+- **Limits.** A label's plate covers the corner of a piece standing on its square: under a
+  fifth of the square each, measured; a8 and h1 carry two. At 320px that hides part of a
+  back-rank piece's base or top; the pieces stay recognisable in the screenshots, which is
+  a judgement by eye, not a measurement. A bubble for rank 1 on Black's turn extends below the board, over
   White's plate, the mirror of rank 8 on White's turn; #205 must keep both visible in
   Board only. **Not checked:** Safari, a real tablet, a real finger, a screen reader.
 

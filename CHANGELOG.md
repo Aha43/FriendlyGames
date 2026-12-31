@@ -22,9 +22,9 @@ versions live in `package.json`; actual deployments are recorded separately in
   shown on the squares a selected piece can go to, and the name shown under a finger, face
   whoever is to move; on Black's turn the name under a finger appears on the other side of
   the square, clear of that player's hand. Every label still names the real square. Things to
-  know: the status line, messages, promotion words and castle buttons still face White; the
-  small coordinate labels sit in the corners of their squares, over the edge of a piece
-  standing there, as the usual ones do (#209).
+  know: the status line, messages, promotion words and castle buttons still face White; with
+  the choice on, every coordinate label has a small light plate behind it, so it stays
+  readable where it lies on a piece, and that plate covers a corner of the piece (#209).
 
 ## v0.10.0 — A voice at the table (2026-12-29)
 

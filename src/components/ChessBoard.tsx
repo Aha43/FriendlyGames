@@ -105,7 +105,7 @@ export default function ChessBoard({
 
   return (
     <div className="board-wrap" ref={wrapRef}>
-      <div className={`board${disabled ? ' board-disabled' : ''}`} role="grid" aria-label="Chess board">
+      <div className={`board${disabled ? ' board-disabled' : ''}${facePlayers ? ' board-facing' : ''}`} role="grid" aria-label="Chess board">
         {order.map((r, rowIndex) => (
           <div className="board-row" role="row" key={r}>
             {order.map((c, colIndex) => {

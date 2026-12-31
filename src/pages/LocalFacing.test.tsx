@@ -225,7 +225,10 @@ describe('Face each player: board markings', () => {
       expect(board().querySelector('.coord-far')).toBeNull();
       const before = names();
 
+      expect(board()).not.toHaveClass('board-facing');
       await user.click(choice());
+      // The board is marked, which is what gives each label its plate over a piece.
+      expect(board()).toHaveClass('board-facing');
       // The near player's are untouched.
       expect(coords('.coord-rank:not(.coord-far)')).toEqual(NEAR_RANKS);
       expect(coords('.coord-file:not(.coord-far)')).toEqual(NEAR_FILES);
@@ -390,6 +393,7 @@ describe('boards that are not one-device play', () => {
       expect(container.querySelector('.piece-turned')).toBeNull();
       expect(container.querySelector('.coord-far, .label-turned, .square-name-turned')).toBeNull();
       expect(container.querySelectorAll('.coord')).toHaveLength(16);
+      expect(container.querySelector('.board-facing')).toBeNull();
       unmount();
     }
   });

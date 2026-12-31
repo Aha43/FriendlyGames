@@ -369,8 +369,24 @@ h2 {
 .coord-far { transform: rotate(180deg); }
 .coord-file.coord-far { top: 3px; left: 4px; bottom: auto; right: auto; }
 .coord-rank.coord-far { bottom: 2px; right: 4px; top: auto; left: auto; }
-.coord-file.coord-far.coord-beside { left: calc(4px + 1.15em); }
-.coord-rank.coord-far.coord-beside { right: calc(4px + 1.15em); }
+/* With two sets, a label often lies on a piece: the far files sit where Black's turned back
+   rank has its bases. Each label therefore gets a small light plate of its own, so the
+   dark letter reads the same over artwork as over an empty square, at 320px too. Both
+   sets get it, so neither player reads worse than the other. The plate stays in the
+   corner and takes no taps; without the choice the labels are as they always were. */
+.board-facing .coord {
+  padding: 1px 2px;
+  border-radius: 3px;
+  background: rgba(251, 243, 226, 0.94);
+  box-shadow: 0 0 0 0.5px rgba(46, 26, 11, 0.35);
+}
+.board-facing .coord-rank:not(.coord-far) { top: 2px; left: 2px; }
+.board-facing .coord-file:not(.coord-far) { bottom: 2px; right: 2px; }
+.board-facing .coord-file.coord-far { top: 2px; left: 2px; }
+.board-facing .coord-rank.coord-far { bottom: 2px; right: 2px; }
+/* Beside the near label: past its plate (a digit or letter, about 0.7em, plus padding) and a gap. */
+.board-facing .coord-file.coord-far.coord-beside { left: calc(8px + 0.7em); }
+.board-facing .coord-rank.coord-far.coord-beside { right: calc(8px + 0.7em); }
 
 /* One deep brown on every square: ≥ 5.2:1 contrast on light, dark, last-move, selected
    and check squares (WCAG AA for small text; the previous colours were 2.3:1). */
