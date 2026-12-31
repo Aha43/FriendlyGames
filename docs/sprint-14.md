@@ -177,6 +177,42 @@ rather than changing what was shipped or reopening #204.
   sides, selection kept across a change, keyboard directions, saves and separate histories.
   **Not checked:** Safari, any real tablet, and a screen reader.
 
+## As built in #209
+
+- `PlayBoard` passes the position's turn to `ChessBoard` as a display prop, `turn`, beside
+  `facePlayers`. Without `facePlayers` it has no effect, so shared boards are unchanged.
+- **Coordinates.** With `facePlayers`, the top row's squares also carry their file letter
+  and the right-hand file's squares their rank number (`coord-far`, turned 180°, still
+  `aria-hidden`). They are a point mirror of the near labels: far files top-left, far ranks
+  bottom-right. In a8 and h1, where that is the near label's own corner, the far label has
+  `coord-beside` and sits further along the edge, past the near label. Same size and
+  colour as the near labels; nothing was shrunk.
+- **Legibility over pieces (review of `cf44f72`, P2).** Black's turned back rank has its
+  bases along the top edge, exactly where the far file letters are, and at 320px the bare
+  letters were hard to read there. With the choice on, the board has the class
+  `board-facing` and every coordinate label, near and far, gets a small light plate
+  (94% opaque paper colour, hairline edge) drawn above the artwork: the same dark letter on
+  the same ground over a piece as over an empty square. Both sets get it so neither player
+  reads worse. Without the choice the labels have no plate, as before.
+- **Names on legal squares.** On Black's turn the label gets `label-turned`: the centred one
+  turns in place; a capture square's moves from the top-right to the bottom-left corner and
+  turns. **The touch bubble** gets `square-name-turned`: drawn 6px below the touched square
+  instead of above it, turned. Both follow the turn at render, not the touched piece.
+- No square, handler, focus ring, highlight, rule or record changed.
+- Checked in Chromium on the actual routes, both types and both turns, at the desktop and
+  Pixel 7 projects and at 820×1180, 1180×820 and 320×640: every coordinate's text, square,
+  facing and corner; all 32 inside their squares, at least 10.5px, none overlapping
+  another, each on a plate at least 90% solid with contrast of at least 7:1 even over a
+  black piece, drawn above the artwork, in the occupied starting position (24 of the 32
+  labels lie on a piece there); label and bubble facing, side and position; bubbles on screen at a8, h8, a1 and
+  h1; selection kept across the choice; taps and keys landing on the same squares; saves.
+- **Limits.** A label's plate covers the corner of a piece standing on its square: under a
+  fifth of the square each, measured; a8 and h1 carry two. At 320px that hides part of a
+  back-rank piece's base or top; the pieces stay recognisable in the screenshots, which is
+  a judgement by eye, not a measurement. A bubble for rank 1 on Black's turn extends below the board, over
+  White's plate, the mirror of rank 8 on White's turn; #205 must keep both visible in
+  Board only. **Not checked:** Safari, a real tablet, a real finger, a screen reader.
+
 ## Code boundary and evidence
 
 At released v0.10.0, LocalPage selects the rules and renders ChessTable, which owns the

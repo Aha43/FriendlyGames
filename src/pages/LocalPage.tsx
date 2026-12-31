@@ -46,7 +46,7 @@ export default function LocalPage({ type = 'chess' }: { type?: 'chess' | 'chess9
             Face each player
           </span>
           <span id="face-players-line" className="choice-desc">
-            For two people sitting across this device: Black’s pieces are turned to face the player at the top. The board stays as it is.
+            For two people sitting across this device: Black’s pieces and a second set of coordinates face the player at the top, and square names face whoever is to move. The board stays as it is.
           </span>
         </span>
       </label>

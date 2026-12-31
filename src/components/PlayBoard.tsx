@@ -146,6 +146,7 @@ export default function PlayBoard({
         focusSquare={focusSquare}
         disabled={status.kind !== 'playing' || movable === null}
         facePlayers={facePlayers}
+        turn={turn}
         onFocusSquare={setFocusSquare}
         onActivate={activate}
         onCancel={() => setSelected(null)}

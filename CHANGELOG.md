@@ -14,8 +14,17 @@ versions live in `package.json`; actual deployments are recorded separately in
   the bottom and never flips, squares keep their names and places, and moving works as
   before. When Black promotes, the four pieces to choose from are turned too. Things to know:
   it is off until you turn it on, and a reload or the other game type starts with it off
-  again (a new game keeps it); words, square names and buttons still face White; captured
-  pieces by the players' names are not turned; games with friends are unchanged (#204).
+  again (a new game keeps it); captured pieces by the players' names are not turned; games
+  with friends are unchanged (#204).
+- With **Face each player** on, the board's markings face the players too. The player at the
+  top gets their own coordinates, turned towards them: file letters along the top edge and
+  rank numbers down the right, beside the usual ones at the bottom and left. The names
+  shown on the squares a selected piece can go to, and the name shown under a finger, face
+  whoever is to move; on Black's turn the name under a finger appears on the other side of
+  the square, clear of that player's hand. Every label still names the real square. Things to
+  know: the status line, messages, promotion words and castle buttons still face White; with
+  the choice on, every coordinate label has a small light plate behind it, so it stays
+  readable where it lies on a piece, and that plate covers a corner of the piece (#209).
 
 ## v0.10.0 — A voice at the table (2026-12-29)
 

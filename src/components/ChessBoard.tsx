@@ -20,6 +20,11 @@ interface ChessBoardProps {
   disabled?: boolean;
   /** Black's artwork turned to face a player sitting at the top of the board (#204). Display only. */
   facePlayers?: boolean;
+  /**
+   * Whose turn the position says it is. With `facePlayers`, the square-name bubble and the
+   * names on legal squares face that player (#209). Display only; unused without it.
+   */
+  turn?: Color;
   onFocusSquare: (square: string) => void;
   onActivate: (square: string) => void;
   onCancel: () => void;
@@ -48,14 +53,18 @@ export default function ChessBoard({
   focusSquare,
   disabled = false,
   facePlayers = false,
+  turn = 'w',
   onFocusSquare,
   onActivate,
   onCancel,
 }: ChessBoardProps) {
   const squareRefs = useRef(new Map<string, HTMLDivElement>());
   const wrapRef = useRef<HTMLDivElement>(null);
-  // A finger covers the square it touches, so its name is shown just above it.
-  const [touched, setTouched] = useState<{ square: string; left: number; top: number } | null>(null);
+  // A finger covers the square it touches, so its name is shown just above it; for the player
+  // at the top of a device laid flat, "above" is the other side of the square (#209).
+  const [touched, setTouched] = useState<{ square: string; left: number; top: number; bottom: number } | null>(null);
+  // Text on the board faces the player to move, when players face each other across it.
+  const textTurned = facePlayers && turn === 'b';
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(hideTimer.current), []);
 
@@ -64,7 +73,7 @@ export default function ChessBoard({
     clearTimeout(hideTimer.current);
     const wrap = wrapRef.current.getBoundingClientRect();
     const cell = event.currentTarget.getBoundingClientRect();
-    setTouched({ square, left: cell.left - wrap.left + cell.width / 2, top: cell.top - wrap.top });
+    setTouched({ square, left: cell.left - wrap.left + cell.width / 2, top: cell.top - wrap.top, bottom: cell.bottom - wrap.top });
   }
 
   function hideTouchedSquare() {
@@ -96,7 +105,7 @@ export default function ChessBoard({
 
   return (
     <div className="board-wrap" ref={wrapRef}>
-      <div className={`board${disabled ? ' board-disabled' : ''}`} role="grid" aria-label="Chess board">
+      <div className={`board${disabled ? ' board-disabled' : ''}${facePlayers ? ' board-facing' : ''}`} role="grid" aria-label="Chess board">
         {order.map((r, rowIndex) => (
           <div className="board-row" role="row" key={r}>
             {order.map((c, colIndex) => {
@@ -159,6 +168,19 @@ export default function ChessBoard({
                       {FILES[c]}
                     </span>
                   )}
+                  {/* The same real names again for the player at the far edge, turned to face
+                      them: files along the top, ranks down the right (#209). Where one would
+                      land on the near player's label, in two corners, it sits beside it. */}
+                  {facePlayers && rowIndex === 0 && (
+                    <span className={`coord coord-file coord-far${colIndex === 0 ? ' coord-beside' : ''}`} aria-hidden="true">
+                      {FILES[c]}
+                    </span>
+                  )}
+                  {facePlayers && colIndex === 7 && (
+                    <span className={`coord coord-rank coord-far${rowIndex === 7 ? ' coord-beside' : ''}`} aria-hidden="true">
+                      {8 - r}
+                    </span>
+                  )}
                   {piece && (
                     <img
                       className={facePlayers && piece.color === 'b' ? 'piece piece-turned' : 'piece'}
@@ -170,7 +192,7 @@ export default function ChessBoard({
                   {isTarget && (
                     // The destination's real name, whichever way the board faces. Accessible
                     // names already say "legal move", so this is visual only.
-                    <span className={`target-label${piece ? ' target-label-capture' : ''}`} aria-hidden="true">
+                    <span className={`target-label${piece ? ' target-label-capture' : ''}${textTurned ? ' label-turned' : ''}`} aria-hidden="true">
                       {square}
                     </span>
                   )}
@@ -181,7 +203,11 @@ export default function ChessBoard({
         ))}
       </div>
       {touched && (
-        <span className="square-name" style={{ left: touched.left, top: touched.top }} aria-hidden="true">
+        <span
+          className={textTurned ? 'square-name square-name-turned' : 'square-name'}
+          style={{ left: touched.left, top: textTurned ? touched.bottom : touched.top }}
+          aria-hidden="true"
+        >
           {touched.square}
         </span>
       )}
